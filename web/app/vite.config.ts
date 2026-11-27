@@ -24,10 +24,60 @@ function requirePartyServer(mode: string): void {
   }
 }
 
+// Helper plugin for local dev to provide Apple Music token and prevent CORS
+function appleMusicDevPlugin() {
+  let cachedToken: { token: string; expiresAt: number } | null = null;
+  return {
+    name: 'apple-music-dev-proxy',
+    configureServer(server: import('vite').ViteDevServer) {
+      server.middlewares.use(async (req, res, next) => {
+        if (req.url === '/api/apple-token' || req.url === '/api/apple/token') {
+          const now = Date.now();
+          if (cachedToken && now < cachedToken.expiresAt) {
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ token: cachedToken.token }));
+            return;
+          }
+          try {
+            const htmlRes = await fetch('https://music.apple.com/us/new', {
+              headers: {
+                'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+              },
+            });
+            const html = await htmlRes.text();
+            const scriptMatch = html.match(/\/assets\/index~[^"]+\.js/);
+            if (scriptMatch) {
+              const jsRes = await fetch(`https://music.apple.com${scriptMatch[0]}`);
+              const js = await jsRes.text();
+              const tokenMatch = js.match(/eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+              if (tokenMatch) {
+                cachedToken = { token: tokenMatch[0], expiresAt: now + 3600_000 };
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ token: tokenMatch[0] }));
+                return;
+              }
+            }
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'Token not found in Apple Music scripts' }));
+          } catch (err: unknown) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: String(err) }));
+          }
+          return;
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ command, mode }) => {
   if (command === 'build') requirePartyServer(mode);
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), appleMusicDevPlugin()],
     define: {
       DEV_EXTENSION_ID: JSON.stringify(devExtensionId()),
     },
@@ -43,6 +93,19 @@ export default defineConfig(({ command, mode }) => {
       // exactly, so the port must not drift to 5174 when 5173 is busy.
       port: 5173,
       strictPort: true,
+      proxy: {
+        '/api/apple': {
+          target: 'https://amp-api.music.apple.com',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api\/apple/, '/v1/catalog'),
+          headers: {
+            Origin: 'https://music.apple.com',
+            Referer: 'https://music.apple.com/',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+          },
+        },
+      },
     },
   };
 });

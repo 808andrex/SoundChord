@@ -529,3 +529,6 @@ function albumKey(value: string | null | undefined): string | null {
 function contextScore(wanted: TitleParts, got: TitleParts): number {
   return [...wanted.context].some((w) => got.context.has(w)) ? CONTEXT_SHARED : 0;
 }
+
+// Also re-export Apple Music TrackMatcher
+export { TrackMatcher } from '@/data/apple/TrackMatcher';

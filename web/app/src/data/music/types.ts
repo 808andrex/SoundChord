@@ -34,6 +34,8 @@ export interface MusicItem {
   wide: boolean;
   durationSec: number | null;
   explicit: boolean;
+  /** HLS stream or video URL of the animated cover when available (Apple Music motion). */
+  animatedArtworkUrl?: string | null;
 }
 
 /** How a shelf lays out (report §2 shelf types). */
@@ -90,6 +92,8 @@ export interface HeaderInfo {
    * it saves and whether it already is. Only meaningful signed in.
    */
   library: { playlistId: string; saved: boolean } | null;
+  /** HLS stream or video URL of the animated cover when available (Apple Music motion). */
+  animatedArtworkUrl?: string | null;
 }
 
 export interface AlbumPage extends HeaderInfo {
@@ -98,11 +102,14 @@ export interface AlbumPage extends HeaderInfo {
   /** For playing the whole album later (the OLAK5uy… list). */
   playlistId: string | null;
   more: Shelf[];
+  animatedArtworkUrl?: string | null;
 }
 
 export interface PlaylistPage extends HeaderInfo {
   id: string;
   tracks: Track[];
+  animatedArtworkUrl?: string | null;
+  curator?: string | null;
 }
 
 export interface ArtistPage {

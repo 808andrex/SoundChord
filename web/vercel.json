@@ -34,6 +34,10 @@
       "destination": "/downloads/:path*"
     },
     {
+      "source": "/api/apple/:path*",
+      "destination": "https://amp-api.music.apple.com/v1/catalog/:path*"
+    },
+    {
       "source": "/((?!assets/|downloads/|models/|.*\\.(?:js|css|json|zip|svg|png|ico|wasm|onnx|txt|woff2?)$).*)",
       "destination": "/index.html"
     }
