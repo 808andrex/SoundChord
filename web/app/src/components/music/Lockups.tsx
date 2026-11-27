@@ -3,6 +3,7 @@ import { PlayIcon } from '@/components/icons/Transport';
 import type { MusicItem } from '@/data/music/types';
 import { translateSubtitle, useTranslation } from '@/i18n';
 import { Artwork } from './Artwork';
+import { EditorialBadge } from './EditorialBadge';
 import { ExplicitBadge } from './ExplicitBadge';
 import { artistHref, hrefFor } from './links';
 import { playTrack, toTrack } from './play';
@@ -105,7 +106,14 @@ export function SquareLockup({ item, width = 220 }: { item: MusicItem; width?: n
           {item.explicit && <ExplicitBadge />}
         </div>
         <div className={subtitle}>
-          <Byline item={item} />
+          {item.isEditorial ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <EditorialBadge label={item.badge ?? 'Editorial'} />
+              <span className="truncate">{item.subtitle || 'Apple Music'}</span>
+            </div>
+          ) : (
+            <Byline item={item} />
+          )}
         </div>
       </div>
     </div>

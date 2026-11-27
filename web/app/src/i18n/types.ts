@@ -85,6 +85,10 @@ export type TranslationKey =
   | 'search.noResultsDetail'
   | 'search.browseCategories'
   | 'search.needsExtensionWhat'
+  | 'search.all'
+  | 'search.appleMusic'
+  | 'search.appleMusicPlaylists'
+  | 'search.editorialBadge'
 
   // Library
   | 'library.signInToSeeLibrary'

@@ -154,3 +154,17 @@ export function useApplePlaylistInfo(playlistIdOrUrl: string) {
     enabled: !!playlistIdOrUrl.trim(),
   });
 }
+
+/**
+ * Hook to search editorial playlists in Apple Music catalog.
+ * Runs in parallel with search queries and caches results.
+ */
+export function useAppleMusicSearchPlaylists(query: string) {
+  const clean = query.trim();
+  return useQuery({
+    queryKey: ['apple', 'search-playlists', clean],
+    queryFn: () => AppleMusicService.searchPlaylists(clean),
+    staleTime: 30 * 60_000,
+    enabled: clean.length > 0,
+  });
+}

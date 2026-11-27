@@ -198,11 +198,23 @@ export class AppleMusicService {
       };
     }
 
+    let clean = trimmed;
+    if (clean.startsWith('apple:playlist:')) clean = clean.slice('apple:playlist:'.length);
+    else if (clean.startsWith('apple:')) clean = clean.slice('apple:'.length);
+
+    const colonIdx = clean.indexOf(':');
+    if (colonIdx > 0 && clean.slice(colonIdx + 1).startsWith('pl.')) {
+      return {
+        storefront: clean.slice(0, colonIdx).toLowerCase(),
+        playlistId: clean.slice(colonIdx + 1),
+      };
+    }
+
     // Direct playlist id (pl.xxx or pl.u-xxx)
-    if (trimmed.startsWith('pl.') && trimmed.length >= 5) {
+    if (clean.startsWith('pl.') && clean.length >= 5) {
       return {
         storefront: this.defaultStorefront(),
-        playlistId: trimmed,
+        playlistId: clean,
       };
     }
 

@@ -78,6 +78,10 @@ export const en: Translations = {
   'search.noResultsDetail': 'Try a new search for something other than “{query}”.',
   'search.browseCategories': 'Browse Categories',
   'search.needsExtensionWhat': 'and search YouTube Music',
+  'search.all': 'All',
+  'search.appleMusic': 'Apple Music',
+  'search.appleMusicPlaylists': 'Apple Music Playlists',
+  'search.editorialBadge': 'Editorial',
 
   // Library
   'library.signInToSeeLibrary': 'Sign in to see your library',

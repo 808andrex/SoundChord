@@ -36,6 +36,10 @@ export interface MusicItem {
   explicit: boolean;
   /** HLS stream or video URL of the animated cover when available (Apple Music motion). */
   animatedArtworkUrl?: string | null;
+  /** Editorial badge label (e.g. 'EDITORIAL', 'UPDATED', etc.). */
+  badge?: string | null;
+  /** Whether this item is an official editorial curated playlist/album from Apple Music. */
+  isEditorial?: boolean;
 }
 
 /** How a shelf lays out (report §2 shelf types). */

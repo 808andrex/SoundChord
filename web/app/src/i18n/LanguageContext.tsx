@@ -47,7 +47,27 @@ function getInitialPreference(): LanguagePreference {
   return 'auto';
 }
 
-const LanguageContext = createContext<I18nContextValue | null>(null);
+function createFallbackContext(): I18nContextValue {
+  const defaultLanguage = detectBrowserLanguage();
+  return {
+    language: defaultLanguage,
+    preference: 'auto',
+    setPreference: () => {},
+    t: (key: TranslationKey, params?: Record<string, string | number>): string => {
+      const dict = DICTIONARIES[defaultLanguage] ?? DICTIONARIES.en;
+      let text = dict[key] ?? DICTIONARIES.en[key] ?? key;
+      if (params) {
+        for (const [paramKey, paramValue] of Object.entries(params)) {
+          text = text.replaceAll(`{${paramKey}}`, String(paramValue));
+        }
+      }
+      return text;
+    },
+  };
+}
+
+const defaultI18nContext = createFallbackContext();
+const LanguageContext = createContext<I18nContextValue>(defaultI18nContext);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [preference, setPreferenceState] = useState<LanguagePreference>(getInitialPreference);
@@ -109,8 +129,5 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
 export function useTranslation(): I18nContextValue {
   const context = useContext(LanguageContext);
-  if (!context) {
-    throw new Error('useTranslation must be used within a LanguageProvider');
-  }
-  return context;
+  return context ?? defaultI18nContext;
 }

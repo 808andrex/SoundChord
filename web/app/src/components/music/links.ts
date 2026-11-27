@@ -10,12 +10,12 @@ export function isAppleMusicId(id: string): boolean {
 }
 
 /** Where tapping an item goes; null for songs and videos, which play instead. */
-export function hrefFor(item: Pick<MusicItem, 'kind' | 'id'>): string | null {
+export function hrefFor(item: Pick<MusicItem, 'kind' | 'id'> & { isEditorial?: boolean }): string | null {
   switch (item.kind) {
     case 'album':
       return `/album/${encodeURIComponent(item.id)}`;
     case 'playlist':
-      if (isAppleMusicId(item.id)) {
+      if (item.isEditorial || isAppleMusicId(item.id)) {
         return `/apple/playlist/${encodeURIComponent(item.id)}`;
       }
       return `/playlist/${encodeURIComponent(item.id)}`;
