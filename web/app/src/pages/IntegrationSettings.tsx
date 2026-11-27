@@ -53,9 +53,15 @@ export function AppleMusicIntegration() {
 /** The Apple Music section's switches. Neither needs an Apple Music account. */
 export function AppleMusicToggles() {
   const { t } = useTranslation();
-  const { artistArt, motion, setArtistArt, setMotion } = useAppleSettings();
+  const { artistArt, motion, editorial, setArtistArt, setMotion, setEditorial } = useAppleSettings();
   return (
     <>
+      <Toggle
+        label={t('settings.homeEditorial')}
+        detail={t('settings.homeEditorialDetail')}
+        checked={editorial}
+        onChange={setEditorial}
+      />
       <Toggle
         label={t('settings.artistArt')}
         detail={t('settings.artistArtDetail')}

@@ -54,6 +54,20 @@ export const SHELF_TITLES_ES: Record<string, string> = {
   'you might also like': 'También te podría gustar',
   'recommended music videos': 'Videos musicales recomendados',
   'recommended music': 'Música recomendada',
+  'everyone is listening to': 'Toda la gente está escuchando...',
+  'everyone\'s listening to': 'Toda la gente está escuchando...',
+  'everyone is listening to…': 'Toda la gente está escuchando...',
+  'everyone’s listening to…': 'Toda la gente está escuchando...',
+  'toda la gente está escuchando...': 'Toda la gente está escuchando...',
+  'daily top 100': 'Top 100 de hoy',
+  'today\'s top 100': 'Top 100 de hoy',
+  'top 100 de hoy': 'Top 100 de hoy',
+  'city charts': 'Lista por ciudad',
+  'lista por ciudad': 'Lista por ciudad',
+  'essentials': 'Imprescindibles',
+  'imprescindibles': 'Imprescindibles',
+  'playlists for you': 'Playlists para ti',
+  'playlists para ti': 'Playlists para ti',
 };
 
 /**

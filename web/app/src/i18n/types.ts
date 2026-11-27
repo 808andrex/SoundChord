@@ -89,6 +89,12 @@ export type TranslationKey =
   | 'search.appleMusic'
   | 'search.appleMusicPlaylists'
   | 'search.editorialBadge'
+  // Editorial sections
+  | 'editorial.everyoneListening'
+  | 'editorial.dailyTop100'
+  | 'editorial.cityCharts'
+  | 'editorial.essentials'
+  | 'editorial.forYou'
 
   // Library
   | 'library.signInToSeeLibrary'
@@ -181,6 +187,8 @@ export type TranslationKey =
   | 'settings.shareListeningDetail'
   | 'settings.shareListeningNeedUpdate'
   | 'settings.appleMusic'
+  | 'settings.homeEditorial'
+  | 'settings.homeEditorialDetail'
   | 'settings.extensionAccess'
   | 'settings.appleMusicFooter'
   | 'settings.artistArt'

@@ -82,6 +82,11 @@ export const es: Translations = {
   'search.appleMusic': 'Apple Music',
   'search.appleMusicPlaylists': 'Playlists de Apple Music',
   'search.editorialBadge': 'Editorial',
+  'editorial.everyoneListening': 'Toda la gente está escuchando...',
+  'editorial.dailyTop100': 'Top 100 de hoy',
+  'editorial.cityCharts': 'Lista por ciudad',
+  'editorial.essentials': 'Imprescindibles',
+  'editorial.forYou': 'Playlists para ti',
 
   // Library
   'library.signInToSeeLibrary': 'Inicia sesión para ver tu biblioteca',
@@ -178,6 +183,8 @@ export const es: Translations = {
   'settings.shareListeningNeedUpdate':
     'Actualiza la extensión SoundChord para compartir: esta versión no puede enviar reproducciones a YouTube.',
   'settings.appleMusic': 'Apple Music',
+  'settings.homeEditorial': 'Secciones editoriales de Apple Music',
+  'settings.homeEditorialDetail': 'Muestra listas editoriales y listas de éxitos de Apple Music en Inicio y Explorar.',
   'settings.extensionAccess': 'Acceso de la extensión',
   'settings.appleMusicFooter': 'Desde las páginas públicas de Apple Music. No requiere cuenta ni iniciar sesión en Apple Music.',
   'settings.artistArt': 'Arte de artistas',

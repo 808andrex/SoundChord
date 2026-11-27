@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { PageHeader } from '@/components/PageHeader';
-import { Shelves, TrackShelf } from '@/components/music/ShelfView';
+import { ShelfView, Shelves, TrackShelf } from '@/components/music/ShelfView';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
+import { toEditorialShelf, useHomeEditorial } from '@/data/apple';
+import { useAppleSettings } from '@/data/apple/motionArt';
 import { useHome, useLibrary, useYouTubeReady } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
 import { useTranslation } from '@/i18n';
@@ -34,6 +36,22 @@ export default function HomePage() {
   const homeTitle = t('nav.home');
   const recentTitle = t('nav.recent');
   const recentSource = { title: recentTitle, type: 'home' as const };
+
+  const editorialEnabled = useAppleSettings((s) => s.editorial);
+  const historyArtists = useMemo(
+    () => recent.flatMap((t) => t.artists.map((a) => a.name.trim())).filter((n) => n.length > 0),
+    [recent],
+  );
+  const { essentials, forYou } = useHomeEditorial(historyArtists);
+
+  const essentialsShelf = useMemo(
+    () => (editorialEnabled ? toEditorialShelf(t('editorial.essentials'), essentials, 'ESSENTIALS') : null),
+    [editorialEnabled, essentials, t],
+  );
+  const forYouShelf = useMemo(
+    () => (editorialEnabled ? toEditorialShelf(t('editorial.forYou'), forYou, 'EDITORIAL') : null),
+    [editorialEnabled, forYou, t],
+  );
 
   // Loads the next shelves before the bottom comes into view; after a failed
   // page it waits for Try Again rather than retrying on every scroll.
@@ -86,6 +104,8 @@ export default function HomePage() {
     <>
       <PageHeader title={homeTitle} />
       {recent.length > 0 && <TrackShelf title={recentTitle} to="/library/recent" tracks={recent} source={recentSource} />}
+      {essentialsShelf && <ShelfView shelf={essentialsShelf} />}
+      {forYouShelf && <ShelfView shelf={forYouShelf} />}
       <Shelves shelves={shelves} />
       <div ref={sentinel} />
       {home.isFetchingNextPage && <ShelfSkeleton kind="square" />}

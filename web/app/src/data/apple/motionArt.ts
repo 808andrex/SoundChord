@@ -10,21 +10,36 @@ import { appleWebToken } from './webToken';
 
 export type { AppleMotion };
 
-/** What this page takes from Apple Music: the artist header, and the animated sleeves. */
+/** What this page takes from Apple Music: the artist header, animated sleeves, and editorial sections. */
 export const useAppleSettings = create<{
   artistArt: boolean;
   motion: boolean;
+  editorial: boolean;
   setArtistArt: (on: boolean) => void;
   setMotion: (on: boolean) => void;
+  setEditorial: (on: boolean) => void;
 }>()(
   persist(
     (set) => ({
       artistArt: true,
       motion: true,
+      editorial: true,
       setArtistArt: (artistArt) => set({ artistArt }),
       setMotion: (motion) => set({ motion }),
+      setEditorial: (editorial) => set({ editorial }),
     }),
-    { name: 'soundchord:apple', version: 1 },
+    {
+      name: 'soundchord:apple',
+      version: 2,
+      migrate: (persistedState: unknown) => {
+        const state = persistedState as { artistArt?: boolean; motion?: boolean; editorial?: boolean } | undefined;
+        return {
+          artistArt: state?.artistArt ?? true,
+          motion: state?.motion ?? true,
+          editorial: state?.editorial ?? true,
+        };
+      },
+    },
   ),
 );
 

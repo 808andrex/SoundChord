@@ -9,10 +9,11 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import type { Track } from '@/data/music/types';
+import type { Shelf, Track } from '@/data/music/types';
 import { AppleMusicService } from './AppleMusicService';
+import { toAppleMusicItem } from './editorialSearch';
 import { TrackMatcher } from './TrackMatcher';
-import type { AppleMusicPlaylist, AppleMusicTrack } from './types';
+import type { AppleMusicEditorialFeed, AppleMusicEditorialItem, AppleMusicPlaylist, AppleMusicTrack } from './types';
 
 const MATCH_PARALLELISM = 6;
 
@@ -166,5 +167,63 @@ export function useAppleMusicSearchPlaylists(query: string) {
     queryFn: () => AppleMusicService.searchPlaylists(clean),
     staleTime: 30 * 60_000,
     enabled: clean.length > 0,
+  });
+}
+
+/**
+ * Converts Apple Music editorial playlists into a styled horizontal Shelf.
+ * Guarantees zero grey cards (only items with valid artwork are included).
+ */
+export function toEditorialShelf(
+  title: string,
+  items: AppleMusicEditorialItem[],
+  badge?: string,
+): Shelf | null {
+  const valid = items.filter((it) => AppleMusicService.isValidArtworkUrl(it.thumbnailUrl));
+  if (valid.length === 0) return null;
+  return {
+    title,
+    strapline: null,
+    layout: 'square',
+    items: valid.map((it) => {
+      const musicItem = toAppleMusicItem(it);
+      if (badge) musicItem.badge = badge;
+      return musicItem;
+    }),
+    seeAll: null,
+  };
+}
+
+/**
+ * Hook to retrieve full Apple Music editorial feed (Hero, Top 100, City Charts, updated playlists).
+ * Backed by in-memory & disk cache with 2-hour TTL.
+ */
+export function useAppleEditorialFeed(storefront = AppleMusicService.defaultStorefront()) {
+  return useQuery<AppleMusicEditorialFeed>({
+    queryKey: ['apple', 'editorial-feed', storefront],
+    queryFn: () => AppleMusicService.getEditorialFeed(storefront),
+    staleTime: 60 * 60_000,
+  });
+}
+
+/**
+ * Hook to retrieve Apple Music Daily Top 100 charts for the current storefront.
+ */
+export function useAppleDailyTop100(storefront = AppleMusicService.defaultStorefront()) {
+  return useQuery<AppleMusicEditorialItem[]>({
+    queryKey: ['apple', 'daily-top-100', storefront],
+    queryFn: () => AppleMusicService.getDailyTop100(storefront),
+    staleTime: 60 * 60_000,
+  });
+}
+
+/**
+ * Hook to retrieve Apple Music City Charts for the current storefront.
+ */
+export function useAppleCityCharts(storefront = AppleMusicService.defaultStorefront()) {
+  return useQuery<AppleMusicEditorialItem[]>({
+    queryKey: ['apple', 'city-charts', storefront],
+    queryFn: () => AppleMusicService.getCityCharts(storefront),
+    staleTime: 60 * 60_000,
   });
 }

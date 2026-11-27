@@ -82,6 +82,11 @@ export const en: Translations = {
   'search.appleMusic': 'Apple Music',
   'search.appleMusicPlaylists': 'Apple Music Playlists',
   'search.editorialBadge': 'Editorial',
+  'editorial.everyoneListening': 'Everyone’s Listening to…',
+  'editorial.dailyTop100': 'Daily Top 100',
+  'editorial.cityCharts': 'City Charts',
+  'editorial.essentials': 'Essentials',
+  'editorial.forYou': 'Playlists for You',
 
   // Library
   'library.signInToSeeLibrary': 'Sign in to see your library',
@@ -178,6 +183,8 @@ export const en: Translations = {
   'settings.shareListeningNeedUpdate':
     'Update the SoundChord extension to share: this version can’t send plays to YouTube.',
   'settings.appleMusic': 'Apple Music',
+  'settings.homeEditorial': 'Apple Music editorial sections',
+  'settings.homeEditorialDetail': 'Show Apple Music editorial playlists and charts on Home and Explore.',
   'settings.extensionAccess': 'Extension Access',
   'settings.appleMusicFooter': 'From Apple Music’s public pages. No Apple Music account or sign-in needed.',
   'settings.artistArt': 'Artist Art',
