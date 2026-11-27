@@ -6,6 +6,8 @@ import { EmptyState, LoadError, LoadMoreError, NeedsExtension } from '@/componen
 import { TrackList } from '@/components/music/TrackList';
 import { isLibrarySection, LIBRARY_SECTION_KEYS } from '@/data/music/library';
 import { useLibrary, useSignedIn, useYouTubeReady } from '@/data/music/queries';
+import type { MusicItem } from '@/data/music/types';
+import { useSavedApplePlaylists } from '@/data/apple/savedPlaylists';
 import { useYtAuth } from '@/extension/useYtAuth';
 import { useTranslation } from '@/i18n';
 import { PlainSkeleton } from '@/skeletons/PageSkeletons';
@@ -33,6 +35,7 @@ export default function LibraryPage() {
   const { missing } = useYouTubeReady();
   const auth = useYtAuth();
   const signedIn = useSignedIn();
+  const savedApplePlaylists = useSavedApplePlaylists();
   const library = useLibrary(isLibrarySection(section) ? section : 'playlists');
   const loadMore = useLoadMore(
     library.hasNextPage && !library.isFetchingNextPage && !library.isFetchNextPageError
@@ -42,8 +45,40 @@ export default function LibraryPage() {
 
   if (!isLibrarySection(section)) return <Navigate to="/home" replace />;
   const title = t(LIBRARY_SECTION_KEYS[section]);
+
+  const appleItems: MusicItem[] =
+    section === 'playlists'
+      ? savedApplePlaylists.map((p) => ({
+          kind: 'playlist',
+          id: p.id,
+          title: p.title,
+          subtitle: p.curator || 'Apple Music',
+          artists: [{ name: p.curator || 'Apple Music', id: null }],
+          album: null,
+          thumbnail: p.coverUrl,
+          wide: false,
+          durationSec: null,
+          explicit: false,
+          animatedArtworkUrl: p.animatedArtworkUrl,
+        }))
+      : [];
+
   if (missing) return <NeedsExtension what={t('library.yourLibrary')} />;
   if (auth.state === 'ready' && !signedIn) {
+    if (appleItems.length > 0) {
+      return (
+        <>
+          <PageHeader title={title} />
+          <ul className={seeAllGrid}>
+            {appleItems.map((item, i) => (
+              <li key={`${item.id}-${i}`}>
+                <SquareLockup item={item} />
+              </li>
+            ))}
+          </ul>
+        </>
+      );
+    }
     return (
       <>
         <PageHeader title={title} />
@@ -57,7 +92,8 @@ export default function LibraryPage() {
   if (library.isError && !library.data) return <LoadError error={library.error} onRetry={() => void library.refetch()} />;
   if (!library.data) return <PlainSkeleton />;
 
-  const grid = library.data.pages.flatMap((page) => page.data.grid);
+  const ytGrid = library.data.pages.flatMap((page) => page.data.grid);
+  const grid = [...appleItems, ...ytGrid];
   const tracks = library.data.pages.flatMap((page) => page.data.tracks);
   return (
     <>

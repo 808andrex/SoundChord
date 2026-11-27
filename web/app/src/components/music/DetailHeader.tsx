@@ -20,6 +20,10 @@ interface DetailHeaderProps {
   extra?: React.ReactNode;
   /** Apple's motion artwork for an album, over the cover once it plays. */
   motion?: AppleMotion | null;
+  /** Custom saved status (e.g. for Apple Music playlists). */
+  isSaved?: boolean;
+  /** Callback to toggle saved status in library. */
+  onToggleSave?: () => void;
 }
 
 /** Shuffle (circle) · Play (pill), report §14; also the Spotify playlist's Import button. */
@@ -33,7 +37,16 @@ export const detailButton = {
  * Album and playlist header (report §3, §14): artwork with its glow, title,
  * artist, metadata, a three-line description, then Shuffle · Play.
  */
-export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }: DetailHeaderProps) {
+export function DetailHeader({
+  info,
+  onPlay,
+  onShuffle,
+  canPlay,
+  extra,
+  motion,
+  isSaved,
+  onToggleSave,
+}: DetailHeaderProps) {
   const { t, language } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const signedIn = useSignedIn();
@@ -108,16 +121,16 @@ export function DetailHeader({ info, onPlay, onShuffle, canPlay, extra, motion }
           <PlayIcon size={18} />
           <span>{t('common.play')}</span>
         </button>
-        {library && (
+        {(onToggleSave || library) && (
           <button
             className={detailButton.circle}
-            aria-label={t(library.saved ? 'detail.removeFromLibrary' : 'detail.addToLibrary')}
-            aria-pressed={library.saved}
-            title={t(library.saved ? 'detail.inYourLibrary' : 'detail.addToLibrary')}
-            disabled={setSaved.isPending}
-            onClick={() => setSaved.mutate({ playlistId: library.playlistId, saved: !library.saved })}
+            aria-label={t((onToggleSave ? isSaved : library?.saved) ? 'detail.removeFromLibrary' : 'detail.addToLibrary')}
+            aria-pressed={onToggleSave ? isSaved : library?.saved}
+            title={t((onToggleSave ? isSaved : library?.saved) ? 'detail.inYourLibrary' : 'detail.addToLibrary')}
+            disabled={!onToggleSave && setSaved.isPending}
+            onClick={onToggleSave ?? (() => setSaved.mutate({ playlistId: library!.playlistId, saved: !library!.saved }))}
           >
-            {library.saved ? <Check size={18} strokeWidth={2.4} /> : <Plus size={18} strokeWidth={2.4} />}
+            {(onToggleSave ? isSaved : library?.saved) ? <Check size={18} strokeWidth={2.4} /> : <Plus size={18} strokeWidth={2.4} />}
           </button>
         )}
         {extra}

@@ -1,11 +1,23 @@
 import type { BrowseLink, MusicItem } from '@/data/music/types';
 
+export function isAppleMusicId(id: string): boolean {
+  return (
+    id.startsWith('pl.') ||
+    id.startsWith('apple:') ||
+    id.includes('music.apple.com') ||
+    id.startsWith('apple:playlist:')
+  );
+}
+
 /** Where tapping an item goes; null for songs and videos, which play instead. */
 export function hrefFor(item: Pick<MusicItem, 'kind' | 'id'>): string | null {
   switch (item.kind) {
     case 'album':
       return `/album/${encodeURIComponent(item.id)}`;
     case 'playlist':
+      if (isAppleMusicId(item.id)) {
+        return `/apple/playlist/${encodeURIComponent(item.id)}`;
+      }
       return `/playlist/${encodeURIComponent(item.id)}`;
     case 'spotify-playlist':
       return `/spotify/playlist/${encodeURIComponent(item.id)}`;
@@ -28,6 +40,9 @@ export function albumHref(id: string | null): string | null {
 
 /** See All and mood/genre pages. Playlists open as playlists. */
 export function browseHref(link: BrowseLink): string {
+  if (link.browseId.startsWith('apple:playlist:') || link.browseId.startsWith('apple:') || link.browseId.startsWith('pl.')) {
+    return `/apple/playlist/${encodeURIComponent(link.browseId)}`;
+  }
   if (link.browseId.startsWith('VL')) return `/playlist/${encodeURIComponent(link.browseId)}`;
   if (link.browseId.startsWith('MPREb_')) return `/album/${encodeURIComponent(link.browseId)}`;
   if (link.browseId.startsWith('UC')) return `/artist/${encodeURIComponent(link.browseId)}`;

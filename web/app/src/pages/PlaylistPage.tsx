@@ -9,12 +9,22 @@ import { useTranslation } from '@/i18n';
 import { useArtworkColor } from '@/lib/artworkColor';
 import { usePageTint } from '@/lib/usePageTint';
 import { PlaylistSkeleton } from '@/skeletons/PageSkeletons';
+import ApplePlaylistPage from './ApplePlaylistPage';
 import { detailFooter } from './pageStyles';
+
+function isAppleMusicPlaylistId(rawId: string): boolean {
+  const clean = rawId.trim();
+  return clean.startsWith('pl.') || clean.startsWith('apple:') || clean.includes('music.apple.com');
+}
 
 /** A playlist (report §14): header, then the artwork track list, loading on as you scroll. */
 export default function PlaylistPage() {
-  const { t } = useTranslation();
   const id = decodeURIComponent(useParams().id ?? '');
+  if (isAppleMusicPlaylistId(id)) {
+    return <ApplePlaylistPage />;
+  }
+
+  const { t } = useTranslation();
   const { missing } = useYouTubeReady();
   const playlist = usePlaylist(id);
   const header = playlist.data?.pages[0]?.header ?? null;

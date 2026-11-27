@@ -74,6 +74,9 @@ export type TranslationKey =
   | 'common.episode'
   | 'common.podcast'
   | 'common.spotifyPlaylist'
+  | 'common.appleMusicPlaylist'
+  | 'common.cancel'
+  | 'common.playlistTitle'
 
   // Search
   | 'search.placeholder'
@@ -329,6 +332,22 @@ export type TranslationKey =
   | 'spotify.footer'
   | 'spotify.yourSpotifyPlaylists'
   | 'spotify.findingOnYt'
-  | 'spotify.notOnYt';
+  | 'spotify.notOnYt'
+
+  // Apple Music page & import
+  | 'apple.findingOnYt'
+  | 'apple.notOnYt'
+  | 'apple.importToYouTubeMusic'
+  | 'apple.importing'
+  | 'apple.importFailed'
+  | 'apple.importMatching'
+  | 'apple.importConfirm'
+  | 'apple.footer'
+  | 'apple.motionArtwork'
+  | 'apple.saveToLibrary'
+  | 'apple.inLibrary'
+  | 'apple.removeFromLibrary'
+  | 'apple.importModalTitle'
+  | 'apple.importModalSubtitle';
 
 export type Translations = Record<TranslationKey, string>;

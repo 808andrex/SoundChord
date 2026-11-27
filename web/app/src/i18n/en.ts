@@ -67,6 +67,9 @@ export const en: Translations = {
   'common.episode': 'Episode',
   'common.podcast': 'Podcast',
   'common.spotifyPlaylist': 'Spotify Playlist',
+  'common.appleMusicPlaylist': 'Apple Music Playlist',
+  'common.cancel': 'Cancel',
+  'common.playlistTitle': 'Playlist title',
 
   // Search
   'search.placeholder': 'Artists, Songs, Lyrics, and More',
@@ -345,4 +348,20 @@ export const en: Translations = {
   'spotify.yourSpotifyPlaylists': 'your Spotify playlists',
   'spotify.findingOnYt': 'finding on YouTube Music, {current} of {total}',
   'spotify.notOnYt': '{count} not on YouTube Music',
+
+  // Apple Music page & import
+  'apple.findingOnYt': 'finding on YouTube Music, {current} of {total}',
+  'apple.notOnYt': '{count} not on YouTube Music',
+  'apple.importToYouTubeMusic': 'Import to YouTube Music',
+  'apple.importing': 'Importing…',
+  'apple.importFailed': 'Import failed. Try again',
+  'apple.importMatching': 'Import to YouTube Music (matching…)',
+  'apple.importConfirm': 'Make a private playlist of {count} songs?',
+  'apple.footer': 'From Apple Music. Songs are matched to YouTube Music by title, artist and length.',
+  'apple.motionArtwork': 'Motion Artwork',
+  'apple.saveToLibrary': 'Save to Library',
+  'apple.inLibrary': 'In your Library',
+  'apple.removeFromLibrary': 'Remove from Library',
+  'apple.importModalTitle': 'Import Apple Music Playlist',
+  'apple.importModalSubtitle': 'Matched songs will be copied to your YouTube Music library',
 };

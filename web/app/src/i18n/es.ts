@@ -67,6 +67,9 @@ export const es: Translations = {
   'common.episode': 'Episodio',
   'common.podcast': 'Pódcast',
   'common.spotifyPlaylist': 'Playlist de Spotify',
+  'common.appleMusicPlaylist': 'Playlist de Apple Music',
+  'common.cancel': 'Cancelar',
+  'common.playlistTitle': 'Título de la playlist',
 
   // Search
   'search.placeholder': 'Artistas, canciones, letras y más',
@@ -345,4 +348,20 @@ export const es: Translations = {
   'spotify.yourSpotifyPlaylists': 'tus playlists de Spotify',
   'spotify.findingOnYt': 'buscando en YouTube Music, {current} de {total}',
   'spotify.notOnYt': '{count} no están en YouTube Music',
+
+  // Apple Music page & import
+  'apple.findingOnYt': 'buscando en YouTube Music, {current} de {total}',
+  'apple.notOnYt': '{count} no están en YouTube Music',
+  'apple.importToYouTubeMusic': 'Importar a YouTube Music',
+  'apple.importing': 'Importando…',
+  'apple.importFailed': 'Falló la importación. Reintentar',
+  'apple.importMatching': 'Importar a YouTube Music (emparejando…)',
+  'apple.importConfirm': '¿Crear una playlist privada de {count} canciones?',
+  'apple.footer': 'De Apple Music. Las canciones se emparejan con YouTube Music por título, artista y duración.',
+  'apple.motionArtwork': 'Portada animada',
+  'apple.saveToLibrary': 'Guardar en biblioteca',
+  'apple.inLibrary': 'En tu biblioteca',
+  'apple.removeFromLibrary': 'Eliminar de biblioteca',
+  'apple.importModalTitle': 'Importar playlist de Apple Music',
+  'apple.importModalSubtitle': 'Las canciones emparejadas se copiarán a tu biblioteca de YouTube Music',
 };

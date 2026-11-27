@@ -18,6 +18,7 @@ import { hrefFor } from '@/components/music/links';
 import { config } from '@/config';
 import { LIBRARY_SECTION_KEYS, type LibrarySection } from '@/data/music/library';
 import { useLibraryPlaylists, useSignedIn } from '@/data/music/queries';
+import { useSavedApplePlaylists } from '@/data/apple/savedPlaylists';
 import { useSpotifyPlaylists } from '@/data/spotify/queries';
 import { useExtensionUpdate } from '@/extension/useExtensionUpdate';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
@@ -82,6 +83,7 @@ function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate: () => vo
 function LibraryNav({ onNavigate }: { onNavigate: () => void }) {
   const { t } = useTranslation();
   const playlists = useLibraryPlaylists();
+  const savedApplePlaylists = useSavedApplePlaylists();
   const libraryItems: NavItem[] = LIBRARY_KEYS.map((entry) => ({
     to: entry.to,
     label: t(entry.key),
@@ -100,6 +102,16 @@ function LibraryNav({ onNavigate }: { onNavigate: () => void }) {
             <span className={navLabel}>{t('nav.allPlaylists')}</span>
           </PrefetchNavLink>
         </li>
+        {savedApplePlaylists.map((playlist) => (
+          <li key={playlist.id}>
+            <PrefetchNavLink to={`/apple/playlist/${encodeURIComponent(playlist.id)}`} className={item} onClick={onNavigate}>
+              <span className={icon}>
+                <ListMusic size={17} strokeWidth={1.8} />
+              </span>
+              <span className={navLabel}>{playlist.title}</span>
+            </PrefetchNavLink>
+          </li>
+        ))}
         {playlists.data?.map((playlist) => {
           const isLikedMusic =
             playlist.id === 'LM' ||
@@ -119,6 +131,37 @@ function LibraryNav({ onNavigate }: { onNavigate: () => void }) {
             </li>
           );
         })}
+      </ul>
+    </>
+  );
+}
+
+/** Saved Apple Music playlists when not signed into YouTube Music. */
+function ApplePlaylistsNav({ onNavigate }: { onNavigate: () => void }) {
+  const { t } = useTranslation();
+  const savedApplePlaylists = useSavedApplePlaylists();
+  if (!savedApplePlaylists.length) return null;
+
+  return (
+    <>
+      <h2 className={sectionHeader}>{t('nav.playlists')}</h2>
+      <ul className={list}>
+        <li>
+          <PrefetchNavLink to="/library/playlists" className={item} onClick={onNavigate}>
+            <AllPlaylistsIcon size={24} className={icon} />
+            <span className={navLabel}>{t('nav.allPlaylists')}</span>
+          </PrefetchNavLink>
+        </li>
+        {savedApplePlaylists.map((playlist) => (
+          <li key={playlist.id}>
+            <PrefetchNavLink to={`/apple/playlist/${encodeURIComponent(playlist.id)}`} className={item} onClick={onNavigate}>
+              <span className={icon}>
+                <ListMusic size={17} strokeWidth={1.8} />
+              </span>
+              <span className={navLabel}>{playlist.title}</span>
+            </PrefetchNavLink>
+          </li>
+        ))}
       </ul>
     </>
   );
@@ -186,7 +229,7 @@ export function Sidebar() {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto pr-3 pl-5 [scrollbar-width:none]">
           <NavList items={primaryItems} onNavigate={close} />
-          {signedIn && <LibraryNav onNavigate={close} />}
+          {signedIn ? <LibraryNav onNavigate={close} /> : <ApplePlaylistsNav onNavigate={close} />}
           {spotifySignedIn && <SpotifyNav onNavigate={close} />}
         </div>
         <div className="flex flex-col gap-2 pt-3 pr-3 pb-5 pl-5">
