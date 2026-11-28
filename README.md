@@ -55,7 +55,7 @@
 - **"Liquid Glass" Design & iOS-Style Physics** — Translucent floating cards adaptive to Light and Dark themes, smooth AGSL shared element cover transitions, spring physics, animated covers, and Spotify Canvas support.
 - **Home Screen Widgets & Fullscreen Video** — Redesigned Apple Music / iOS-style home screen widgets and minimalist controls for fullscreen video playback.
 - **Fast Queue & Playlist Management** — Create and edit playlists with custom cover art picker and YouTube Music sync, multi-select and swipe gestures in the queue, and circular Shuffle/Autoplay status badge.
-- **Time-Synced Lyrics (Word-by-Word)** — Apple Music-style lyrics animation with multi-provider integration (Musixmatch, LRCLIB, BiniLyrics, Genius).
+- **Time-Synced Lyrics (Word-by-Word)** — Apple Music-style lyrics animation with multi-provider integration (LRCLIB, BiniLyrics, Genius).
 - **OTA Updater & Built-in Release Notes** — Automatic GitHub Releases update checker with a floating release modal, categorized changelog, and direct in-app APK installation.
 
     </td>
