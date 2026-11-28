@@ -1765,8 +1765,6 @@
     <string name="automix_art_transition_subtitle">Smoothly crossfade album artwork between tracks during AutoMix.</string>
     <string name="automix_mini_art_transition">Artwork transition on mini player</string>
     <string name="automix_mini_art_transition_subtitle">Show artwork transitions on the mini player during AutoMix.</string>
-    <string name="show_best_part">Best Part button</string>
-    <string name="show_best_part_subtitle">A button on the cover art that skips to the song\'s most-replayed section</string>
 
     <!-- Replay year story -->
     <string name="replay_year_open">Open your Replay %1$s</string>
