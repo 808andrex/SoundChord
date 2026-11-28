@@ -1760,7 +1760,7 @@ internal fun GlobalSheetsHost(
                 onInstall = {
                     val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
                     ready?.let {
-                        WhatsNewManager.markPendingUpdate(context)
+                        WhatsNewManager.markPendingUpdate(context, update.notes)
                         AppUpdateChecker.installApk(context, it.file)
                     }
                 },

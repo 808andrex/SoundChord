@@ -3,6 +3,8 @@ package com.music.bitchord.ui.components
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
+import java.util.Locale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -96,12 +98,30 @@ object WhatsNewManager {
     private const val PREFS = "whats_new"
     private const val KEY_SEEN = "seen"
     private const val KEY_PENDING_AFTER_UPDATE = "pending_after_update"
+    private const val KEY_CACHED_RELEASE_NOTES = "cached_release_notes"
 
-    /** Marks that an update APK was handed to the system installer. */
-    fun markPendingUpdate(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    /** Marks that an update APK was handed to the system installer and caches the release notes if available. */
+    fun markPendingUpdate(context: Context, releaseNotes: String? = null) {
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_PENDING_AFTER_UPDATE, true)
+        if (!releaseNotes.isNullOrBlank()) {
+            editor.putString(KEY_CACHED_RELEASE_NOTES, releaseNotes)
+        }
+        editor.apply()
+    }
+
+    /** Returns cached release notes from the most recent pending update, if any. */
+    fun getCachedReleaseNotes(context: Context): String? {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CACHED_RELEASE_NOTES, null)
+    }
+
+    /** Clears cached release notes. */
+    fun clearCachedReleaseNotes(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_CACHED_RELEASE_NOTES)
             .apply()
     }
 
@@ -126,14 +146,49 @@ object WhatsNewManager {
 }
 
 /**
+ * Top-level helper function to determine the active app or system locale.
+ */
+fun getActiveLocale(context: Context): Locale {
+    val appLocales = AppCompatDelegate.getApplicationLocales()
+    if (!appLocales.isEmpty) {
+        val appLocale = appLocales.get(0)
+        if (appLocale != null) return appLocale
+    }
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        context.resources.configuration.locales.get(0) ?: Locale.getDefault()
+    } else {
+        @Suppress("DEPRECATION")
+        context.resources.configuration.locale ?: Locale.getDefault()
+    }
+}
+
+/**
+ * Top-level convenience alias for [WhatsNewCatalog.extractLocalizedReleaseNotes].
+ */
+fun extractLocalizedReleaseNotes(rawMarkdown: String, locale: Locale): String =
+    WhatsNewCatalog.extractLocalizedReleaseNotes(rawMarkdown, locale)
+
+/**
  * Provides structured release note catalog data, parsing GitHub release markdown
- * with seamless fallback to localized built-in highlights for v1.3.0.
+ * with seamless fallback to localized built-in highlights for v1.3.1.
  */
 object WhatsNewCatalog {
 
     /** Returns structured local fallback notes for the current release. */
     fun getFallbackData(context: Context, version: String): WhatsNewData {
-        val fallbackVersion = version.ifBlank { "1.3.0" }
+        val fallbackVersion = version.ifBlank { "1.3.1" }
+        val locale = getActiveLocale(context)
+        val assetMarkdown = loadLocalWhatsNewMarkdown(context, locale)
+        if (!assetMarkdown.isNullOrBlank()) {
+            val parsedFromAsset = parseMarkdownInternal(assetMarkdown, fallbackVersion)
+            if (parsedFromAsset.highlights.isNotEmpty() ||
+                parsedFromAsset.visualImprovements.isNotEmpty() ||
+                parsedFromAsset.fixes.isNotEmpty()
+            ) {
+                return parsedFromAsset
+            }
+        }
+
         val highlights = listOf(
             HighlightNote(
                 icon = Icons.Rounded.Radio,
@@ -187,8 +242,54 @@ object WhatsNewCatalog {
     }
 
     /**
+     * Extracts localized release notes from raw GitHub markdown containing
+     * `<!-- lang:es -->` and `<!-- lang:en -->` delimiters.
+     *
+     * If the active locale language starts with "es", extracts the Spanish block.
+     * For any other language (e.g. "en"), extracts the English block.
+     * If no language markers are detected or extraction yields empty text,
+     * falls back to [rawMarkdown].
+     */
+    fun extractLocalizedReleaseNotes(rawMarkdown: String, locale: Locale): String {
+        if (rawMarkdown.isBlank()) return rawMarkdown
+
+        val isSpanish = locale.language.equals("es", ignoreCase = true) ||
+            locale.language.startsWith("es", ignoreCase = true)
+        val targetLang = if (isSpanish) "es" else "en"
+        val fallbackLang = if (isSpanish) "en" else "es"
+
+        val markerRegex = Regex("""<!--\s*lang:\s*([a-zA-Z-]+)\s*-->""", RegexOption.IGNORE_CASE)
+        val matches = markerRegex.findAll(rawMarkdown).toList()
+
+        if (matches.isEmpty()) {
+            return rawMarkdown
+        }
+
+        val targetMatch = matches.firstOrNull { it.groupValues[1].equals(targetLang, ignoreCase = true) }
+            ?: matches.firstOrNull { it.groupValues[1].equals(fallbackLang, ignoreCase = true) }
+            ?: return rawMarkdown
+
+        val startIndex = targetMatch.range.last + 1
+        val nextMarker = matches.firstOrNull { it.range.first > targetMatch.range.first }
+        val endIndex = nextMarker?.range?.first ?: rawMarkdown.length
+
+        val section = rawMarkdown.substring(startIndex, endIndex).trim()
+        return if (section.isNotBlank()) section else rawMarkdown
+    }
+
+    /** Loads local markdown notes from assets for the given locale. */
+    fun loadLocalWhatsNewMarkdown(context: Context, locale: Locale): String? {
+        val isSpanish = locale.language.equals("es", ignoreCase = true) ||
+            locale.language.startsWith("es", ignoreCase = true)
+        val fileName = if (isSpanish) "whats_new_es.md" else "whats_new_en.md"
+        return runCatching {
+            context.assets.open(fileName).bufferedReader().use { it.readText() }
+        }.getOrNull()
+    }
+
+    /**
      * Parses a GitHub release markdown body, splitting sections into:
-     * - Highlights / Features ("### Nuevas funciones" / "### Highlights")
+     * - Highlights / Features ("### Nuevas funciones" / "### Highlights" / "### New Features")
      * - Visual improvements ("### Mejoras visuales" / "### Visual improvements")
      * - Fixes ("### Correcciones" / "### Fixes" / "### Bug fixes")
      *
@@ -199,6 +300,25 @@ object WhatsNewCatalog {
             return getFallbackData(context, version)
         }
 
+        val locale = getActiveLocale(context)
+        val localizedMarkdown = extractLocalizedReleaseNotes(markdown, locale)
+        val parsed = parseMarkdownInternal(localizedMarkdown, version)
+
+        if (parsed.highlights.isEmpty() && parsed.visualImprovements.isEmpty() && parsed.fixes.isEmpty()) {
+            return getFallbackData(context, version)
+        }
+
+        val fallback = getFallbackData(context, version)
+        return WhatsNewData(
+            version = version,
+            highlights = parsed.highlights.ifEmpty { fallback.highlights },
+            visualImprovements = parsed.visualImprovements.ifEmpty { fallback.visualImprovements },
+            fixes = parsed.fixes.ifEmpty { fallback.fixes },
+        )
+    }
+
+    /** Internal parser that structures markdown lines into [WhatsNewData]. */
+    private fun parseMarkdownInternal(markdown: String, version: String): WhatsNewData {
         val highlights = mutableListOf<HighlightNote>()
         val visualImprovements = mutableListOf<String>()
         val fixes = mutableListOf<String>()
@@ -247,15 +367,11 @@ object WhatsNewCatalog {
             }
         }
 
-        if (highlights.isEmpty() && visualImprovements.isEmpty() && fixes.isEmpty()) {
-            return getFallbackData(context, version)
-        }
-
         return WhatsNewData(
             version = version,
-            highlights = highlights.ifEmpty { getFallbackData(context, version).highlights },
-            visualImprovements = visualImprovements.ifEmpty { getFallbackData(context, version).visualImprovements },
-            fixes = fixes.ifEmpty { getFallbackData(context, version).fixes },
+            highlights = highlights,
+            visualImprovements = visualImprovements,
+            fixes = fixes,
         )
     }
 
@@ -585,8 +701,18 @@ fun WhatsNewSheet(
     val context = LocalContext.current
     var changelog by remember { mutableStateOf<String?>(null) }
 
+    val handleDismiss: () -> Unit = {
+        WhatsNewManager.clearCachedReleaseNotes(context)
+        onDismiss()
+    }
+
     LaunchedEffect(Unit) {
-        changelog = AppUpdateChecker.currentReleaseNotes()
+        val cached = WhatsNewManager.getCachedReleaseNotes(context)
+        changelog = if (!cached.isNullOrBlank()) {
+            cached
+        } else {
+            AppUpdateChecker.currentReleaseNotes()
+        }
     }
 
     val data = remember(changelog, version) {
@@ -599,14 +725,14 @@ fun WhatsNewSheet(
     )
 
     FloatingCard(
-        onDismiss = onDismiss,
+        onDismiss = handleDismiss,
         title = titleText,
         hazeState = hazeState,
         modifier = modifier,
         actions = {
             val card = LocalFloatingCard.current
             Button(
-                onClick = { card?.close() ?: onDismiss() },
+                onClick = { card?.close() ?: handleDismiss() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
