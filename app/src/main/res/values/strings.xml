@@ -564,7 +564,7 @@
     <string name="show_total_duration_subtitle">Shows the song\'s full length instead of the time remaining</string>
     <string name="show_player_shuffle_repeat_buttons">Show shuffle and repeat buttons</string>
     <string name="show_player_shuffle_repeat_buttons_subtitle">Display shuffle and repeat controls directly in the main transport bar</string>
-    <string name="hide_lyrics_preview">Hide lyrics</string>
+    <string name="hide_lyrics_preview">Hide Lyrics Preview</string>
     <string name="hide_lyrics_preview_subtitle">Hides the lyrics line on the main player screen</string>
     <string name="disable_spotify_canvas">Disable Spotify Canvas</string>
     <string name="disable_spotify_canvas_subtitle">Never use Spotify Canvas. Animated artwork comes from the other sources instead</string>
