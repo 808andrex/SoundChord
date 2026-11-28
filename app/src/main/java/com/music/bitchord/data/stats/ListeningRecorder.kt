@@ -58,6 +58,12 @@ object ListeningRecorder {
      */
     @Synchronized
     fun onSample(song: Song, durationMs: Long) {
+        if (ListeningStats.isExcluded(song)) {
+            if (currentId != null) {
+                onStopped()
+            }
+            return
+        }
         val now = System.currentTimeMillis()
         if (song.videoId != currentId) {
             // A new track anchors the clock and contributes nothing yet — see

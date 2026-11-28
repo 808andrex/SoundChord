@@ -147,6 +147,7 @@ internal class BitChordNavState(
     val radioFavorites: List<RadioStation>,
     val recognitionHistory: List<RecognitionHistoryEntry>,
     val replay: ReplayState,
+    val onSetReplayPeriod: (ReplayPeriod) -> Unit,
     val replayCards: List<ReplayHeroCard>,
     val replayLandingPage: ReplayStoryPage,
     val detailActiveShelf: HomeShelf?,

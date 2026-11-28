@@ -135,6 +135,7 @@ object ListeningStats {
      */
     fun record(song: Song, playedMs: Long, countsAsPlay: Boolean) {
         if (!ready) return
+        if (isExcluded(song)) return
         if (playedMs <= 0 && !countsAsPlay) return
         if (song.videoId.isBlank()) return
         val now = System.currentTimeMillis()
@@ -566,13 +567,17 @@ object ListeningStats {
 
         fun add(bucket: StoredBucket) {
             bucket.tracks.forEach { entry ->
+                if (isRadio(entry.id, entry.title, entry.artist, entry.album) || isMusicVideo(entry.title)) return@forEach
                 tracks.merge(mergeKey(entry), entry.copy()) { a, b -> a.also { it.absorb(b) } }
             }
             bucket.artists.forEach { entry ->
-                val lead = entry.copy(name = primaryArtist(entry.name) ?: entry.name)
+                val leadName = primaryArtist(entry.name) ?: entry.name
+                if (isRadioArtist(leadName)) return@forEach
+                val lead = entry.copy(name = leadName)
                 artists.merge(lead.name.lowercase(Locale.ROOT), lead) { a, b -> a.also { it.absorb(b) } }
             }
             bucket.albums.forEach { entry ->
+                if (isRadio(entry.id.orEmpty(), entry.name, entry.sub.orEmpty()) || isMusicVideo(entry.name)) return@forEach
                 val key = albumKey(entry.id, entry.name, entry.sub.orEmpty())
                 albums.merge(key, entry.copy()) { a, b -> a.also { it.absorb(b) } }
             }
@@ -601,13 +606,17 @@ object ListeningStats {
         fun add(bucket: StoredBucket, range: Pair<LocalDate, LocalDate>) {
             // Merge entity-level data (tracks/artists/albums) so weekRange() can read them.
             bucket.tracks.forEach { entry ->
+                if (isRadio(entry.id, entry.title, entry.artist, entry.album) || isMusicVideo(entry.title)) return@forEach
                 tracks.merge(mergeKey(entry), entry.copy()) { a, b -> a.also { it.absorb(b) } }
             }
             bucket.artists.forEach { entry ->
-                val lead = entry.copy(name = primaryArtist(entry.name) ?: entry.name)
+                val leadName = primaryArtist(entry.name) ?: entry.name
+                if (isRadioArtist(leadName)) return@forEach
+                val lead = entry.copy(name = leadName)
                 artists.merge(lead.name.lowercase(Locale.ROOT), lead) { a, b -> a.also { it.absorb(b) } }
             }
             bucket.albums.forEach { entry ->
+                if (isRadio(entry.id.orEmpty(), entry.name, entry.sub.orEmpty()) || isMusicVideo(entry.name)) return@forEach
                 val key = albumKey(entry.id, entry.name, entry.sub.orEmpty())
                 albums.merge(key, entry.copy()) { a, b -> a.also { it.absorb(b) } }
             }
@@ -615,7 +624,7 @@ object ListeningStats {
             addDaySubs(bucket)
             bucket.days.forEach { (day, ms) ->
                 val candidate = "${bucket.month}-%02d".format(day)
-                val date = runCatching { LocalDate.parse(candidate.replace("-", "/")) }.getOrNull()
+                val date = runCatching { LocalDate.parse(candidate) }.getOrNull()
                     ?: return@forEach
                 if (date >= range.first && date <= range.second) {
                     days[candidate] = (days[candidate] ?: 0L) + ms
@@ -629,6 +638,7 @@ object ListeningStats {
 
             val rankedSongs = if (weekRange != null) {
                 tracks.values
+                    .filterNot { isRadio(it.id, it.title, it.artist, it.album) || isMusicVideo(it.title) }
                     .mapNotNull { entry ->
                         val (ms, plays) = entry.weekRange(weekRange)
                         if (ms > 0) entry to (ms to plays) else null
@@ -653,6 +663,7 @@ object ListeningStats {
                     }
             } else {
                 tracks.values
+                    .filterNot { isRadio(it.id, it.title, it.artist, it.album) || isMusicVideo(it.title) }
                     .sortedWith(compareByDescending<TrackEntry> { it.ms }.thenByDescending { it.plays })
                     .map {
                         RankedSong(
@@ -674,60 +685,62 @@ object ListeningStats {
             // The artist's own picture and page where one has been found, and
             // the track's sleeve where one hasn't -- see [ArtistFacts]. Resolved
             // here rather than stored in the bucket because it is a fact about
-            // the artist, not about the evening they were played on: written
-            // into every month it would freeze at whatever was known the first
-            // time they came up, and be missing from every month before that.
-            val rankedArtists = if (weekRange != null) {
-                artists.values
-                    .mapNotNull { entry ->
-                        val (ms, plays) = entry.weekRange(weekRange)
-                        if (ms > 0) entry to (ms to plays) else null
-                    }
-                    .sortedWith(compareByDescending<Pair<NameEntry, Pair<Long, Int>>> { it.second.first }
-                        .thenByDescending { it.second.second })
-                    .map { (entry, msPlays) ->
-                        val (ms, plays) = msPlays
-                        RankedEntry(
-                            title = entry.name,
-                            subtitle = entry.sub,
-                            artworkUrl = ArtistFacts.imageFor(entry.name) ?: entry.art,
-                            browseId = entry.id ?: ArtistFacts.browseIdFor(entry.name),
-                            ms = ms,
-                            plays = plays,
-                        )
-                    }
-            } else {
-                artists.values
-                    .sortedWith(compareByDescending<NameEntry> { it.ms }.thenByDescending { it.plays })
-                    .map {
-                        RankedEntry(
-                            title = it.name,
-                            subtitle = it.sub,
-                            artworkUrl = ArtistFacts.imageFor(it.name) ?: it.art,
-                            browseId = it.id ?: ArtistFacts.browseIdFor(it.name),
-                            ms = it.ms,
-                            plays = it.plays,
-                        )
-                    }
+            // the artist, not about the evening they were played on.
+            //
+            // Derived from rankedSongs so that excluded streams (radio stations,
+            // videos) never bleed ghost artists or codecs into the charts.
+            val artistGroups = LinkedHashMap<String, MutableList<RankedSong>>()
+            rankedSongs.forEach { ranked ->
+                val lead = primaryArtist(ranked.song.artist) ?: ranked.song.artist
+                if (lead.isNotBlank() && !isRadioArtist(lead)) {
+                    artistGroups.getOrPut(lead.lowercase(Locale.ROOT)) { mutableListOf() }.add(ranked)
+                }
             }
+            val rankedArtists = artistGroups.values.map { songsForArtist ->
+                val leadSong = songsForArtist.first()
+                val leadName = primaryArtist(leadSong.song.artist) ?: leadSong.song.artist
+                val totalMs = songsForArtist.sumOf { it.ms }
+                val totalPlays = songsForArtist.sumOf { it.plays }
+                val browseId = songsForArtist.firstNotNullOfOrNull { it.song.artistId }
+                    ?: ArtistFacts.browseIdFor(leadName)
+                val artworkUrl = ArtistFacts.imageFor(leadName)
+                    ?: songsForArtist.firstNotNullOfOrNull { it.song.thumbnailUrl }
 
-            val rankedAlbums = if (weekRange != null) {
-                albums.values
-                    .mapNotNull { entry ->
-                        val (ms, plays) = entry.weekRange(weekRange)
-                        if (ms > 0) entry to (ms to plays) else null
-                    }
-                    .sortedWith(compareByDescending<Pair<NameEntry, Pair<Long, Int>>> { it.second.first }
-                        .thenByDescending { it.second.second })
-                    .map { (entry, msPlays) ->
-                        val (ms, plays) = msPlays
-                        RankedEntry(entry.name, entry.sub, entry.art, entry.id, ms, plays)
-                    }
-            } else {
-                albums.values
-                    .sortedWith(compareByDescending<NameEntry> { it.ms }.thenByDescending { it.plays })
-                    .map { RankedEntry(it.name, it.sub, it.art, it.id, it.ms, it.plays) }
+                RankedEntry(
+                    title = leadName,
+                    subtitle = null,
+                    artworkUrl = artworkUrl,
+                    browseId = browseId,
+                    ms = totalMs,
+                    plays = totalPlays,
+                )
+            }.sortedWith(compareByDescending<RankedEntry> { it.ms }.thenByDescending { it.plays })
+
+            val albumGroups = LinkedHashMap<String, MutableList<RankedSong>>()
+            rankedSongs.forEach { ranked ->
+                val albumName = ranked.song.albumName?.trim()
+                if (!albumName.isNullOrEmpty() && !isRadioAlbum(albumName) && !isMusicVideo(albumName)) {
+                    val key = albumKey(ranked.song.albumId, albumName, ranked.song.artist)
+                    albumGroups.getOrPut(key) { mutableListOf() }.add(ranked)
+                }
             }
+            val rankedAlbums = albumGroups.values.map { songsForAlbum ->
+                val leadSong = songsForAlbum.first()
+                val albumName = leadSong.song.albumName!!.trim()
+                val totalMs = songsForAlbum.sumOf { it.ms }
+                val totalPlays = songsForAlbum.sumOf { it.plays }
+                val browseId = songsForAlbum.firstNotNullOfOrNull { it.song.albumId }
+                val artworkUrl = songsForAlbum.firstNotNullOfOrNull { it.song.thumbnailUrl }
+
+                RankedEntry(
+                    title = albumName,
+                    subtitle = leadSong.song.artist,
+                    artworkUrl = artworkUrl,
+                    browseId = browseId,
+                    ms = totalMs,
+                    plays = totalPlays,
+                )
+            }.sortedWith(compareByDescending<RankedEntry> { it.ms }.thenByDescending { it.plays })
 
             // Genres are derived rather than stored — see [ArtistFacts]. An
             // artist with no tag yet simply doesn't vote, which is why this can
@@ -763,7 +776,16 @@ object ListeningStats {
                     )
                 }
 
-            val busiest = days.entries.maxByOrNull { it.value }
+            val cleanDays = HashMap<String, Long>()
+            rankedSongs.forEach { ranked ->
+                val entry = tracks[mergeKey(ranked.song)] ?: tracks[ranked.song.videoId]
+                entry?.days?.forEach { (date, stats) ->
+                    if (stats.ms > 0) {
+                        cleanDays[date] = (cleanDays[date] ?: 0L) + stats.ms
+                    }
+                }
+            }
+            val busiest = if (cleanDays.isNotEmpty()) cleanDays.entries.maxByOrNull { it.value } else days.entries.maxByOrNull { it.value }
             return ReplaySummary(
                 period = period,
                 label = period.label(today),
@@ -814,12 +836,16 @@ object ListeningStats {
      * it, so the same song played from two phones' storage would otherwise be
      * two rows. Those fold by title and artist instead.
      */
-    internal fun mergeKey(entry: TrackEntry): String =
-        if (entry.id.startsWith("content://") || entry.id.startsWith("file://")) {
-            "local" + ALBUM_KEY_SEPARATOR + albumKey(entry.title, entry.artist)
+    internal fun mergeKey(id: String, title: String, artist: String): String =
+        if (id.startsWith("content://") || id.startsWith("file://")) {
+            "local" + ALBUM_KEY_SEPARATOR + albumKey(title, artist)
         } else {
-            entry.id
+            id
         }
+
+    internal fun mergeKey(entry: TrackEntry): String = mergeKey(entry.id, entry.title, entry.artist)
+
+    internal fun mergeKey(song: Song): String = mergeKey(song.videoId, song.title, song.artist)
 
     /** @see albumKey */
     private val ALBUM_KEY_SEPARATOR = Char(UNIT_SEPARATOR).toString()
@@ -866,6 +892,67 @@ object ListeningStats {
         """\s*,\s*|\s+&\s+|\s+x\s+|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+""",
         RegexOption.IGNORE_CASE,
     )
+
+    private val RADIO_CODECS = setOf(
+        "AAC", "AAC+", "MP3", "OGG", "OPUS", "FLAC", "HLS", "M3U8", "WMA", "LIVE", "RADIO", "STREAM"
+    )
+
+    fun isRadioAlbum(name: String): Boolean {
+        val upper = name.trim().uppercase(Locale.ROOT)
+        if (upper in RADIO_CODECS) return true
+        if (upper.startsWith("AAC") || upper.startsWith("MP3") || upper.startsWith("OGG") || upper.startsWith("OPUS")) return true
+        if (upper == "LIVE" || upper == "RADIO" || upper == "STREAM" || upper == "INTERNET RADIO") return true
+        return false
+    }
+
+    fun isRadio(id: String, title: String, artist: String, album: String? = null): Boolean {
+        if (id.startsWith("http://", ignoreCase = true) || id.startsWith("https://", ignoreCase = true)) return true
+        val cleanId = id.substringBefore('?')
+        if (cleanId.endsWith(".m3u8", ignoreCase = true) || cleanId.endsWith(".pls", ignoreCase = true)) return true
+
+        val lowerTitle = title.trim().lowercase(Locale.ROOT)
+        val lowerArtist = artist.trim().lowercase(Locale.ROOT)
+        val lowerAlbum = album?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+        if (lowerTitle.contains("tomorrowland") || lowerArtist.contains("tomorrowland")) return true
+        if (lowerTitle.contains("one world radio") || lowerArtist.contains("one world radio")) return true
+        if (lowerTitle == "radio" || lowerArtist == "radio") return true
+        if (lowerTitle.startsWith("radio ") || lowerTitle.endsWith(" radio") || lowerTitle.contains(" radio ")) return true
+        if (lowerArtist.startsWith("radio ") || lowerArtist.endsWith(" radio") || lowerArtist.contains(" radio ")) return true
+        if (isRadioAlbum(album ?: "")) return true
+
+        return false
+    }
+
+    fun isRadioArtist(name: String): Boolean {
+        val lower = name.trim().lowercase(Locale.ROOT)
+        if (lower == "radio" || lower.contains("tomorrowland") || lower.contains("one world radio")) return true
+        if (lower.startsWith("radio ") && !lower.startsWith("radiohead")) return true
+        return false
+    }
+
+    fun isMusicVideo(title: String): Boolean {
+        val lower = title.lowercase(Locale.ROOT)
+        return lower.contains("official video") ||
+            lower.contains("official music video") ||
+            lower.contains("music video") ||
+            lower.contains("video oficial") ||
+            lower.contains("vídeo oficial") ||
+            lower.contains("video musical oficial") ||
+            lower.contains("video musical") ||
+            lower.contains("videoclip") ||
+            lower.contains("video clip")
+    }
+
+    fun isExcluded(song: Song): Boolean {
+        if (song.isLiveRadioStream) return true
+        if (song.playbackSourceId?.startsWith("radio:") == true) return true
+        if (!song.radioName.isNullOrBlank()) return true
+        if (song.isVideo || song.isVideoOrigin) return true
+        if (isRadio(song.videoId, song.title, song.artist, song.albumName)) return true
+        if (isMusicVideo(song.title)) return true
+        return false
+    }
 
     private const val TAG = "BitChordListening"
     private const val DIRECTORY = "listening"
