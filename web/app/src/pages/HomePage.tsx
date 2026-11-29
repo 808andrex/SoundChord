@@ -108,6 +108,7 @@ export default function HomePage() {
         recent={recent}
         historyArtists={historyArtists}
         forYouEditorial={forYou}
+        editorialEssentials={essentials}
         editorialEnabled={editorialEnabled}
         shelves={shelves}
       />

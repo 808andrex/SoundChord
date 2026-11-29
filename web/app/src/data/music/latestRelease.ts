@@ -48,6 +48,8 @@ export async function fetchLatestRelease(
 
     for (const item of shelf.items) {
       if (!item.thumbnail) continue;
+      // Never consider an Essentials or playlist item as a new release
+      if (/essentials|imprescindibles|playlist/i.test(item.title)) continue;
 
       const yearMatch = item.subtitle.match(YEAR_REGEX);
       const parsedYear = yearMatch ? parseInt(yearMatch[1]!, 10) : 0;
@@ -89,20 +91,23 @@ export async function fetchLatestRelease(
     };
   }
 
-  // 2. Query Apple Music for top artist's latest album / single
+  // 2. Query Apple Music for top artist's real album / single (never Essentials)
   const targetArtist = topArtists[0] || recent[0]?.artists[0]?.name || 'Feid';
   try {
     const storefront = AppleMusicService.defaultStorefront();
-    const playlists = await AppleMusicService.searchPlaylists(`${targetArtist} Essentials`, 3, storefront);
-    const first = playlists[0];
-    if (first && first.thumbnailUrl) {
+    const albums = await AppleMusicService.searchAlbums(targetArtist, 5, storefront);
+    const validAlbum = albums.find((a) => {
+      const name = a.title || '';
+      return !/essentials|imprescindibles|greatest hits|playlist/i.test(name);
+    });
+    if (validAlbum && validAlbum.thumbnailUrl) {
       return {
-        title: first.title,
-        artist: targetArtist,
+        title: validAlbum.title,
+        artist: validAlbum.subtitle || targetArtist,
         type: 'Álbum',
         year: currentYear,
-        cover: first.thumbnailUrl,
-        to: `/apple/playlist/${encodeURIComponent(first.id)}`,
+        cover: validAlbum.thumbnailUrl,
+        to: `/album/${encodeURIComponent(validAlbum.id)}`,
         subtitle: `Álbum · ${currentYear}`,
       };
     }

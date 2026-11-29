@@ -330,6 +330,49 @@ export class AppleMusicService {
   }
 
   /**
+   * Searches albums in Apple Music catalog.
+   */
+  static async searchAlbums(
+    query: string,
+    limit = 5,
+    storefront = this.defaultStorefront(),
+  ): Promise<AppleMusicEditorialItem[]> {
+    const cleanQuery = query.trim();
+    if (!cleanQuery) return [];
+    const cacheKey = buildCacheKey('editorial:album-search', storefront, `${cleanQuery}:${limit}`);
+    const cached = getCached<AppleMusicEditorialItem[]>(cacheKey);
+    if (cached) return cached;
+
+    const token = await appleWebToken();
+    if (!token) return [];
+
+    const encoded = encodeURIComponent(cleanQuery);
+    const sfCandidates = [...new Set([storefront, 'us', 'mx', 'ec', 'es'])];
+
+    for (const sf of sfCandidates) {
+      const path = `${sf}/search?term=${encoded}&types=albums&limit=${limit}&extend=editorialArtwork,editorialVideo`;
+      const data = await this.executeGet(path, token);
+      const results = (data?.results as Record<string, any>) ?? {};
+      const albumsObj = results.albums as Record<string, any> | undefined;
+      if (albumsObj?.data) {
+        const rawAlbums = (albumsObj.data as Record<string, unknown>[]) || [];
+        const parsed: AppleMusicEditorialItem[] = [];
+        for (const elem of rawAlbums) {
+          const item = this.parseEditorialItem(elem, sf, 'album');
+          if (item && this.isValidArtworkUrl(item.thumbnailUrl)) {
+            parsed.push(item);
+          }
+        }
+        if (parsed.length > 0) {
+          setCached(cacheKey, parsed, DEFAULT_CACHE_TTL_MS);
+          return parsed;
+        }
+      }
+    }
+    return [];
+  }
+
+  /**
    * Fetches full playlist metadata and all tracks from Apple Music AMP API.
    * Supports pagination through tracks.next.
    */
