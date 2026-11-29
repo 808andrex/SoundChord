@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { PageHeader } from '@/components/PageHeader';
+import { HeroCarousel } from '@/components/music/HeroCarousel';
 import { ShelfView, Shelves, TrackShelf } from '@/components/music/ShelfView';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { toEditorialShelf, useHomeEditorial } from '@/data/apple';
@@ -103,6 +104,13 @@ export default function HomePage() {
   return (
     <>
       <PageHeader title={homeTitle} />
+      <HeroCarousel
+        recent={recent}
+        historyArtists={historyArtists}
+        forYouEditorial={forYou}
+        editorialEnabled={editorialEnabled}
+        shelves={shelves}
+      />
       {recent.length > 0 && <TrackShelf title={recentTitle} to="/library/recent" tracks={recent} source={recentSource} />}
       {essentialsShelf && <ShelfView shelf={essentialsShelf} />}
       {forYouShelf && <ShelfView shelf={forYouShelf} />}
