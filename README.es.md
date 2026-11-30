@@ -22,7 +22,7 @@
 
 <br/>
 
-[**Descargar APK**](#download) · [**Características**](#features) · [**Novedades v1.3.0**](#whats-new) · [**Arquitectura**](#architecture) · [**Créditos**](#contributing) · [**Privacidad**](#privacy) · [**Aviso Legal**](#disclaimer)
+[**Descargar APK**](#download) · [**Características**](#features) · [**Novedades v1.3.1**](#whats-new) · [**Arquitectura**](#architecture) · [**Créditos**](#contributing) · [**Privacidad**](#privacy) · [**Aviso Legal**](#disclaimer)
 
 </div>
 
@@ -40,23 +40,23 @@
     <td width="50%" valign="top">
 
 #### Reproducción y Audio
-- **Streaming de alta fidelidad** — Búsqueda y reproducción desde YouTube Music con soporte para formatos sin pérdidas (FLAC / Lossless / DSD) en módulos compatibles.
+- **Streaming de Alta Fidelidad & USB DAC** — Búsqueda y reproducción desde YouTube Music con soporte para formatos sin pérdidas (FLAC / Lossless / DSD), salida *bit-perfect* USB DAC con memoria de volumen por dispositivo y códecs Bluetooth *lossless* (LDAC, LHDC, aptX Lossless).
 - **Radio Global & Estaciones Personalizadas** — Emisoras organizadas por género y país con degradados vibrantes estilo Apple Music, rotación automática de servidores espejo, estaciones personalizadas, menús contextuales *Liquid Glass* e historial reciente.
 - **AutoMix & Reproducción sin pausas (*Gapless*)** — Mezclas inteligentes emparejadas por tempo (BPM) y tonalidad con barra de progreso animada, fundido cruzado en siguiente/anterior y pausa automática en álbumes para conservar transiciones originales.
 - **Reconocimiento musical (Shazam) + Historial** — Identificación de canciones en tiempo real mediante el micrófono con historial local persistente, buscador instantáneo y reproducción directa.
-- **Sesiones Escuchar Juntos & Copias en Google Drive** — Control remoto en tiempo real entre dispositivos y respaldo opcional de tu historial *Replay*, listas y ajustes en Google Drive.
-- **Reproducción local y descargas** — Guarda pistas con metadatos embebidos e integra la música almacenada en tu dispositivo.
+- **Sesiones Escuchar Juntos & Copias en Google Drive** — Control remoto en tiempo real entre dispositivos y respaldo opcional de tu historial *Replay*, playlists guardadas y ajustes en Google Drive.
+- **Descargas Durables & Scrobbling Offline** — Recuperación automática de descargas pendientes, metadatos embebidos, integración de audio local y cola persistente offline para Last.fm y ListenBrainz.
 
     </td>
     <td width="50%" valign="top">
 
 #### Experiencia e Interfaz
-- **Onboarding Interactivo & Color de Acento Global** — Flujo inicial de 4 pasos con selección inteligente de artistas, vista previa en vivo de tema/cristal, paleta de colores de acento dinámicos e iconos alternativos (*Monocromo*, *Rojo clásico*, *Verde Spotify*).
-- **Diseño "Liquid Glass" & Animaciones estilo iOS** — Tarjetas flotantes translúcidas adaptativas a Tema Claro y Oscuro, transiciones compartidas fluidas en carátulas (AGSL), física de resorte (*spring*), portadas animadas y Spotify Canvas.
-- **Widgets de Pantalla de Inicio & Video Fullscreen** — Widgets rediseñados al estilo Apple Music / iOS y controles minimalistas para reproducción de video a pantalla completa.
-- **Gestión Rápida de Cola y Playlists** — Creación y edición de playlists con selector de portada personalizado y sincronización con YouTube Music, selección múltiple y gestos al deslizar en la cola, e insignia circular de Aleatorio/Autoplay.
-- **Letras sincronizadas palabra por palabra** — Animación tipo Apple Music con soporte multi-proveedor (Musixmatch, LRCLIB, BiniLyrics, Genius).
-- **Actualizador OTA & Novedades Integradas** — Detección automática desde GitHub Releases con tarjeta flotante de novedades, historial por categorías e instalación directa del APK.
+- **Inicio Híbrido Editorial & Integración con Apple Music** — Pantalla de Inicio híbrida con caché en Room que combina tu biblioteca y YouTube Music con estantes dinámicos por franja horaria, carrusel Hero animado (*Favorites Mix*, *Nueva música*, *Estación del usuario* y *Por descubrir*), importación directa de playlists de Apple Music e interruptor en vivo para alternar entre diseño Editorial y Clásico.
+- **Explorar Renovado, Charts & Estados de Ánimo** — Pestaña *Explorar* con secciones por país (*Toda la gente está escuchando*, *Top 100 diario*, *Éxitos por ciudad*) y pantallas dedicadas para **Charts** en vivo y **Estados de ánimo y géneros**.
+- **Diseño "Liquid Glass" & Animaciones estilo iOS** — Tarjetas flotantes translúcidas adaptativas a Tema Claro y Oscuro, portadas de álbum/lista a pantalla completa por defecto, portadas animadas, transiciones compartidas AGSL y Spotify Canvas.
+- **Widgets de Inicio & Estadísticas Replay** — Widgets rediseñados al estilo Apple Music / iOS y pantalla de *Resumen / Replay* con filtro de periodos (*Semanal*, *Mensual*, *Anual*, *De siempre*).
+- **Gestión Rápida de Cola y Playlists** — Creación y edición de playlists con selector de portada, guardado unificado `+` / `✓` conservando el curador original, selección múltiple y gestos al deslizar en la cola, e insignia circular de Aleatorio/Autoplay.
+- **Letras Sincronizadas & Actualizador OTA Verificado** — Letras palabra por palabra estilo Apple Music (LRCLIB, BiniLyrics, Genius) y actualizador automático desde GitHub Releases con verificación SHA-256 y notas bilingües.
 
     </td>
   </tr>
@@ -68,15 +68,15 @@
 
 <div align="center">
 
-<h1><a id="whats-new"></a>Novedades en v1.3.0</h1>
+<h1><a id="whats-new"></a>Novedades en v1.3.1</h1>
 
 </div>
 
-- **Nueva Pestaña Radio con Degradados Vibrantes y Menús *Liquid Glass*:** Exploración de emisoras por género y país con tarjetas inspiradas en Apple Music, conservación de desplazamiento, estaciones personalizadas con separadores limpios y menú contextual flotante con respuesta háptica al mantener presionado.
-- **AutoMix Inteligente & Reproducción sin Pausas en Álbumes:** Motor de mezcla automática con análisis de tono/tempo y barra animada (*Mezclando*), modo *gapless* para escuchar álbumes completos sin cortes ni fundidos artificiales, y restauración del fundido cruzado manual al saltar pistas o elegir canciones en listas.
-- **Nuevos Widgets estilo Apple Music / iOS & Video a Pantalla Completa:** Widgets de inicio completamente rediseñados y nuevos controles de video en pantalla completa con estética minimalista.
-- **Creación y Edición Avanzada de Playlists & Controles Rápidos:** Nueva vista *Nueva lista* con selector de portada y sincronización con YouTube Music, opción *Editar playlist* (título y carátula), botones opcionales de Aleatorio y Repetir en la barra del reproductor e insignia circular de estado en el botón de Cola.
-- **Rediseño de Novedades, Actualizaciones OTA & Transiciones Fluidas:** Nuevo modal flotante inferior con tarjeta Hero, onda sonora animada y acordeones desplegables para *Actualización disponible* y *Novedades*, además de mejoras de fluidez, color de acento en tiempo real y respaldo en Google Drive listo para producción.
+- **Inicio Híbrido con Integración Editorial de Apple Music:** Nueva arquitectura híbrida con caché local en Room que combina los bloques de tu biblioteca y YouTube Music con estantes dinámicos por franja horaria, carrusel Hero animado (*Top selecciones para ti*), *Emisoras para ti*, *Playlists para ti*, *Imprescindibles* y el interruptor **Secciones editoriales** en Ajustes para alternar en tiempo real entre el diseño Editorial y el Inicio clásico v1.3.
+- **Explorar Renovado, Charts en Vivo & Estados de Ánimo:** Nuevas secciones editoriales por país (*Toda la gente está escuchando*, *Top 100 diario*, *Éxitos por ciudad*, *Playlists actualizadas*, *Últimos lanzamientos*) junto con el menú *Más para explorar* y pantallas dedicadas para **Charts** (Top 50 canciones, Lista por ciudad, Top 100 de hoy, Top 30 álbumes) y **Estados de ánimo y géneros**.
+- **Importación de Playlists de Apple Music, Portadas Animadas & Guardado Unificado:** Búsqueda e importación directa de playlists editoriales de Apple Music con emparejamiento preciso de pistas, portadas animadas y secciones relacionadas (*Videos*, *Más del artista*, *Aparece en*, *Quizás también te interese*) en álbumes y listas, además de guardado rápido `+` / `✓` con respaldo en Google Drive.
+- **Selector de Periodos en Resumen / Replay & Ajustes Optimizados:** Cambio reactivo por periodo (*Semanal*, *Mensual*, *Anual*, *De siempre*) en *Resumen / Replay* excluyendo emisoras de radio y videoclips de los minutos escuchados, junto con la opción **Portada de álbum/lista a pantalla completa** activada por defecto.
+- **Estabilidad de Audio, USB DAC & Seguridad (*BitChord v1.10.1*):** Unificación de controles externos sin reconstruir colas, corrección de deriva en USB DAC y memoria de volumen por dispositivo, soporte Bluetooth *lossless*, recuperación automática de descargas pendientes, cola offline para *scrobbling* y verificación SHA-256 de actualizaciones.
 
 ---
 
@@ -89,17 +89,17 @@
 SoundChord está construido bajo una arquitectura **Kotlin Multiplatform / Android Modular** diseñada para mantener las funcionalidades propias desacopladas del núcleo de reproducción:
 
 - **Lenguaje & UI:** Kotlin, Jetpack Compose, Material 3, Haze (Glassmorphism) y shaders AGSL nativos.
-- **Motor de Audio:** Media3 / ExoPlayer con soporte para procesamiento de audio de alta resolución, AutoMix, crossfade dinámico, reproducción *gapless* y sesiones remotas.
+- **Motor de Audio:** Media3 / ExoPlayer con soporte para procesamiento de audio de alta resolución, salida *bit-perfect* USB DAC, AutoMix, crossfade dinámico, reproducción *gapless* y sesiones remotas.
 - **Estructura Modular:**
-  - `:app` — Punto de entrada Android, navegación principal, widgets, copias de seguridad en Google Drive, actualizador OTA y vistas específicas de plataforma.
-  - `:shared` & `:sharedUi` — Lógica compartida, componentes de interfaz del reproductor, animaciones, recursos multiplataforma y modelos de dominio.
+  - `:app` — Punto de entrada Android, navegación principal, widgets, copias de seguridad en Google Drive, actualizador OTA verificado por SHA-256 y vistas específicas de plataforma.
+  - `:shared` & `:sharedUi` — Lógica compartida, clientes API editoriales, componentes de interfaz del reproductor, animaciones, recursos multiplataforma y modelos de dominio.
   - `:soundchord:features` — Módulo dedicado para las extensiones exclusivas de SoundChord (*Radio Browser & Estaciones*, *Shazam & Historial*, diálogos *Liquid Glass* y selector de *Salida de audio*).
 
 ---
 
 <div align="center">
 
-<h1><a id="download"></a>Descargas (Versión 1.3.0)</h1>
+<h1><a id="download"></a>Descargas (Versión 1.3.1)</h1>
 
 <a href="https://github.com/808andrex/SoundChord/releases/latest" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Descargar SoundChord para Android" height="55"/></a>
 
