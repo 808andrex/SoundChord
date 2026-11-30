@@ -76,4 +76,79 @@
 - **Redesigned Explore, Live Charts & Moods/Genres Screens:** Country-aware editorial shelves (*Everyone's Listening To*, *Daily Top 100*, *City Charts*, *Updated Playlists*, *Latest Releases*) plus a new *More to Explore* menu leading to dedicated **Charts** (Top 50 Songs, City Charts, Today's Top 100, Top 30 Albums) and **Moods & Genres** screens.
 - **Apple Music Playlist Import, Animated Artwork & Unified Library Saving:** Direct search and import of Apple Music editorial playlists with accurate track matching, animated covers and related sections (*Videos*, *More by Artist*, *Featured On*, *You Might Also Like*) on album and playlist views, and quick `+` / `✓` saving with Google Drive backup.
 - **Summary / Replay Period Selector & Cleaner Defaults:** Reactive period switching (*Weekly*, *Monthly*, *Yearly*, *All Time*) in *Summary / Replay* excluding live radio and music videos from listening totals, alongside **Full-Screen Album/Playlist Cover** enabled by default for an edge-to-edge layout.
-- **Audio Stability, USB DAC & Security (*BitChord v1.10
+- **Audio Stability, USB DAC & Security (*BitChord v1.10.1*):** Unified external playback controls without queue rebuilds, improved USB DAC buffer underrun recovery and per-device volume memory, Bluetooth lossless codec support, durable download recovery, offline scrobbling queue, and SHA-256 update verification.
+
+---
+
+<div align="center">
+
+<h1><a id="architecture"></a>Architecture & Tech Stack</h1>
+
+</div>
+
+SoundChord is built on a **Kotlin Multiplatform / Android Modular** architecture designed to keep custom features completely decoupled from the playback core:
+
+- **Language & UI:** Kotlin, Jetpack Compose, Material 3, Haze (Glassmorphism), and native AGSL shaders.
+- **Audio Engine:** Media3 / ExoPlayer supporting high-resolution audio processing, bit-perfect USB DAC output, AutoMix, dynamic crossfade, gapless playback, and remote playback sessions.
+- **Modular Structure:**
+  - `:app` — Android entry point, main navigation, widgets, Google Drive backup integration, SHA-256 verified OTA updater, and platform-specific implementations.
+  - `:shared` & `:sharedUi` — Shared business logic, editorial API clients, player UI components, animations, multiplatform resources, and domain models.
+  - `:soundchord:features` — Dedicated feature module for SoundChord-exclusive functionality (*Radio Browser & Stations*, *Shazam & History*, *Liquid Glass* dialogs, and *Audio Output* switcher).
+
+---
+
+<div align="center">
+
+<h1><a id="download"></a>Download (Version 1.3.1)</h1>
+
+<a href="https://github.com/808andrex/SoundChord/releases/latest" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download SoundChord for Android" height="55"/></a>
+
+Get the official signed APK from the [GitHub Releases](https://github.com/808andrex/SoundChord/releases/latest) page (choose **`arm64-v8a`** for modern Android devices, or **`universal`** if you are unsure of your device architecture).
+
+### ⚠️ Installation Note (Play Protect)
+
+When installing the APK for the first time outside of Google Play, Android may display an *"Unrecognized app / Play Protect recommends scanning"* prompt because each release generates a unique digital signature:
+
+1. Tap **Scan app** to complete Google's automatic security verification (recommended).
+2. If you prefer to bypass scanning, tap **More details** and select **Install anyway**.
+
+*SoundChord is 100% safe, open-source, and contains zero commercial trackers.*
+
+</div>
+
+---
+
+<div align="center">
+
+<h1><a id="credits"></a>Credits & Origin</h1>
+
+SoundChord is a modular fork developed by [808andrex](https://github.com/808andrex), originally based on the open-source project **BitChord** by [kushagrasinghx](https://github.com/kushagrasinghx).
+
+Special thanks to the open-source developer community and projects that make this player possible.
+
+</div>
+
+---
+
+<div align="center">
+
+<h1><a id="privacy"></a>Privacy</h1>
+
+SoundChord stores your *Replay* history, downloads, and preferences locally on your device. Optional Google Drive backups strictly use the restricted `drive.file` scope to manage only the files created by the application itself.
+
+For more details, read the full [Privacy Policy (`PRIVACY.md`)](https://github.com/808andrex/SoundChord/blob/main/PRIVACY.md).
+
+</div>
+
+---
+
+<div align="center">
+
+<h1><a id="disclaimer"></a>Legal Disclaimer</h1>
+
+SoundChord is an open-source audio client developed strictly for educational and personal research purposes.
+
+- **No File Hosting:** SoundChord does not host or distribute copyrighted audio files. It operates exclusively as a client to index your local music library or stream content via public APIs and sources.
+- **Copyleft License:** Released under the **GNU General Public License v3.0 (GPLv3)**.
+
+</div>
