@@ -6,7 +6,7 @@ import { Artwork } from './Artwork';
 import { EditorialBadge } from './EditorialBadge';
 import { ExplicitBadge } from './ExplicitBadge';
 import { artistHref, hrefFor } from './links';
-import { playTrack, toTrack } from './play';
+import { playMusicItem, playTrack, toTrack } from './play';
 import { TrackMenu } from './TrackMenu';
 
 const isPlayable = (item: MusicItem) => item.kind === 'song' || item.kind === 'video';
@@ -49,12 +49,12 @@ function Byline({ item }: { item: MusicItem }) {
 function PlayPlatter({ item }: { item: MusicItem }) {
   return (
     <button
-      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white [backdrop-filter:saturate(180%)_blur(60px)] hover:bg-key-bg"
+      className="pointer-events-auto absolute bottom-2.5 left-2.5 grid size-[32px] place-items-center rounded-full bg-thin-material text-white [backdrop-filter:saturate(180%)_blur(60px)] shadow-md hover:scale-105 active:scale-95 hover:bg-key-bg transition-transform"
       aria-label={`Play ${item.title}`}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        playTrack(item);
+        void playMusicItem(item);
       }}
     >
       <PlayIcon size={16} />
@@ -65,16 +65,27 @@ function PlayPlatter({ item }: { item: MusicItem }) {
 /** The artwork with its hover scrim, linking to the item or playing it. */
 function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number; aspect: number }) {
   const href = hrefFor(item);
+  const isVideoAspect = aspect === 16 / 9;
   return (
-    <div className="group/art relative rounded-artwork-md">
+    <div className="group/art relative rounded-artwork-md overflow-hidden">
       <Artwork src={item.thumbnail} displayWidth={width} aspect={aspect} radius="var(--radius-artwork-medium)" />
       {href ? (
         <PrefetchLink to={href} className={overlayLink} aria-label={item.title} />
       ) : (
         <button className={overlayLink} aria-label={`Play ${item.title}`} onClick={() => playTrack(item)} />
       )}
-      {/* Hover scrim and platter (report §2: --lockupHoverBGColor, opacity .1s ease-in). */}
-      <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-visible/art:opacity-100 group-hover/art:opacity-100">{isPlayable(item) && <PlayPlatter item={item} />}</div>
+      {/* Video cards: centered prominent play badge matching YouTube Music native UI */}
+      {isVideoAspect && (
+        <div className="pointer-events-none absolute inset-0 z-2 flex items-center justify-center">
+          <div className="grid size-11 place-items-center rounded-full bg-black/45 text-white shadow-lg backdrop-blur-[2px] transition-transform duration-150 ease-out group-hover/art:scale-110">
+            <PlayIcon size={22} />
+          </div>
+        </div>
+      )}
+      {/* Hover scrim and platter */}
+      <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-visible/art:opacity-100 group-hover/art:opacity-100">
+        {!isVideoAspect && <PlayPlatter item={item} />}
+      </div>
       {/* The track menu (report §14) for playable items: top-right, the
           platter's counterpart in the same glass, revealed with the scrim
           and held visible while its menu is open. */}

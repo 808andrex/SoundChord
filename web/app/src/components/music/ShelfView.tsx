@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { shelfHeader, shelfKinds, shelfList, shelfSection, type ShelfKind } from '@/components/shelf';
 import type { MusicItem, Shelf, Track } from '@/data/music/types';
-import { translateShelfTitle, useTranslation } from '@/i18n';
+import { translateShelfTitle, translateSubtitle, useTranslation } from '@/i18n';
 import type { QueueSource } from '@/playback/queue/timeline';
 import { browseHref } from './links';
 import { CircleLockup, SquareLockup, TrackLockup, VideoLockup } from './Lockups';
@@ -82,13 +82,14 @@ export function ShelfScroller({ kind, children }: { kind: ShelfKind; children: R
   );
 }
 
-/** A shelf's title, a link with a chevron when there's a page behind it. */
-function ShelfTitle({ title, to }: { title: string; to?: string | null }) {
+/** A shelf's title, a link with a chevron when there's a page behind it, and optional strapline/subtitle. */
+export function ShelfTitle({ title, subtitle, to }: { title: string; subtitle?: string | null; to?: string | null }) {
   const { language } = useTranslation();
   const displayTitle = translateShelfTitle(title, language);
+  const displaySubtitle = subtitle ? translateSubtitle(subtitle, language) : null;
   return (
-    <div className={shelfHeader}>
-      <h2 className="type-title-2-emphasized">
+    <div className="mx-(--body-gutter) mb-3.5 flex flex-col justify-center min-h-[22px]">
+      <div className="flex items-center type-title-2-emphasized">
         {to ? (
           <PrefetchLink to={to} className="group/title inline-flex items-center gap-0.5">
             {displayTitle}
@@ -97,7 +98,10 @@ function ShelfTitle({ title, to }: { title: string; to?: string | null }) {
         ) : (
           displayTitle
         )}
-      </h2>
+      </div>
+      {displaySubtitle && (
+        <p className="type-callout text-secondary mt-0.5 truncate max-w-full font-normal">{displaySubtitle}</p>
+      )}
     </div>
   );
 }
@@ -137,12 +141,13 @@ export function TrackShelf({ title, to, tracks, source }: { title: string; to?: 
 }
 
 /** A titled horizontal shelf (report §2): grid columns per breakpoint, scroll-snap, hover arrows. */
-export function ShelfView({ shelf }: { shelf: Shelf }) {
+export function ShelfView({ shelf, subtitleOverride }: { shelf: Shelf; subtitleOverride?: string | null }) {
   const { language } = useTranslation();
   const displayTitle = translateShelfTitle(shelf.title, language);
+  const subtitle = subtitleOverride !== undefined ? subtitleOverride : shelf.strapline;
   return (
     <section className={shelfSection} aria-label={displayTitle}>
-      <ShelfTitle title={shelf.title} to={shelf.seeAll ? browseHref(shelf.seeAll) : null} />
+      <ShelfTitle title={shelf.title} subtitle={subtitle} to={shelf.seeAll ? browseHref(shelf.seeAll) : null} />
       <ShelfScroller key={shelf.items.length} kind={shelf.layout}>
         {shelf.items.map((item, i) => (
           <li key={`${item.id}-${i}`}>{renderItem(shelf, item)}</li>

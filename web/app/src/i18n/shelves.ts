@@ -7,6 +7,17 @@ import type { ResolvedLanguage } from './types';
  */
 export const SHELF_TITLES_ES: Record<string, string> = {
   'listen again': 'Volver a escuchar',
+  'vuelve a escuchar': 'Vuelve a escuchar',
+  'álbumes y singles': 'Álbumes y singles',
+  'vídeos musicales': 'Vídeos musicales',
+  'videos musicales': 'Vídeos musicales',
+  'mixes de canciones': 'Mixes de canciones',
+  'de tu biblioteca': 'De tu biblioteca',
+  'from your library': 'De tu biblioteca',
+  'nuevos descubrimientos y los favoritos de siempre': 'Nuevos descubrimientos y los favoritos de siempre',
+  'tu descubrimiento diario': 'Tu descubrimiento diario',
+  'daily discover': 'Tu descubrimiento diario',
+  'mixes personalizados': 'Mixes personalizados',
   'new releases': 'Nuevos lanzamientos',
   'from the community': 'De la comunidad',
   'fresh finds, old favorites': 'Novedades y favoritos',
@@ -114,6 +125,12 @@ export function translateSubtitle(subtitle: string, language: ResolvedLanguage):
   result = result.replace(/(\d+(?:[.,]\d+)?\s*[KMBkmb]?)\s+view\b/gi, '$1 vista');
   result = result.replace(/\bviews\b/gi, 'vistas');
   result = result.replace(/\bview\b/gi, 'vista');
+
+  // Track and song count counters (e.g. 45 tracks -> 45 pistas)
+  result = result.replace(/(\d+)\s+tracks\b/gi, '$1 pistas');
+  result = result.replace(/(\d+)\s+track\b/gi, '$1 pista');
+  result = result.replace(/(\d+)\s+songs\b/gi, '$1 canciones');
+  result = result.replace(/(\d+)\s+song\b/gi, '$1 canción');
 
   return result;
 }

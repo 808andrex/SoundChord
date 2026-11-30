@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { HeroCarousel } from '@/components/music/HeroCarousel';
-import { ShelfView, Shelves, TrackShelf } from '@/components/music/ShelfView';
+import { HomeShelves } from '@/components/music/HomeShelves';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
-import { toEditorialShelf, useHomeEditorial } from '@/data/apple';
+import { useHomeEditorial } from '@/data/apple';
 import { useAppleSettings } from '@/data/apple/motionArt';
-import { useHome, useLibrary, useYouTubeReady } from '@/data/music/queries';
+import { useHome, useLibrary, useLibraryPlaylists, useYouTubeReady } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
+import { useYtAuth } from '@/extension/useYtAuth';
 import { useTranslation } from '@/i18n';
 import { HomeSkeleton } from '@/skeletons/PageSkeletons';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
 
-const RECENT_TITLE = 'Recently Played';
 const RECENT_LIMIT = 20;
 
 /**
@@ -26,17 +26,18 @@ function useRecentlyPlayed(): Track[] {
   return first.filter((t) => !seen.has(t.videoId) && seen.add(t.videoId)).slice(0, RECENT_LIMIT);
 }
 
-/** YouTube Music's home feed, as Apple's Home: shelf after shelf, more as you scroll. */
+/** YouTube Music's home feed, structured with exact mobile parity below Top Picks. */
 export default function HomePage() {
   const { t } = useTranslation();
   const { missing } = useYouTubeReady();
   const home = useHome();
   const recent = useRecentlyPlayed();
+  const userPlaylistsQuery = useLibraryPlaylists();
+  const authStatus = useYtAuth();
   const sentinel = useRef<HTMLDivElement>(null);
 
   const homeTitle = t('nav.home');
-  const recentTitle = t('nav.recent');
-  const recentSource = { title: recentTitle, type: 'home' as const };
+  const userName = authStatus.state === 'ready' && authStatus.auth.active ? authStatus.auth.active.name : null;
 
   const editorialEnabled = useAppleSettings((s) => s.editorial);
   const historyArtists = useMemo(
@@ -44,15 +45,6 @@ export default function HomePage() {
     [recent],
   );
   const { essentials, forYou } = useHomeEditorial(historyArtists);
-
-  const essentialsShelf = useMemo(
-    () => (editorialEnabled ? toEditorialShelf(t('editorial.essentials'), essentials, 'ESSENTIALS') : null),
-    [editorialEnabled, essentials, t],
-  );
-  const forYouShelf = useMemo(
-    () => (editorialEnabled ? toEditorialShelf(t('editorial.forYou'), forYou, 'EDITORIAL') : null),
-    [editorialEnabled, forYou, t],
-  );
 
   // Loads the next shelves before the bottom comes into view; after a failed
   // page it waits for Try Again rather than retrying on every scroll.
@@ -88,34 +80,29 @@ export default function HomePage() {
   }
   if (!home.data) return <HomeSkeleton />;
 
-  // YouTube's feed can carry its own, older Recently Played; the history wins, as on the phone.
-  const shelves = home.data.pages
-    .flatMap((page) => page.data)
-    .filter((shelf) => {
-      const shelfTitleLower = shelf.title.trim().toLowerCase();
-      return !(
-        recent.length > 0 &&
-        (shelfTitleLower === RECENT_TITLE.toLowerCase() ||
-          shelfTitleLower === recentTitle.toLowerCase() ||
-          shelfTitleLower === 'volver a escuchar' ||
-          shelfTitleLower === 'reproducido recientemente')
-      );
-    });
+  const allShelves = home.data.pages.flatMap((page) => page.data);
+
   return (
     <>
       <PageHeader title={homeTitle} />
+      {/* 1. Hero Carousel: "Top selecciones para ti" */}
       <HeroCarousel
         recent={recent}
         historyArtists={historyArtists}
         forYouEditorial={forYou}
         editorialEssentials={essentials}
         editorialEnabled={editorialEnabled}
-        shelves={shelves}
+        shelves={allShelves}
       />
-      {recent.length > 0 && <TrackShelf title={recentTitle} to="/library/recent" tracks={recent} source={recentSource} />}
-      {essentialsShelf && <ShelfView shelf={essentialsShelf} />}
-      {forYouShelf && <ShelfView shelf={forYouShelf} />}
-      <Shelves shelves={shelves} />
+
+      {/* 2. YouTube Music native shelves in exact mobile order */}
+      <HomeShelves
+        shelves={allShelves}
+        recentTracks={recent}
+        userPlaylists={userPlaylistsQuery.data}
+        userName={userName}
+      />
+
       <div ref={sentinel} />
       {home.isFetchingNextPage && <ShelfSkeleton kind="square" />}
       {home.isFetchNextPageError && <LoadMoreError onRetry={() => void home.fetchNextPage()} />}

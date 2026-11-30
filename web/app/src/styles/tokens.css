@@ -45,7 +45,7 @@
 
   /* ---- Radii ------------------------------------------------------------- */
   --radius-artwork-small: 5px; /* 40px track rows, horizontal lockups */
-  --radius-artwork-medium: 7px; /* square lockups */
+  --radius-artwork-medium: 14px; /* square lockups (12px-16px Liquid Glass range) */
   --radius-artwork-large: 10px; /* album header, editorial cards */
   --radius-nav-item: 8px;
   --radius-track-row: 6px;
