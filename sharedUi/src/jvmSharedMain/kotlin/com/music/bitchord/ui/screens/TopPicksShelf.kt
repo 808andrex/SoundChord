@@ -107,6 +107,7 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.AnimatedHeroGradientCard
 import com.music.bitchord.ui.components.FavoritesMixFluidPalette
 import com.music.bitchord.ui.components.NewMusicMixFluidPalette
+import com.music.bitchord.ui.components.ReplayYearHeroCard
 import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.rememberBlurredBackdrop
@@ -155,6 +156,8 @@ internal fun TopPicksShelf(
     /** The card, and the title it was showing — the station's name for the queue. */
     onClick: (TopPick, String) -> Unit,
     onLongPress: ((TopPick) -> Unit)?,
+    /** Featured Replay 'XX Hero card placed at index 0 when Replay '26 is active. */
+    replayYear: ReplayYearBadge? = null,
 ) {
     // Ticket #75: Strict safety filter ensuring no EDITORIAL_PLAYLIST with missing or invalid artwork is ever rendered in the Hero
     val safePicks = remember(picks) {
@@ -172,9 +175,29 @@ internal fun TopPicksShelf(
     }
 
     val rowState = rememberHomePersistentRowState("home_top_picks")
-    // Which cards turned out to have a clip, by index, and which one plays.
-    val hasClip = remember(safePicks) { mutableStateMapOf<Int, Boolean>() }
-    var owner by remember(safePicks) { mutableIntStateOf(-1) }
+    // Rotate the featured Replay '26 Hero card in 4-hour cycles:
+    // - even 4h blocks -> index 0 (lead spotlight)
+    // - odd 4h blocks  -> intermediate slot (index 3 when >= 4 picks, else index 2 capped to size)
+    val slot4h = (System.currentTimeMillis() / (4L * 3_600_000L)).toInt()
+    val replaySlotIndex = remember(replayYear, safePicks.size, slot4h) {
+        if (replayYear == null) {
+            -1
+        } else if (slot4h % 2 == 0) {
+            0
+        } else {
+            val target = if (safePicks.size >= 4) 3 else 2
+            target.coerceAtMost(safePicks.size)
+        }
+    }
+    val picksBeforeReplay = remember(safePicks, replaySlotIndex) {
+        if (replaySlotIndex > 0) safePicks.take(replaySlotIndex) else emptyList()
+    }
+    val picksAfterReplay = remember(safePicks, replaySlotIndex) {
+        if (replaySlotIndex > 0) safePicks.drop(replaySlotIndex) else safePicks
+    }
+    // Which cards turned out to have a clip, by LazyRow index, and which one plays.
+    val hasClip = remember(safePicks, replaySlotIndex) { mutableStateMapOf<Int, Boolean>() }
+    var owner by remember(safePicks, replaySlotIndex) { mutableIntStateOf(-1) }
     // Handed on only once a swipe has come to rest: passing it card to card
     // mid-swipe would start a decoder for every card the row slid past.
     LaunchedEffect(rowState, hasClip) {
@@ -191,11 +214,54 @@ internal fun TopPicksShelf(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     state = rowState,
                 ) {
-                    itemsIndexed(safePicks, key = { index, pick -> "$index:${pick.kind}:${pick.browseId ?: pick.title}" }) { index, pick ->
+                    if (picksBeforeReplay.isNotEmpty()) {
+                        itemsIndexed(
+                            picksBeforeReplay,
+                            key = { index, pick -> "$index:${pick.kind}:${pick.browseId ?: pick.title}" },
+                        ) { index, pick ->
+                            CompositionLocalProvider(
+                                LocalClipSlot provides ClipSlot(
+                                    mayPlay = index == owner,
+                                    onClipFound = { found -> hasClip[index] = found },
+                                ),
+                            ) {
+                                TopPickCard(
+                                    pick = pick,
+                                    listenerName = listenerName,
+                                    onClick = onClick,
+                                    onLongPress = onLongPress?.takeIf { pick.kind == TopPickKind.LATEST_RELEASE },
+                                    modifier = Modifier.width(cardWidth),
+                                )
+                            }
+                        }
+                    }
+                    if (replayYear != null) {
+                        item(key = "replay-year-hero:${replayYear.year}") {
+                            val shortYear = (replayYear.year % 100).toString().padStart(2, '0')
+                            val fullYear = replayYear.year.toString()
+                            ReplayYearHeroCard(
+                                centeredTitle = stringResource(Res.string.replay_hero_title, shortYear),
+                                centeredSubtitle = stringResource(Res.string.replay_hero_centered_subtitle),
+                                eyebrow = stringResource(Res.string.replay_hero_eyebrow),
+                                bottomTitle = stringResource(Res.string.replay_hero_bottom_title, fullYear),
+                                bottomDescription = stringResource(Res.string.replay_hero_bottom_description, fullYear),
+                                onClick = replayYear.onOpen,
+                                modifier = Modifier.width(cardWidth),
+                            )
+                        }
+                    }
+                    itemsIndexed(
+                        picksAfterReplay,
+                        key = { index, pick ->
+                            val origIndex = if (replaySlotIndex > 0) replaySlotIndex + index else index
+                            "$origIndex:${pick.kind}:${pick.browseId ?: pick.title}"
+                        },
+                    ) { index, pick ->
+                        val slotIndex = if (replaySlotIndex >= 0) replaySlotIndex + 1 + index else index
                         CompositionLocalProvider(
                             LocalClipSlot provides ClipSlot(
-                                mayPlay = index == owner,
-                                onClipFound = { found -> hasClip[index] = found },
+                                mayPlay = slotIndex == owner,
+                                onClipFound = { found -> hasClip[slotIndex] = found },
                             ),
                         ) {
                             TopPickCard(

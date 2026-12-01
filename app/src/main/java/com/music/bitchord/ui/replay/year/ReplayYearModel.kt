@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.RemoteFeatureFlags
 import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.RankedSong
@@ -148,10 +148,10 @@ class ReplayYear(val data: ReplayYearData) {
         /**
          * Which year's story the button opens on [today].
          *
-         * In SoundChord this is decoupled from seasonal/remote gates and
-         * controlled directly by the user setting [AppSettings.showHomeReplayShortcut].
+         * Driven by [RemoteFeatureFlags.replay26Config] (falling back to [today.year]).
          */
-        fun yearShown(today: LocalDate): Int = today.year
+        fun yearShown(today: LocalDate): Int =
+            RemoteFeatureFlags.replay26Config.value.year.takeIf { it in 2020..2100 } ?: today.year
 
         /**
          * The song most played by [artist], other than any in [avoid].
@@ -205,20 +205,21 @@ class ReplayYear(val data: ReplayYearData) {
  */
 @Composable
 fun rememberReplayYear(active: Boolean, open: Boolean = false): ReplayYear? {
-    val showShortcut by AppSettings.showHomeReplayShortcut.collectAsStateWithLifecycle()
-    val shouldLoad = open || (active && showShortcut)
+    val replay26Active by RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
+    val replay26Config by RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
+    val shouldLoad = open || (active && replay26Active)
     var year by remember { mutableStateOf<ReplayYear?>(null) }
-    LaunchedEffect(shouldLoad, showShortcut) {
+    LaunchedEffect(shouldLoad, replay26Active, replay26Config.year) {
         if (!shouldLoad) {
-            if (!showShortcut) year = null
+            if (!replay26Active) year = null
             return@LaunchedEffect
         }
-        val shown = ReplayYear.yearShown(LocalDate.now())
-        if (year == null) delay(HOME_SETTLE_MS)
+        val shown = replay26Config.year.takeIf { it in 2020..2100 } ?: LocalDate.now().year
+        if (year == null && !open) delay(HOME_SETTLE_MS)
         val data = ListeningStats.year(shown)
         year = if (data.summary.isEmpty) null else ReplayYear(data)
     }
-    return year?.takeIf { open || showShortcut }
+    return year?.takeIf { open || replay26Active }
 }
 
 private const val HOME_SETTLE_MS = 900L

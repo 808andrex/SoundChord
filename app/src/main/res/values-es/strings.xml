@@ -860,7 +860,7 @@
     <string name="replay_genres_enabled_subtitle">Consulta en Last.fm los géneros de un artista. Solo se envía el nombre del artista.</string>
     <string name="replay_genres_disabled_subtitle">El gráfico de géneros de Replay permanece oculto mientras esta opción está desactivada</string>
     <string name="show_home_replay_shortcut">Acceso directo de Replay ’%1$s en Inicio</string>
-    <string name="show_home_replay_shortcut_subtitle">Muestra la píldora de Replay junto al logo superior en Inicio</string>
+    <string name="show_home_replay_shortcut_subtitle">Muestra la píldora y la tarjeta destacada de Replay en Inicio</string>
     <string name="swipe_plays_next">Al deslizar una canción, se reproduce a continuación</string>
     <string name="swipe_adds_to_queue">Cuando está desactivado, deslizar añade la canción al final de la cola</string>
     <string name="import_backup_warning">Esto reemplaza los ajustes y el historial de reproducción de este dispositivo con el contenido del archivo. Exporta primero los datos actuales si quieres conservarlos.</string>

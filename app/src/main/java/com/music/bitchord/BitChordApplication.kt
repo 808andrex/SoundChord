@@ -240,6 +240,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         CoroutineScope(Dispatchers.IO).launch {
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            com.music.bitchord.data.settings.RemoteFeatureFlags.sync()
         }
         // Listens queued before the app was killed go out now rather than
         // waiting for the next play to trigger a flush. Off the joined thread:

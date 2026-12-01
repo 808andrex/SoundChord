@@ -5,6 +5,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -81,6 +83,15 @@ val NewMusicMixFluidPalette: List<Color> = listOf(
     Color(0xFFFF696F),
     Color(0xFFFF9B91),
     Color(0xFFFFB0B8),
+)
+
+/** Replay '26 fluid palette: warm amber, golden yellow and vibrant orange (Apple Music Replay aesthetic). */
+val ReplayYearFluidPalette: List<Color> = listOf(
+    Color(0xFFFF9F0A),
+    Color(0xFFFF6B00),
+    Color(0xFFFFB340),
+    Color(0xFFE05200),
+    Color(0xFFFFC966),
 )
 
 /**
@@ -213,6 +224,155 @@ fun AnimatedHeroGradientCard(
                         fontWeight = FontWeight.Medium,
                     ),
                     color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Apple Music–inspired animated Hero card for Replay '26 in "Top selecciones para ti".
+ * Reuses [OrganicFluidBackground] with the warm amber/gold/orange [ReplayYearFluidPalette],
+ * centered white title + subtitle, SoundChord wave mark at top-end, and the 3-level
+ * bottom-left editorial block.
+ */
+@Composable
+fun ReplayYearHeroCard(
+    centeredTitle: String,
+    centeredSubtitle: String,
+    eyebrow: String,
+    bottomTitle: String,
+    bottomDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    colors: List<Color> = ReplayYearFluidPalette,
+    animationSpeed: Float = 1.0f,
+    cardHeight: androidx.compose.ui.unit.Dp = HERO_CARD_HEIGHT,
+    cardShape: RoundedCornerShape = HeroCardShape,
+) {
+    Box(
+        modifier = modifier
+            .height(cardHeight)
+            .clip(cardShape)
+            .thumbnailBorder(cardShape)
+            .background(Color(0xFFFF6B00))
+            .clickable(onClick = onClick),
+    ) {
+        OrganicFluidBackground(
+            modifier = Modifier.fillMaxSize(),
+            colors = colors,
+            animationSpeed = animationSpeed,
+        )
+
+        // Warm-dark bottom contrast scrim so the 3-level editorial block stays crisp
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.Transparent,
+                        0.46f to Color.Transparent,
+                        0.68f to Color.Black.copy(alpha = 0.24f),
+                        0.85f to Color.Black.copy(alpha = 0.56f),
+                        1.00f to Color.Black.copy(alpha = 0.78f),
+                    ),
+                ),
+        )
+
+        // SoundChord white wave isotype in the top-right corner
+        Icon(
+            painter = painterResource(Res.drawable.ic_logo),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.94f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 18.dp, end = 18.dp)
+                .height(18.dp)
+                .aspectRatio(730f / 484f),
+        )
+
+        // Centered bold white headline ("Replay’26") + subtitle ("Vuelve a escuchar tu año.")
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 72.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = centeredTitle,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = 44.sp,
+                    lineHeight = 48.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.8).sp,
+                ),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (centeredSubtitle.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = centeredSubtitle,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Bottom-left 3-level editorial block matching the other Hero cards
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        ) {
+            Text(
+                text = eyebrow,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp,
+                ),
+                color = Color(0xFFFFE5B4).copy(alpha = 0.95f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = bottomTitle,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 19.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (bottomDescription.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = bottomDescription,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Normal,
+                    ),
+                    color = Color.White.copy(alpha = 0.88f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -2239,7 +2239,10 @@ private fun BitChordAppEffects(
         if (state.nav.selectedTab == TAB_EXPLORE) viewModel.onExploreShown()
     }
     LaunchedEffect(appForeground) {
-        if (appForeground) viewModel.refreshTopPicksIfStale()
+        if (appForeground) {
+            viewModel.refreshTopPicksIfStale()
+            com.music.bitchord.data.settings.RemoteFeatureFlags.sync()
+        }
     }
     LaunchedEffect(openPlayerRequested) {
         if (openPlayerRequested) {

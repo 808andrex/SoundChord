@@ -536,12 +536,13 @@ fun HomeScreen(
             // 1. Zona Superior Fija: Carrusel Hero superior ("Top selecciones para ti")
             if (onTopPickClick != null) {
                 when {
-                    !effectiveTopPicks.isNullOrEmpty() -> item(key = "top-picks") {
+                    !effectiveTopPicks.isNullOrEmpty() || (replayYear != null && !topPicksLoading) -> item(key = "top-picks") {
                         TopPicksShelf(
-                            picks = effectiveTopPicks,
+                            picks = effectiveTopPicks.orEmpty(),
                             listenerName = listenerName,
                             onClick = onTopPickClick,
                             onLongPress = onTopPickLongPress,
+                            replayYear = replayYear,
                         )
                     }
                     effectiveTopPicks == null && topPicksLoading -> topPicksSkeleton()

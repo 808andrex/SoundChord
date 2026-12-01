@@ -280,7 +280,8 @@ fun SettingsScreen(
     val albumGaplessPlaybackIsNew = AppSettings.FEATURE_ALBUM_GAPLESS_PLAYBACK !in seenNewFeatures
     val automixModelIsNew = AppSettings.FEATURE_AUTOMIX_MODEL !in seenNewFeatures
     val driveBackupIsNew = AppSettings.FEATURE_DRIVE_BACKUP !in seenNewFeatures
-    val homeReplayShortcutIsNew = AppSettings.FEATURE_HOME_REPLAY_SHORTCUT !in seenNewFeatures
+    val isReplay26RemotelyEnabled by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26RemotelyEnabled.collectAsStateWithLifecycle()
+    val homeReplayShortcutIsNew = isReplay26RemotelyEnabled && AppSettings.FEATURE_HOME_REPLAY_SHORTCUT !in seenNewFeatures
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val showTotalDurationIsNew = AppSettings.FEATURE_SHOW_TOTAL_DURATION !in seenNewFeatures
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
@@ -360,7 +361,8 @@ fun SettingsScreen(
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
 
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
-    val showHomeReplayShortcut by AppSettings.showHomeReplayShortcut.collectAsStateWithLifecycle()
+    val showHomeReplayShortcut by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
+    val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
 
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
@@ -2427,30 +2429,32 @@ fun SettingsScreen(
                     onClick = onOpenReplay,
                 )
             }
-            val replayYearShort = remember {
-                (java.time.LocalDate.now().year % 100).toString().padStart(2, '0')
-            }
-            val homeReplayShortcutTitle = stringResource(R.string.show_home_replay_shortcut, replayYearShort)
-            row(homeReplayShortcutTitle, "replay", "replay'26", "home", "inicio", "shortcut", "acceso directo", "wrapped") {
-                SettingsRow(
-                    icon = SfIcons.PlayCircle,
-                    title = homeReplayShortcutTitle,
-                    subtitle = stringResource(R.string.show_home_replay_shortcut_subtitle),
-                    badge = stringResource(R.string.settings_badge_new).takeIf { homeReplayShortcutIsNew },
-                    trailing = {
-                        IosSwitch(
-                            checked = showHomeReplayShortcut,
-                            onCheckedChange = { enabled ->
-                                AppSettings.markFeatureSeen(AppSettings.FEATURE_HOME_REPLAY_SHORTCUT)
-                                AppSettings.setShowHomeReplayShortcut(enabled)
-                            },
-                        )
-                    },
-                    onClick = {
-                        AppSettings.markFeatureSeen(AppSettings.FEATURE_HOME_REPLAY_SHORTCUT)
-                        AppSettings.setShowHomeReplayShortcut(!showHomeReplayShortcut)
-                    },
-                )
+            if (isReplay26RemotelyEnabled) {
+                val replayYearShort = remember(replay26Config.year) {
+                    (replay26Config.year % 100).toString().padStart(2, '0')
+                }
+                val homeReplayShortcutTitle = stringResource(R.string.show_home_replay_shortcut, replayYearShort)
+                row(homeReplayShortcutTitle, "replay", "replay'26", "home", "inicio", "shortcut", "acceso directo", "wrapped") {
+                    SettingsRow(
+                        icon = SfIcons.PlayCircle,
+                        title = homeReplayShortcutTitle,
+                        subtitle = stringResource(R.string.show_home_replay_shortcut_subtitle),
+                        badge = stringResource(R.string.settings_badge_new).takeIf { homeReplayShortcutIsNew },
+                        trailing = {
+                            IosSwitch(
+                                checked = showHomeReplayShortcut,
+                                onCheckedChange = { enabled ->
+                                    AppSettings.markFeatureSeen(AppSettings.FEATURE_HOME_REPLAY_SHORTCUT)
+                                    AppSettings.setShowHomeReplayShortcut(enabled)
+                                },
+                            )
+                        },
+                        onClick = {
+                            AppSettings.markFeatureSeen(AppSettings.FEATURE_HOME_REPLAY_SHORTCUT)
+                            AppSettings.setShowHomeReplayShortcut(!showHomeReplayShortcut)
+                        },
+                    )
+                }
             }
             val workOutGenresTitle = stringResource(R.string.work_out_genres)
             row(workOutGenresTitle, "genre", "replay") {

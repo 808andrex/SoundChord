@@ -193,6 +193,11 @@
     <string name="top_pick_favorites_subtitle">Tus canciones favoritas · Mezcla dinámica</string>
     <string name="top_pick_new_music_mix">Nueva música</string>
     <string name="top_pick_new_music_subtitle">Últimos lanzamientos de tus artistas</string>
+    <string name="replay_hero_title">Replay’%1$s</string>
+    <string name="replay_hero_centered_subtitle">Vuelve a escuchar tu año.</string>
+    <string name="replay_hero_eyebrow">Te recomendamos</string>
+    <string name="replay_hero_bottom_title">Replay %1$s</string>
+    <string name="replay_hero_bottom_description">Repasa tu año %1$s y regresa al primer día con All Time.</string>
     <string name="top_pick_featuring">Con %1$s</string>
     <string name="top_pick_and_similar">%1$s y artistas similares</string>
     <string name="top_pick_named_station">Estación de %1$s</string>

@@ -1580,16 +1580,34 @@ internal fun AppNavigationHost(
                 )
             } else when ((destination as? AppDestination.Tab)?.index ?: states.selectedTab) {
                 TAB_HOME -> {
-                    val replayYearDescription = states.replayYear?.let {
-                        stringResource(R.string.replay_year_open, it.year.toString())
+                    val isReplay26Active by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
+                    val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
+                    val replayYearNumber = states.replayYear?.year ?: replay26Config.year
+                    val replayYearDescription = if (isReplay26Active) {
+                        stringResource(R.string.replay_year_open, replayYearNumber.toString())
+                    } else {
+                        null
                     }
-                    val replayYearBadge = remember(states.replayYear, replayYearDescription) {
-                        states.replayYear?.let { year ->
+                    val replayYearBadge = remember(
+                        isReplay26Active,
+                        states.replayYear,
+                        replayYearNumber,
+                        replayYearDescription,
+                    ) {
+                        if (!isReplay26Active) {
+                            null
+                        } else {
                             ReplayYearBadge(
-                                year = year.year,
-                                artworkUrl = year.data.summary.songs.firstOrNull()?.song?.thumbnailUrl,
+                                year = replayYearNumber,
+                                artworkUrl = states.replayYear?.data?.summary?.songs?.firstOrNull()?.song?.thumbnailUrl,
                                 contentDescription = replayYearDescription.orEmpty(),
-                                onOpen = actions.onOpenReplayYear,
+                                onOpen = {
+                                    if (states.replayYear != null) {
+                                        actions.onOpenReplayYear()
+                                    } else {
+                                        navigator.push(AppRoute.Replay)
+                                    }
+                                },
                             )
                         }
                     }
