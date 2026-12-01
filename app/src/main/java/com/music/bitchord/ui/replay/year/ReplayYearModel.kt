@@ -26,7 +26,7 @@ import java.util.Locale
  */
 enum class YearSlide {
     OPENER, MINUTES, BUSIEST_DAY, CLOCK, GENRES, ARTIST_REVEAL, TOP_ARTISTS,
-    SONG_REVEAL, TOP_SONGS, ALBUMS, MONTHS, DISCOVERY, SUMMARY;
+    SONG_REVEAL, TOP_SONGS, ALBUMS, MONTHS, DISCOVERY, PLAYLIST, SUMMARY;
 
     /**
      * How far into the card its big moment lands, in ms.
@@ -39,7 +39,7 @@ enum class YearSlide {
         get() = when (this) {
             ARTIST_REVEAL -> 3_400L
             SONG_REVEAL -> 3_000L
-            OPENER -> 1_200L
+            OPENER, PLAYLIST -> 1_200L
             else -> 1_600L
         }
 
@@ -49,7 +49,7 @@ enum class YearSlide {
 
     private companion object {
         // Irregular steps for the reason in storyHue: an even walk looks like a demo.
-        val HUES = floatArrayOf(0f, 40f, 75f, 120f, 160f, 205f, 235f, 270f, 300f, 330f, 20f, 100f, 180f)
+        val HUES = floatArrayOf(0f, 40f, 75f, 120f, 160f, 205f, 235f, 270f, 300f, 330f, 20f, 100f, 35f, 180f)
     }
 }
 
@@ -84,6 +84,7 @@ class ReplayYear(val data: ReplayYearData) {
         YearSlide.TOP_SONGS -> summary.songs.size >= 3
         YearSlide.ALBUMS -> summary.albums.size >= 3
         YearSlide.MONTHS -> data.monthTops.size >= 2
+        YearSlide.PLAYLIST -> summary.songs.isNotEmpty()
         else -> true
     }
 
@@ -138,6 +139,9 @@ class ReplayYear(val data: ReplayYearData) {
         }
         if (YearSlide.MONTHS in slides) {
             planned[YearSlide.MONTHS] = prefer(data.monthTops.asReversed().firstOrNull { free(it.song.song) != null }?.song?.song)
+        }
+        if (YearSlide.PLAYLIST in slides) {
+            planned[YearSlide.PLAYLIST] = prefer(songs.getOrNull(1)?.song) ?: first
         }
         slides.filter { it !in planned }.forEach { planned[it] = next() }
 

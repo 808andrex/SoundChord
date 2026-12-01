@@ -198,6 +198,11 @@
     <string name="replay_hero_eyebrow">Te recomendamos</string>
     <string name="replay_hero_bottom_title">Replay %1$s</string>
     <string name="replay_hero_bottom_description">Repasa tu año %1$s y regresa al primer día con All Time.</string>
+    <string name="replay_art_your_replay">Tu Replay</string>
+    <string name="replay_art_ticker_1">Tus canciones del año.</string>
+    <string name="replay_art_ticker_2">Tus artistas favoritos.</string>
+    <string name="replay_art_ticker_3">Los álbumes que viviste.</string>
+    <string name="replay_art_ticker_4">Vuelve a escuchar tu %1$s.</string>
     <string name="top_pick_featuring">Con %1$s</string>
     <string name="top_pick_and_similar">%1$s y artistas similares</string>
     <string name="top_pick_named_station">Estación de %1$s</string>

@@ -1951,4 +1951,11 @@
     <string name="replay_year_summary_minutes">Minutos escuchados</string>
     <string name="replay_year_mute">Silenciar la historia</string>
     <string name="replay_year_unmute">Activar el sonido de la historia</string>
+    <string name="replay_year_playlist_setup">Tu playlist del año está lista</string>
+    <string name="replay_year_playlist_save">Guardar playlist en Biblioteca</string>
+    <string name="replay_year_playlist_saving">Guardando playlist…</string>
+    <string name="replay_year_playlist_saved">✓ Guardada en Biblioteca</string>
+    <string name="replay_year_playlist_tap_to_open">Toca para abrir en tu Biblioteca</string>
+    <string name="replay_year_playlist_description">Repasa tu año %1$s con tus canciones más escuchadas en SoundChord.</string>
+    <string name="replay_playlist_card_subtitle">SoundChord · %1$d canciones</string>
 </resources>

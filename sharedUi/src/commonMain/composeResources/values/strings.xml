@@ -253,6 +253,11 @@
     <string name="replay_hero_eyebrow">Recommended for You</string>
     <string name="replay_hero_bottom_title">Replay %1$s</string>
     <string name="replay_hero_bottom_description">Look back at your %1$s and go back to day one with All Time.</string>
+    <string name="replay_art_your_replay">Your Replay</string>
+    <string name="replay_art_ticker_1">Your songs of the year.</string>
+    <string name="replay_art_ticker_2">Your favorite artists.</string>
+    <string name="replay_art_ticker_3">The albums you lived in.</string>
+    <string name="replay_art_ticker_4">Relive your %1$s.</string>
     <string name="shelf_album_item">Album</string>
     <string name="playlist_label">Playlist</string>
     <string name="artist_label">Artist</string>

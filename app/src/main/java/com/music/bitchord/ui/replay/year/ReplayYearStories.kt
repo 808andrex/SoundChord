@@ -111,6 +111,10 @@ fun ReplayYearStories(
     onShare: (YearSlide) -> Unit,
     /** Holds everything while something (the share sheet) is up in front. */
     paused: Boolean = false,
+    /** Opens the saved Replay '26 playlist in DetailScreen and closes the story. */
+    onOpenSavedPlaylist: ((browseId: String, title: String, coverUri: String) -> Unit)? = null,
+    /** Invoked after saving locally when Google Drive backup is not active. */
+    onDriveNoticeNeeded: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,6 +124,7 @@ fun ReplayYearStories(
     var index by remember { mutableIntStateOf(0) }
     var forward by remember { mutableStateOf(true) }
     var held by remember { mutableStateOf(false) }
+    var playlistSaving by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(readMuted(context)) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -209,8 +214,8 @@ fun ReplayYearStories(
         goTo(index + if (ahead) 1 else -1)
     }
 
-    LaunchedEffect(index, held, paused, hidden, ready) {
-        if (!ready || held || paused || hidden) return@LaunchedEffect
+    LaunchedEffect(index, held, paused, hidden, ready, playlistSaving) {
+        if (!ready || held || paused || hidden || playlistSaving) return@LaunchedEffect
         val remaining = ((1f - progress) * PAGE_MS).toInt().coerceAtLeast(0)
         animate(progress, 1f, animationSpec = tween(remaining, easing = LinearEasing)) { value, _ -> progress = value }
         // The last card waits out its time and then closes, as the Replay story does.
@@ -276,7 +281,14 @@ fun ReplayYearStories(
                             else SlideClock({ Float.MAX_VALUE / 4f }, reduceMotion)
                         }
                         androidx.compose.runtime.CompositionLocalProvider(LocalSlideClock provides clock) {
-                            YearSlideContent(slides[shown], year, palette)
+                            YearSlideContent(
+                                slide = slides[shown],
+                                year = year,
+                                palette = palette,
+                                onPlaylistSavingChanged = { playlistSaving = it },
+                                onOpenSavedPlaylist = onOpenSavedPlaylist,
+                                onDriveNoticeNeeded = onDriveNoticeNeeded,
+                            )
                         }
                     }
                 }

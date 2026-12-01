@@ -2,6 +2,8 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.InfoAlert
+import com.music.bitchord.ui.components.Replay26AnimatedArtwork
+import com.music.bitchord.ui.components.replayYearFromPlaylistId
 import com.music.bitchord.data.canvas.PlaylistMotionStore
 import dev.chrisbanes.haze.HazeState
 import com.music.bitchord.ui.components.rememberCoverTap
@@ -1256,6 +1258,10 @@ private fun ReleaseHeader(
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
     val bleed = fullBleed && effectiveCover != null && !artFailed
+    val replayAnnualYear = remember(page.browseId, page.type) {
+        if (page.type == BrowseType.PLAYLIST) replayYearFromPlaylistId(page.browseId) else null
+    }
+    val isReplayAnimatedHeader = fullBleed && replayAnnualYear != null
     val isPlaylistWithMotion = fullBleed && page.type == BrowseType.PLAYLIST && canvas != null
 
     var showDescriptionDialog by remember { mutableStateOf(false) }
@@ -1452,7 +1458,7 @@ private fun ReleaseHeader(
         }
     }
 
-    if (isPlaylistWithMotion) {
+    if (isPlaylistWithMotion || isReplayAnimatedHeader) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1478,31 +1484,49 @@ private fun ReleaseHeader(
                     }
                     .background(palette.elevated),
             ) {
-                val staticCoverAlpha by animateFloatAsState(
-                    targetValue = if (canvas != null) 0f else 1f,
-                    animationSpec = tween(durationMillis = 400),
-                    label = "motion_cover_alpha",
-                )
-                AsyncImage(
-                    model = effectiveCover?.artworkAt(HEADER_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    onState = { artFailed = it is AsyncImagePainter.State.Error },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = staticCoverAlpha },
-                )
-                canvas?.let { clip ->
-                    CanvasArtworkPlayer(
-                        canvas = clip,
-                        isPlaying = true,
-                        contentMode = CanvasContentMode.CROP,
-                        bottomFade = FULL_BLEED_FADE_FRACTION,
+                if (isReplayAnimatedHeader && replayAnnualYear != null) {
+                    Replay26AnimatedArtwork(
+                        year = replayAnnualYear,
+                        speedMultiplier = 2.0f,
+                        contentTopPadding = topBarContentPadding() + 10.dp,
+                        contentBottomPadding = 224.dp,
+                        titleFontSize = 30.sp,
+                        yearFontSize = 128.sp,
+                        tickerFontSize = 22.sp,
                         modifier = Modifier.fillMaxSize(),
                     )
+                } else {
+                    val staticCoverAlpha by animateFloatAsState(
+                        targetValue = if (canvas != null) 0f else 1f,
+                        animationSpec = tween(durationMillis = 400),
+                        label = "motion_cover_alpha",
+                    )
+                    AsyncImage(
+                        model = effectiveCover?.artworkAt(HEADER_ART_PX),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onState = { artFailed = it is AsyncImagePainter.State.Error },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = staticCoverAlpha },
+                    )
+                    canvas?.let { clip ->
+                        CanvasArtworkPlayer(
+                            canvas = clip,
+                            isPlaying = true,
+                            contentMode = CanvasContentMode.CROP,
+                            bottomFade = FULL_BLEED_FADE_FRACTION,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
-            headerBody(Modifier.padding(top = topBarContentPadding() + 204.dp, bottom = 18.dp))
+            headerBody(
+                Modifier.padding(
+                    top = topBarContentPadding() + if (isReplayAnimatedHeader) 286.dp else 204.dp,
+                    bottom = 18.dp,
+                ),
+            )
         }
     } else {
         Column(

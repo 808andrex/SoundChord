@@ -3,8 +3,12 @@ package com.music.bitchord.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.util.Base64
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
 import com.music.bitchord.data.spotify.LocalPlaylistStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -100,6 +104,47 @@ object PlaylistCovers {
             check(output.isFile)
             val normalizedId = normalizePlaylistId(canonicalId(playlistId))
             val savedUri = getCoverUri(context, normalizedId)
+            if (savedUri != null) _covers.update { it + (normalizedId to savedUri) }
+            savedUri
+        }.getOrNull()
+    }
+
+    /**
+     * Renders an Android drawable resource (including vector drawables such as
+     * `R.drawable.cover_replay_26`) to an 800×800 JPEG inside `filesDir/playlist_covers/`
+     * and returns its standard `file://` URI so every image loader, palette extractor,
+     * notification, widget, and backup path can read it safely.
+     */
+    suspend fun saveDrawable(
+        context: Context,
+        playlistId: String,
+        @DrawableRes drawableResId: Int,
+    ): Uri? = withContext(Dispatchers.IO) {
+        runCatching {
+            val drawable = ContextCompat.getDrawable(context.applicationContext, drawableResId)
+                ?: return@runCatching null
+            if (drawable is BitmapDrawable) drawable.isFilterBitmap = true
+            val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, SIZE, SIZE)
+                drawable.draw(canvas)
+                val output = file(context.applicationContext, playlistId)
+                output.parentFile?.mkdirs()
+                val temporary = File(output.parentFile, "${output.name}.tmp")
+                temporary.outputStream().use { stream ->
+                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, stream))
+                }
+                if (!temporary.renameTo(output)) {
+                    temporary.copyTo(output, overwrite = true)
+                    temporary.delete()
+                }
+                check(output.isFile)
+            } finally {
+                bitmap.recycle()
+            }
+            val normalizedId = normalizePlaylistId(canonicalId(playlistId))
+            val savedUri = getCoverUri(context.applicationContext, normalizedId)
             if (savedUri != null) _covers.update { it + (normalizedId to savedUri) }
             savedUri
         }.getOrNull()

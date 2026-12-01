@@ -1,6 +1,10 @@
 package com.music.bitchord.ui.replay.year
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,14 +25,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.spotify.LocalPlaylistStore
+import com.music.bitchord.ui.haptics.rememberHaptics
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -88,7 +107,14 @@ import kotlin.math.sin
  * and the detail after it.
  */
 @Composable
-fun YearSlideContent(slide: YearSlide, year: ReplayYear, palette: MeshPalette) {
+fun YearSlideContent(
+    slide: YearSlide,
+    year: ReplayYear,
+    palette: MeshPalette,
+    onPlaylistSavingChanged: (Boolean) -> Unit = {},
+    onOpenSavedPlaylist: ((browseId: String, title: String, coverUri: String) -> Unit)? = null,
+    onDriveNoticeNeeded: (() -> Unit)? = null,
+) {
     val accent = remember(palette) { accentOf(palette) }
     val confetti = remember(palette) { confettiOf(palette) }
     Column(
@@ -125,6 +151,14 @@ fun YearSlideContent(slide: YearSlide, year: ReplayYear, palette: MeshPalette) {
             )
             YearSlide.MONTHS -> Months(year, accent)
             YearSlide.DISCOVERY -> Discovery(year, accent)
+            YearSlide.PLAYLIST -> PlaylistSlide(
+                year = year,
+                accent = accent,
+                confetti = confetti,
+                onSavingChanged = onPlaylistSavingChanged,
+                onOpenSavedPlaylist = onOpenSavedPlaylist,
+                onDriveNoticeNeeded = onDriveNoticeNeeded,
+            )
             YearSlide.SUMMARY -> Summary(year, accent)
         }
     }
@@ -904,6 +938,205 @@ private fun ColumnScope.Discovery(year: ReplayYear, accent: Color) {
             )
         }
     }
+    Spacer(Modifier.weight(1f))
+}
+
+@Composable
+private fun ColumnScope.PlaylistSlide(
+    year: ReplayYear,
+    accent: Color,
+    confetti: List<Color>,
+    onSavingChanged: (Boolean) -> Unit,
+    onOpenSavedPlaylist: ((browseId: String, title: String, coverUri: String) -> Unit)?,
+    onDriveNoticeNeeded: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    val clock = LocalSlideClock.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    val localPlaylists by LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+    val savedPlaylist = remember(localPlaylists, year.year) {
+        localPlaylists.firstOrNull { LocalPlaylistStore.replayYearOf(it) == year.year }
+    }
+    var saving by remember { mutableStateOf(false) }
+
+    val playlistTitle = remember(year.year) { ReplayYearPlaylistSaver.playlistTitle(year.year) }
+    val trackCount = savedPlaylist?.songs?.size ?: year.data.summary.songs.size.coerceAtMost(50)
+    val coverShape = RoundedCornerShape(22.dp)
+
+    SetupLine(stringResource(R.string.replay_year_playlist_setup))
+    Spacer(Modifier.weight(1f))
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        OrbitRings(start = 260, color = accent, modifier = Modifier.size(256.dp))
+        Burst(at = YearSlide.PLAYLIST.revealAtMs, colors = confetti, modifier = Modifier.size(260.dp))
+        Image(
+            painter = painterResource(R.drawable.cover_replay_26),
+            contentDescription = playlistTitle,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(196.dp)
+                .slam(clock, YearSlide.PLAYLIST.revealAtMs, from = 1.6f)
+                .shadow(24.dp, coverShape, clip = false)
+                .clip(coverShape)
+                .border(1.dp, Color.White.copy(alpha = 0.22f), coverShape),
+        )
+    }
+
+    Spacer(Modifier.height(22.dp))
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .enter(clock, YearSlide.PLAYLIST.revealAtMs + 280L, fromY = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = playlistTitle,
+            style = huge(34.sp).copy(letterSpacing = (-1.0).sp),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = pluralStringResource(R.plurals.song_count_plural, trackCount, trackCount),
+            style = Detail,
+            color = Color.White.copy(alpha = 0.72f),
+            textAlign = TextAlign.Center,
+        )
+    }
+
+    Spacer(Modifier.height(22.dp))
+
+    val isSaved = savedPlaylist != null
+    val pillShape = RoundedCornerShape(28.dp)
+    val pillFill = if (isSaved) {
+        Color.White.copy(alpha = 0.24f)
+    } else {
+        Color.White
+    }
+    val pillContentColor = if (isSaved) Color.White else Color(0xFF141416)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .enter(clock, YearSlide.PLAYLIST.revealAtMs + 460L, fromY = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(pillShape)
+                    .background(pillFill)
+                    .border(
+                        width = if (isSaved) 0.75.dp else 0.dp,
+                        color = if (isSaved) Color.White.copy(alpha = 0.34f) else Color.Transparent,
+                        shape = pillShape,
+                    )
+                    .clickable(enabled = !saving) {
+                        if (savedPlaylist != null) {
+                            haptics.play(Haptic.Select)
+                            onOpenSavedPlaylist?.invoke(
+                                savedPlaylist.browseId,
+                                savedPlaylist.title,
+                                savedPlaylist.customCoverUri
+                                    ?: savedPlaylist.coverUrl
+                                    ?: ReplayYearPlaylistSaver.staticCoverUri(context, year.year),
+                            )
+                        } else {
+                            haptics.play(Haptic.Tap)
+                            saving = true
+                            onSavingChanged(true)
+                            scope.launch {
+                                runCatching {
+                                    ReplayYearPlaylistSaver.saveToLibrary(context, year)
+                                }.onSuccess {
+                                    haptics.play(Haptic.ToggleOn)
+                                    if (!ReplayYearPlaylistSaver.isDriveBackupActive()) {
+                                        onDriveNoticeNeeded?.invoke()
+                                    }
+                                }
+                                saving = false
+                                onSavingChanged(false)
+                            }
+                        }
+                    }
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                val buttonState = when {
+                    saving -> 1
+                    isSaved -> 2
+                    else -> 0
+                }
+                Crossfade(targetState = buttonState, label = "replay_playlist_btn") { st ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        when (st) {
+                            1 -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = pillContentColor,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(R.string.replay_year_playlist_saving),
+                                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.W700),
+                                    color = pillContentColor,
+                                    maxLines = 1,
+                                )
+                            }
+                            2 -> {
+                                Text(
+                                    text = stringResource(R.string.replay_year_playlist_saved),
+                                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.W700),
+                                    color = pillContentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            else -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.LibraryAdd,
+                                    contentDescription = null,
+                                    tint = pillContentColor,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(9.dp))
+                                Text(
+                                    text = stringResource(R.string.replay_year_playlist_save),
+                                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.W700),
+                                    color = pillContentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (isSaved && onOpenSavedPlaylist != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.replay_year_playlist_tap_to_open),
+                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.W600),
+                    color = Color.White.copy(alpha = 0.65f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+
     Spacer(Modifier.weight(1f))
 }
 

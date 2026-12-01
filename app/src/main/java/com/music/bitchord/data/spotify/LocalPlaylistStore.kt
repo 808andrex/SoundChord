@@ -3,6 +3,7 @@ package com.music.bitchord.data.spotify
 import android.content.Context
 import android.net.Uri
 import android.content.SharedPreferences
+import com.music.bitchord.R
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.PlaylistCovers
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,52 @@ data class LocalPlaylist(
 object LocalPlaylistStore {
     private const val PREF_NAME = "bitchord_local_playlists"
     private const val KEY_PLAYLISTS = "playlists_json"
+    private const val KEY_REPLAY_COVER_VERSION = "replay_cover_version"
+    private const val CURRENT_REPLAY_COVER_VERSION = 3
+
+    const val REPLAY_YEAR_ID_PREFIX = "replay_year_"
+    private const val REPLAY_LEGACY_ID_PREFIX = "replay_"
+    private val REPLAY_TITLE_REGEX = Regex("""^replay[\s’'`]*(\d{2}|\d{4})$""", RegexOption.IGNORE_CASE)
+
+    fun replayYearId(year: Int): String = "$REPLAY_YEAR_ID_PREFIX$year"
+
+    /** Extracts the 4-digit year from canonical (`replay_year_2026`) or legacy (`replay_2026`) IDs. */
+    fun replayYearOfId(id: String?): Int? {
+        if (id.isNullOrBlank()) return null
+        val clean = id.trim().removePrefix("local:playlist:").removePrefix("VL")
+        val suffix = when {
+            clean.startsWith(REPLAY_YEAR_ID_PREFIX) -> clean.removePrefix(REPLAY_YEAR_ID_PREFIX)
+            clean.startsWith(REPLAY_LEGACY_ID_PREFIX) -> clean.removePrefix(REPLAY_LEGACY_ID_PREFIX)
+            else -> return null
+        }
+        return suffix.toIntOrNull()?.takeIf { it in 2020..2100 }
+    }
+
+    /** Matches titles like `Replay ’26`, `Replay '26`, or `Replay 2026` and returns the 4-digit year. */
+    fun replayYearOfTitle(title: String?): Int? {
+        if (title.isNullOrBlank()) return null
+        val match = REPLAY_TITLE_REGEX.matchEntire(title.trim()) ?: return null
+        val num = match.groupValues[1].toIntOrNull() ?: return null
+        val year = if (num < 100) 2000 + num else num
+        return year.takeIf { it in 2020..2100 }
+    }
+
+    fun replayYearOf(playlist: LocalPlaylist): Int? =
+        replayYearOfId(playlist.id) ?: replayYearOfTitle(playlist.title)
+
+    fun isReplayAnnualId(id: String?): Boolean = replayYearOfId(id) != null
+
+    private fun mergeUniqueSongs(primary: List<Song>, secondary: List<Song>, maxSize: Int = 100): List<Song> {
+        val seen = HashSet<String>()
+        return buildList {
+            for (song in primary) {
+                if (song.videoId.isNotBlank() && seen.add(song.videoId) && size < maxSize) add(song)
+            }
+            for (song in secondary) {
+                if (song.videoId.isNotBlank() && seen.add(song.videoId) && size < maxSize) add(song)
+            }
+        }
+    }
 
     private lateinit var prefs: SharedPreferences
     private lateinit var appContext: Context
@@ -48,12 +95,17 @@ object LocalPlaylistStore {
         com.music.bitchord.data.canvas.PlaylistMotionStore.init(appContext)
         prefs = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         load()
+        repairReplayPlaylistsIfNeeded()
         if (!coverObserverStarted) {
             coverObserverStarted = true
             scope.launch {
                 PlaylistCovers.covers.collect { covers ->
                     val updated = _playlists.value.map { playlist ->
-                        playlist.copy(customCoverUri = covers[PlaylistCovers.normalizePlaylistId(playlist.id)]?.toString())
+                        val resolved = covers[PlaylistCovers.normalizePlaylistId(playlist.id)]?.toString()
+                        playlist.copy(
+                            customCoverUri = resolved,
+                            coverUrl = if (replayYearOf(playlist) != null && resolved != null) resolved else playlist.coverUrl,
+                        )
                     }
                     if (updated != _playlists.value) {
                         _playlists.value = updated
@@ -64,55 +116,162 @@ object LocalPlaylistStore {
         }
     }
 
+    /**
+     * Repairs and migrates any persisted annual Replay playlist (`replay_year_*` / legacy `replay_*`)
+     * so its ID is canonical (`replay_year_<year>`), its author is `"SoundChord"`, and its static
+     * cover is exported from `R.drawable.cover_replay_26` to a real `file://` JPEG inside
+     * `filesDir/playlist_covers/` without requiring the user to clear app data.
+     */
+    private fun repairReplayPlaylistsIfNeeded() {
+        if (!this::appContext.isInitialized || !this::prefs.isInitialized) return
+        val hasReplayPlaylists = _playlists.value.any { replayYearOf(it) != null }
+        if (!hasReplayPlaylists) return
+        val storedVersion = prefs.getInt(KEY_REPLAY_COVER_VERSION, 0)
+        val forceRefreshCover = storedVersion < CURRENT_REPLAY_COVER_VERSION
+        val needsRepair = forceRefreshCover || _playlists.value.any { playlist ->
+            val year = replayYearOf(playlist) ?: return@any false
+            val canonicalId = replayYearId(year)
+            playlist.id != canonicalId ||
+                playlist.author.isNullOrBlank() ||
+                playlist.customCoverUri.isNullOrBlank() ||
+                playlist.customCoverUri.startsWith("android.resource://") ||
+                playlist.coverUrl.isNullOrBlank() ||
+                playlist.coverUrl.startsWith("android.resource://") ||
+                PlaylistCovers.getCoverUri(appContext, canonicalId) == null
+        }
+        if (!needsRepair) return
+        scope.launch(Dispatchers.IO) {
+            val repairedByYear = mutableMapOf<Int, String>()
+            for (playlist in _playlists.value) {
+                val year = replayYearOf(playlist) ?: continue
+                val canonicalId = replayYearId(year)
+                val existing = if (forceRefreshCover) null else PlaylistCovers.getCoverUri(appContext, canonicalId)?.toString()
+                val fileUri = existing
+                    ?: PlaylistCovers.saveDrawable(appContext, canonicalId, R.drawable.cover_replay_26)?.toString()
+                if (fileUri != null) {
+                    repairedByYear[year] = fileUri
+                }
+                val legacyId = "$REPLAY_LEGACY_ID_PREFIX$year"
+                if (legacyId != canonicalId) {
+                    PlaylistCovers.delete(appContext, legacyId)
+                }
+            }
+            if (repairedByYear.isEmpty()) return@launch
+            prefs.edit().putInt(KEY_REPLAY_COVER_VERSION, CURRENT_REPLAY_COVER_VERSION).apply()
+            val updated = _playlists.value.map { playlist ->
+                val year = replayYearOf(playlist) ?: return@map playlist
+                val canonicalId = replayYearId(year)
+                val fixed = repairedByYear[year] ?: return@map playlist
+                val author = playlist.author?.takeIf { it.isNotBlank() } ?: "SoundChord"
+                com.music.bitchord.data.canvas.PlaylistMotionStore.setEntry(
+                    playlistIdOrBrowseId = canonicalId,
+                    motionVideoUrl = playlist.motionVideoUrl,
+                    coverUrl = fixed,
+                    applePlaylistId = playlist.applePlaylistId,
+                    storefront = playlist.storefront,
+                    description = playlist.description,
+                    author = author,
+                )
+                playlist.copy(
+                    id = canonicalId,
+                    author = author,
+                    customCoverUri = fixed,
+                    coverUrl = fixed,
+                )
+            }
+            if (updated != _playlists.value) {
+                _playlists.value = updated
+                persist(updated)
+            }
+        }
+    }
+
     private fun load() {
         if (!this::prefs.isInitialized) return
         val raw = prefs.getString(KEY_PLAYLISTS, null) ?: return
         runCatching {
             val list = mutableListOf<LocalPlaylist>()
+            val seenIds = HashSet<String>()
             val jsonArray = JSONArray(raw)
+            var sanitized = false
             for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                val id = obj.getString("id")
-                val title = obj.getString("title")
-                val songsArray = obj.getJSONArray("songs")
-                val songs = mutableListOf<Song>()
-                for (j in 0 until songsArray.length()) {
-                    val sObj = songsArray.getJSONObject(j)
-                    val song = Song(
-                        videoId = sObj.optString("videoId", ""),
-                        title = sObj.optString("title", ""),
-                        artist = sObj.optString("artist", ""),
-                        thumbnailUrl = sObj.optString("thumbnailUrl", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        durationText = sObj.optString("durationText", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        artistId = sObj.optString("artistId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumId = sObj.optString("albumId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumName = sObj.optString("albumName", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        isVideo = sObj.optBoolean("isVideo", false),
-                    )
-                    songs.add(song)
-                }
-                val storedCover = obj.optString("customCoverUri", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val cover = PlaylistCovers.getCoverUri(appContext, id)?.toString() ?: storedCover
-                val motionVideo = obj.optString("motionVideoUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val coverUrl = obj.optString("coverUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val applePlaylistId = obj.optString("applePlaylistId", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val storefront = obj.optString("storefront", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val description = obj.optString("description", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val author = obj.optString("author", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                if (motionVideo != null || coverUrl != null || applePlaylistId != null || description != null || author != null) {
-                    com.music.bitchord.data.canvas.PlaylistMotionStore.setEntry(
-                        playlistIdOrBrowseId = id,
-                        motionVideoUrl = motionVideo,
-                        coverUrl = coverUrl,
-                        applePlaylistId = applePlaylistId,
-                        storefront = storefront,
-                        description = description,
-                        author = author,
-                    )
-                }
-                list.add(LocalPlaylist(id, title, songs, cover, motionVideo, coverUrl, applePlaylistId, storefront, description, author))
+                runCatching {
+                    val obj = jsonArray.getJSONObject(i)
+                    val rawId = obj.optString("id", "").trim()
+                    if (rawId.isBlank()) {
+                        sanitized = true
+                        return@runCatching
+                    }
+                    val title = obj.optString("title", "").ifBlank { rawId }
+                    val replayYear = replayYearOfId(rawId) ?: replayYearOfTitle(title)
+                    val id = if (replayYear != null) replayYearId(replayYear) else rawId
+                    if (id != rawId) sanitized = true
+                    val songsArray = obj.optJSONArray("songs") ?: JSONArray()
+                    val songs = mutableListOf<Song>()
+                    for (j in 0 until songsArray.length()) {
+                        val sObj = songsArray.optJSONObject(j) ?: continue
+                        val videoId = sObj.optString("videoId", "")
+                        if (videoId.isBlank()) continue
+                        val song = Song(
+                            videoId = videoId,
+                            title = sObj.optString("title", ""),
+                            artist = sObj.optString("artist", ""),
+                            thumbnailUrl = sObj.optString("thumbnailUrl", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            durationText = sObj.optString("durationText", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            artistId = sObj.optString("artistId", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            albumId = sObj.optString("albumId", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            albumName = sObj.optString("albumName", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            isVideo = sObj.optBoolean("isVideo", false),
+                        )
+                        songs.add(song)
+                    }
+                    val rawStoredCover = obj.optString("customCoverUri", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val diskCover = PlaylistCovers.getCoverUri(appContext, id)?.toString()
+                        ?: PlaylistCovers.getCoverUri(appContext, rawId)?.toString()
+                    val cover = diskCover ?: rawStoredCover?.takeUnless { it.startsWith("android.resource://") }
+                    val motionVideo = obj.optString("motionVideoUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val rawCoverUrl = obj.optString("coverUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val coverUrl = diskCover ?: rawCoverUrl?.takeUnless { it.startsWith("android.resource://") }
+                    if (cover != rawStoredCover || coverUrl != rawCoverUrl) sanitized = true
+                    val applePlaylistId = obj.optString("applePlaylistId", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val storefront = obj.optString("storefront", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val description = obj.optString("description", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val rawAuthor = obj.optString("author", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val author = rawAuthor ?: if (replayYear != null) "SoundChord" else null
+                    if (author != rawAuthor) sanitized = true
+
+                    if (!seenIds.add(id)) {
+                        // Deduplicate any pre-existing legacy + canonical Replay entries by merging songs.
+                        val existingIdx = list.indexOfFirst { it.id == id }
+                        if (existingIdx >= 0 && replayYear != null) {
+                            val existing = list[existingIdx]
+                            list[existingIdx] = existing.copy(
+                                songs = mergeUniqueSongs(existing.songs, songs),
+                                customCoverUri = existing.customCoverUri ?: cover,
+                                coverUrl = existing.coverUrl ?: coverUrl,
+                                description = existing.description ?: description,
+                                author = existing.author ?: author,
+                            )
+                        }
+                        sanitized = true
+                        return@runCatching
+                    }
+                    if (motionVideo != null || coverUrl != null || applePlaylistId != null || description != null || author != null) {
+                        com.music.bitchord.data.canvas.PlaylistMotionStore.setEntry(
+                            playlistIdOrBrowseId = id,
+                            motionVideoUrl = motionVideo,
+                            coverUrl = coverUrl,
+                            applePlaylistId = applePlaylistId,
+                            storefront = storefront,
+                            description = description,
+                            author = author,
+                        )
+                    }
+                    list.add(LocalPlaylist(id, title, songs, cover, motionVideo, coverUrl, applePlaylistId, storefront, description, author))
+                }.onFailure { sanitized = true }
             }
             _playlists.value = list
+            if (sanitized) persist(list)
         }
     }
 
@@ -126,20 +285,26 @@ object LocalPlaylistStore {
         storefront: String? = null,
         description: String? = null,
         author: String? = null,
+        fixedId: String? = null,
+        staticCoverUri: String? = null,
     ): LocalPlaylist {
-        val id = "sp_local_" + java.util.UUID.randomUUID().toString()
+        val id = fixedId ?: ("sp_local_" + java.util.UUID.randomUUID().toString())
+        val savingReplayYear = replayYearOfId(id) ?: replayYearOfTitle(title)
         val playlist = LocalPlaylist(
             id = id,
             title = title,
             songs = songs,
+            customCoverUri = staticCoverUri,
             motionVideoUrl = motionVideoUrl,
-            coverUrl = coverUrl,
+            coverUrl = coverUrl ?: staticCoverUri,
             applePlaylistId = applePlaylistId,
             storefront = storefront,
             description = description,
             author = author,
         )
-        val updated = listOf(playlist) + _playlists.value.filterNot { it.id == id }
+        val updated = listOf(playlist) + _playlists.value.filterNot { existing ->
+            existing.id == id || (savingReplayYear != null && replayYearOf(existing) == savingReplayYear)
+        }
         _playlists.value = updated
         persist(updated)
         if ((motionVideoUrl != null || coverUrl != null || applePlaylistId != null || description != null || author != null) && this::appContext.isInitialized) {
@@ -203,7 +368,12 @@ object LocalPlaylistStore {
 
     fun getPlaylist(id: String): LocalPlaylist? {
         val cleanId = id.removePrefix("local:playlist:").removePrefix("VL")
-        return _playlists.value.firstOrNull { it.id == cleanId || it.id == id || it.browseId == id || it.applePlaylistId == cleanId }
+        val direct = _playlists.value.firstOrNull {
+            it.id == cleanId || it.id == id || it.browseId == id || it.applePlaylistId == cleanId
+        }
+        if (direct != null) return direct
+        val replayYear = replayYearOfId(cleanId) ?: return null
+        return _playlists.value.firstOrNull { replayYearOf(it) == replayYear }
     }
 
     fun updatePlaylistFromAppleMusic(
@@ -255,52 +425,97 @@ object LocalPlaylistStore {
             val incoming = mutableListOf<LocalPlaylist>()
             val jsonArray = JSONArray(raw)
             for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                val id = obj.getString("id")
-                val title = obj.getString("title")
-                val songsArray = obj.getJSONArray("songs")
-                val songs = mutableListOf<Song>()
-                for (j in 0 until songsArray.length()) {
-                    val sObj = songsArray.getJSONObject(j)
-                    val song = Song(
-                        videoId = sObj.optString("videoId", ""),
-                        title = sObj.optString("title", ""),
-                        artist = sObj.optString("artist", ""),
-                        thumbnailUrl = sObj.optString("thumbnailUrl", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        durationText = sObj.optString("durationText", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        artistId = sObj.optString("artistId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumId = sObj.optString("albumId", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        albumName = sObj.optString("albumName", null).takeIf { !it.isNullOrBlank() && it != "null" },
-                        isVideo = sObj.optBoolean("isVideo", false),
-                    )
-                    songs.add(song)
+                runCatching {
+                    val obj = jsonArray.getJSONObject(i)
+                    val rawId = obj.optString("id", "").trim()
+                    if (rawId.isBlank()) return@runCatching
+                    val title = obj.optString("title", "").ifBlank { rawId }
+                    val replayYear = replayYearOfId(rawId) ?: replayYearOfTitle(title)
+                    val id = if (replayYear != null) replayYearId(replayYear) else rawId
+                    val songsArray = obj.optJSONArray("songs") ?: JSONArray()
+                    val songs = mutableListOf<Song>()
+                    for (j in 0 until songsArray.length()) {
+                        val sObj = songsArray.optJSONObject(j) ?: continue
+                        val videoId = sObj.optString("videoId", "")
+                        if (videoId.isBlank()) continue
+                        val song = Song(
+                            videoId = videoId,
+                            title = sObj.optString("title", ""),
+                            artist = sObj.optString("artist", ""),
+                            thumbnailUrl = sObj.optString("thumbnailUrl", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            durationText = sObj.optString("durationText", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            artistId = sObj.optString("artistId", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            albumId = sObj.optString("albumId", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            albumName = sObj.optString("albumName", null).takeIf { !it.isNullOrBlank() && it != "null" },
+                            isVideo = sObj.optBoolean("isVideo", false),
+                        )
+                        songs.add(song)
+                    }
+                    val rawStoredCover = obj.optString("customCoverUri", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val diskCover = PlaylistCovers.getCoverUri(appContext, id)?.toString()
+                        ?: PlaylistCovers.getCoverUri(appContext, rawId)?.toString()
+                    val cover = diskCover ?: rawStoredCover?.takeUnless { it.startsWith("android.resource://") }
+                    val motionVideo = obj.optString("motionVideoUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val rawCoverUrl = obj.optString("coverUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val coverUrl = diskCover ?: rawCoverUrl?.takeUnless { it.startsWith("android.resource://") }
+                    val applePlaylistId = obj.optString("applePlaylistId", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val storefront = obj.optString("storefront", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val description = obj.optString("description", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                    val author = obj.optString("author", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
+                        ?: if (replayYear != null) "SoundChord" else null
+                    if (motionVideo != null || coverUrl != null || applePlaylistId != null || description != null || author != null) {
+                        com.music.bitchord.data.canvas.PlaylistMotionStore.setEntry(
+                            playlistIdOrBrowseId = id,
+                            motionVideoUrl = motionVideo,
+                            coverUrl = coverUrl,
+                            applePlaylistId = applePlaylistId,
+                            storefront = storefront,
+                            description = description,
+                            author = author,
+                        )
+                    }
+                    incoming.add(LocalPlaylist(id, title, songs, cover, motionVideo, coverUrl, applePlaylistId, storefront, description, author))
                 }
-                val storedCover = obj.optString("customCoverUri", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val cover = PlaylistCovers.getCoverUri(appContext, id)?.toString() ?: storedCover
-                val motionVideo = obj.optString("motionVideoUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val coverUrl = obj.optString("coverUrl", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val applePlaylistId = obj.optString("applePlaylistId", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val storefront = obj.optString("storefront", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val description = obj.optString("description", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                val author = obj.optString("author", null)?.takeIf { !it.isNullOrBlank() && it != "null" }
-                if (motionVideo != null || coverUrl != null || applePlaylistId != null || description != null || author != null) {
-                    com.music.bitchord.data.canvas.PlaylistMotionStore.setEntry(
-                        playlistIdOrBrowseId = id,
-                        motionVideoUrl = motionVideo,
-                        coverUrl = coverUrl,
-                        applePlaylistId = applePlaylistId,
-                        storefront = storefront,
-                        description = description,
-                        author = author,
-                    )
-                }
-                incoming.add(LocalPlaylist(id, title, songs, cover, motionVideo, coverUrl, applePlaylistId, storefront, description, author))
             }
-            val existingIds = _playlists.value.map { it.id }.toSet()
-            val newPlaylists = incoming.filter { it.id !in existingIds }
-            val merged = _playlists.value + newPlaylists
+
+            // Merge incoming playlists without ever creating duplicate annual Replay playlists.
+            val merged = _playlists.value.toMutableList()
+            for (item in incoming) {
+                val itemReplayYear = replayYearOf(item)
+                val existingIdx = if (itemReplayYear != null) {
+                    merged.indexOfFirst { replayYearOf(it) == itemReplayYear }
+                } else {
+                    merged.indexOfFirst { it.id == item.id }
+                }
+                if (existingIdx >= 0) {
+                    if (itemReplayYear != null) {
+                        // Reuse the existing annual Replay playlist, canonicalizing ID and merging tracks.
+                        val existing = merged[existingIdx]
+                        val canonicalId = replayYearId(itemReplayYear)
+                        val resolvedCover = PlaylistCovers.getCoverUri(appContext, canonicalId)?.toString()
+                            ?: existing.customCoverUri
+                            ?: item.customCoverUri
+                        val updatedSongs = if (existing.songs.isEmpty()) {
+                            item.songs
+                        } else {
+                            mergeUniqueSongs(existing.songs, item.songs)
+                        }
+                        merged[existingIdx] = existing.copy(
+                            id = canonicalId,
+                            songs = updatedSongs,
+                            customCoverUri = resolvedCover,
+                            coverUrl = resolvedCover ?: existing.coverUrl ?: item.coverUrl,
+                            description = existing.description ?: item.description,
+                            author = existing.author?.takeIf { it.isNotBlank() } ?: item.author ?: "SoundChord",
+                        )
+                    }
+                } else {
+                    merged.add(item)
+                }
+            }
             _playlists.value = merged
             persist(merged)
+            repairReplayPlaylistsIfNeeded()
         }
     }
 

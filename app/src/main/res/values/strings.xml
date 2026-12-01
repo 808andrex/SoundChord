@@ -1828,4 +1828,11 @@
     <string name="replay_year_summary_minutes">Minutes listened</string>
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
+    <string name="replay_year_playlist_setup">Your playlist of the year is ready</string>
+    <string name="replay_year_playlist_save">Save playlist to Library</string>
+    <string name="replay_year_playlist_saving">Saving playlist…</string>
+    <string name="replay_year_playlist_saved">✓ Saved to Library</string>
+    <string name="replay_year_playlist_tap_to_open">Tap to open in Library</string>
+    <string name="replay_year_playlist_description">Look back at your %1$s with your most played songs on SoundChord.</string>
+    <string name="replay_playlist_card_subtitle">SoundChord · %1$d songs</string>
 </resources>

@@ -1081,11 +1081,18 @@ internal fun AppNavigationHost(
                 )
             } else if (pageRoute is AppRoute.LibraryShowAll) {
                 val shelf = if (pageRoute.shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                    val savedReplayItems = rememberSavedReplayPlaylistItems(states.signedIn)
                     val liveLibrary = (states.libraryState as? UiState.Success)?.data
-                    if (liveLibrary == null) pageRoute.shelf
-                    else liveLibrary.shelves.firstOrNull {
-                        it.title == YtMusicRepository.PLAYLISTS_SHELF
-                    } ?: HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, emptyList())
+                    val baseShelf = if (liveLibrary == null) {
+                        pageRoute.shelf
+                    } else {
+                        liveLibrary.shelves.firstOrNull {
+                            it.title == YtMusicRepository.PLAYLISTS_SHELF
+                        } ?: HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, emptyList())
+                    }
+                    val mergedItems = (savedReplayItems + baseShelf.items)
+                        .distinctBy { it.browseId ?: it.title }
+                    baseShelf.copy(items = mergedItems)
                 } else pageRoute.shelf
                 shelf.let {
                     LibraryGridPage(
@@ -1909,37 +1916,53 @@ internal fun AppNavigationHost(
                         )
                     },
                 )
-                else -> LibraryScreen(
-                    signedIn = states.signedIn,
-                    state = states.libraryState,
-                    listState = lists.libraryListState,
-                    onShelfItemClick = onLibraryShelfClick,
-                    onShelfItemLongPress = actions.onBrowseLongPress,
-                    onNewPlaylist = actions.onCreatingPlaylist,
-                    onImportSpotifyPlaylist = actions.onShowSpotifyImport,
-                    onImportAppleMusicPlaylist = { AppleMusicImportController.showDialog = true },
-                    onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
-                    replay = {
-                        LibraryReplayEntry(
-                            cards = states.replayCards,
-                            loading = states.replay.loading,
-                            holder = states.account?.name.orEmpty(),
-                            memberSince = states.replay.memberSince,
-                            onOpenReplay = { page ->
-                                actions.onOpenReplayLandingPage(page)
-                                navigator.push(AppRoute.Replay)
-                            },
-                        )
-                    },
-                    onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
-                    onRetry = viewModel::loadLibrary,
-                    refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
-                    onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
-                    pullState = lists.libraryPull,
-                    contentPadding = states.listPadding,
-                    links = actions.onLibraryLinks(),
-                    deviceItems = actions.onLibraryDeviceItems(states.downloadedReleases) + states.localPlaylistItems,
-                )
+                else -> {
+                    val savedReplayPlaylistItems = rememberSavedReplayPlaylistItems(states.signedIn)
+                    val replayBrowseIds = remember(savedReplayPlaylistItems) {
+                        savedReplayPlaylistItems.mapNotNullTo(hashSetOf()) { it.browseId }
+                    }
+                    val allDeviceItems = actions.onLibraryDeviceItems(states.downloadedReleases)
+                    val filteredDeviceItems = remember(allDeviceItems, replayBrowseIds) {
+                        val base = if (replayBrowseIds.isNotEmpty()) {
+                            allDeviceItems.filterNot { it.browseId in replayBrowseIds }
+                        } else {
+                            allDeviceItems
+                        }
+                        base.distinctBy { it.browseId ?: it.title }
+                    }
+                    LibraryScreen(
+                        signedIn = states.signedIn,
+                        state = states.libraryState,
+                        listState = lists.libraryListState,
+                        onShelfItemClick = onLibraryShelfClick,
+                        onShelfItemLongPress = actions.onBrowseLongPress,
+                        onNewPlaylist = actions.onCreatingPlaylist,
+                        onImportSpotifyPlaylist = actions.onShowSpotifyImport,
+                        onImportAppleMusicPlaylist = { AppleMusicImportController.showDialog = true },
+                        onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                        replay = {
+                            LibraryReplayEntry(
+                                cards = states.replayCards,
+                                loading = states.replay.loading,
+                                holder = states.account?.name.orEmpty(),
+                                memberSince = states.replay.memberSince,
+                                onOpenReplay = { page ->
+                                    actions.onOpenReplayLandingPage(page)
+                                    navigator.push(AppRoute.Replay)
+                                },
+                            )
+                        },
+                        onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
+                        onRetry = viewModel::loadLibrary,
+                        refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
+                        onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                        pullState = lists.libraryPull,
+                        contentPadding = states.listPadding,
+                        links = actions.onLibraryLinks(),
+                        deviceItems = filteredDeviceItems,
+                        savedPlaylistItems = savedReplayPlaylistItems,
+                    )
+                }
             }
         }
 
@@ -1980,4 +2003,34 @@ internal fun AppNavigationHost(
 internal fun inPageOrder(shown: List<String>, page: List<String>): Boolean {
     val rest = page.iterator()
     return shown.all { key -> rest.asSequence().any { it == key } }
+}
+
+/**
+ * Live list of saved annual Replay playlists (e.g. `Replay ’26`) formatted for the
+ * main "Playlists" shelf and its "Show all" grid whenever YouTube Music or Google
+ * Drive is active. Returns an empty list in pure offline/device-only mode.
+ */
+@Composable
+private fun rememberSavedReplayPlaylistItems(signedIn: Boolean): List<ShelfItem> {
+    val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+    val driveSettings by com.music.bitchord.data.backup.DriveBackup.settings.collectAsStateWithLifecycle()
+    val replayInMainPlaylists = signedIn ||
+        (driveSettings.account != null && !driveSettings.needsSignIn)
+    if (!replayInMainPlaylists) return emptyList()
+    val replayPlaylists = remember(localPlaylists) {
+        localPlaylists.filter {
+            com.music.bitchord.data.spotify.LocalPlaylistStore.replayYearOf(it) != null
+        }
+    }
+    return replayPlaylists.map { playlist ->
+        ShelfItem(
+            title = playlist.title,
+            subtitle = stringResource(R.string.replay_playlist_card_subtitle, playlist.songs.size),
+            thumbnailUrl = playlist.customCoverUri
+                ?: playlist.coverUrl
+                ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+            videoId = null,
+            browseId = playlist.browseId,
+        )
+    }
 }

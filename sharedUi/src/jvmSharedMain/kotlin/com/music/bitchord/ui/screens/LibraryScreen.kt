@@ -123,6 +123,11 @@ fun LibraryScreen(
      * whole. Left off the page entirely while there are none.
      */
     deviceItems: List<ShelfItem>,
+    /**
+     * SoundChord-managed saved playlists (e.g. annual Replay ’26) that belong in
+     * the main "Playlists" shelf whenever YouTube Music or Google Drive is active.
+     */
+    savedPlaylistItems: List<ShelfItem> = emptyList(),
     /** The big "Library" heading; the desktop's pages carry none. */
     showTitle: Boolean = true,
 ) {
@@ -166,15 +171,21 @@ fun LibraryScreen(
             }
             if (!signedIn) {
                 item(key = "shelf:$PLAYLISTS") {
-                    val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                    val savedPlaylistsShelf = remember(savedPlaylistItems, pinnedPlaylists) {
+                        HomeShelf(
+                            title = PLAYLISTS,
+                            items = savedPlaylistItems.distinctBy { it.browseId ?: it.title },
+                        ).pinnedFirst(pinnedPlaylists)
+                    }
                     PlaylistShelf(
-                        shelf = emptyPlaylists,
+                        shelf = savedPlaylistsShelf,
                         onItemClick = onShelfItemClick,
                         onItemLongPress = onShelfItemLongPress,
                         onNewPlaylist = onNewPlaylist,
                         onImportSpotifyPlaylist = onImportSpotifyPlaylist,
                         onImportAppleMusicPlaylist = onImportAppleMusicPlaylist,
-                        onShowAll = { onShowAll(emptyPlaylists) },
+                        onShowAll = { onShowAll(savedPlaylistsShelf) },
+                        pinnedPlaylists = pinnedPlaylists,
                     )
                 }
                 item {
@@ -204,22 +215,32 @@ fun LibraryScreen(
                     val shelves = state.data.shelves
                     if (shelves.none { it.title == PLAYLISTS }) {
                         item(key = "shelf:$PLAYLISTS") {
-                            val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                            val savedPlaylistsShelf = remember(savedPlaylistItems, pinnedPlaylists) {
+                                HomeShelf(
+                                    title = PLAYLISTS,
+                                    items = savedPlaylistItems.distinctBy { it.browseId ?: it.title },
+                                ).pinnedFirst(pinnedPlaylists)
+                            }
                             PlaylistShelf(
-                                shelf = emptyPlaylists,
+                                shelf = savedPlaylistsShelf,
                                 onItemClick = onShelfItemClick,
                                 onItemLongPress = onShelfItemLongPress,
                                 onNewPlaylist = onNewPlaylist,
                                 onImportSpotifyPlaylist = onImportSpotifyPlaylist,
                                 onImportAppleMusicPlaylist = onImportAppleMusicPlaylist,
-                                onShowAll = { onShowAll(emptyPlaylists) },
+                                onShowAll = { onShowAll(savedPlaylistsShelf) },
+                                pinnedPlaylists = pinnedPlaylists,
                             )
                         }
                     }
                     shelves.forEach { shelf ->
                         item(key = "shelf:${shelf.title}") {
                             if (shelf.title == PLAYLISTS) {
-                                val pinnedFirst = remember(shelf, pinnedPlaylists) { shelf.pinnedFirst(pinnedPlaylists) }
+                                val pinnedFirst = remember(shelf, savedPlaylistItems, pinnedPlaylists) {
+                                    val mergedItems = (savedPlaylistItems + shelf.items)
+                                        .distinctBy { it.browseId ?: it.title }
+                                    shelf.copy(items = mergedItems).pinnedFirst(pinnedPlaylists)
+                                }
                                 PlaylistShelf(
                                     shelf = pinnedFirst,
                                     onItemClick = onShelfItemClick,
@@ -392,7 +413,9 @@ internal fun LibraryGridShelf(
 ) {
     val leadingCount = if (leadingCard != null) 1 else 0
     val visibleItems = remember(shelf.items, leadingCount) {
-        shelf.items.take((LIBRARY_ROW_MAX_ITEMS - leadingCount).coerceAtLeast(0))
+        shelf.items
+            .distinctBy { it.browseId ?: it.title }
+            .take((LIBRARY_ROW_MAX_ITEMS - leadingCount).coerceAtLeast(0))
     }
     Column(Modifier.padding(bottom = 26.dp)) {
         SectionHeader(
@@ -450,6 +473,9 @@ fun LibraryGridPage(
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val librarySort by AppUi.host.librarySort.collectAsStateWithLifecycle()
     val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
+    val uniqueItems = remember(sortedShelf.items) {
+        sortedShelf.items.distinctBy { it.browseId ?: it.title }
+    }
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -480,7 +506,7 @@ fun LibraryGridPage(
                     }
                 }
                 itemsIndexed(
-                    items = sortedShelf.items,
+                    items = uniqueItems,
                     key = { _, item -> item.browseId ?: item.title },
                     contentType = { _, _ -> "library_grid_card" },
                 ) { index, item ->

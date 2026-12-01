@@ -1030,6 +1030,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Saves or removes a release / playlist from the user's library.
      */
     fun toggleLibrary(browseId: String) {
+        if (LocalPlaylistStore.replayYearOfId(browseId) != null) {
+            toggleReplayAnnualLibrary(browseId)
+            return
+        }
         if (browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) ||
             PlaylistMotionStore.getApplePlaylistId(browseId) != null ||
             LocalPlaylistStore.getPlaylist(browseId)?.applePlaylistId != null
@@ -1078,6 +1082,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 setSavedOnPage(browseId, current.saved)
                 withContext(Dispatchers.Main) {
                     android.widget.Toast.makeText(getApplication(), R.string.failed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /**
+     * Toggles saving/removing SoundChord's annual Replay playlist (e.g. `local:playlist:replay_year_2026`)
+     * directly in [LocalPlaylistStore] (and syncs silently to Google Drive when connected) instead of
+     * calling YouTube Music's remote `setSaved` endpoint.
+     */
+    private fun toggleReplayAnnualLibrary(browseId: String) {
+        val replayYear = LocalPlaylistStore.replayYearOfId(browseId) ?: return
+        val canonicalId = LocalPlaylistStore.replayYearId(replayYear)
+        val page = _detailStack.value.firstOrNull { it.browseId == browseId }
+        val currentlySaved = page?.library?.saved ?: (LocalPlaylistStore.getPlaylist(canonicalId) != null)
+        val target = !currentlySaved
+        setSavedOnPage(browseId, target)
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val result = runCatching {
+                if (target) {
+                    val pageSongs = (page?.songs as? UiState.Success)?.data.orEmpty()
+                    val songs = pageSongs.ifEmpty {
+                        ListeningStats.year(replayYear).summary.songs
+                            .take(50)
+                            .map { it.song }
+                    }
+                    val coverUri = com.music.bitchord.data.PlaylistCovers
+                        .saveDrawable(app, canonicalId, R.drawable.cover_replay_26)?.toString()
+                        ?: com.music.bitchord.data.PlaylistCovers.getCoverUri(app, canonicalId)?.toString()
+                    val title = page?.title?.takeIf { it.isNotBlank() }
+                        ?: com.music.bitchord.ui.replay.year.ReplayYearPlaylistSaver.playlistTitle(replayYear)
+                    val description = page?.description?.takeIf { it.isNotBlank() }
+                        ?: app.getString(R.string.replay_year_playlist_description, replayYear.toString())
+                    LocalPlaylistStore.savePlaylist(
+                        title = title,
+                        songs = songs,
+                        coverUrl = coverUri,
+                        staticCoverUri = coverUri,
+                        author = "SoundChord",
+                        description = description,
+                        fixedId = canonicalId,
+                    )
+                } else {
+                    LocalPlaylistStore.deletePlaylist(canonicalId)
+                    LocalPlaylistStore.deletePlaylist("replay_$replayYear")
+                }
+
+                val isDriveActive = com.music.bitchord.ui.replay.year.ReplayYearPlaylistSaver.isDriveBackupActive()
+                if (isDriveActive) {
+                    DriveBackup.syncSilently(app)
+                } else if (target) {
+                    _showAppleMusicDriveNotice.value = true
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                if (result.isSuccess) {
+                    android.widget.Toast.makeText(
+                        app,
+                        if (target) R.string.playlist_added_to_library else R.string.playlist_removed_from_library,
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    setSavedOnPage(browseId, currentlySaved)
+                    android.widget.Toast.makeText(app, R.string.failed, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -3504,6 +3575,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: BrowseType.PLAYLIST
             browseId.startsWith(LocalGroups.PREFIX) -> LocalGroups.typeOf(browseId) ?: fallback
             browseId.startsWith(OfflinePlaylists.PREFIX) -> BrowseType.PLAYLIST
+            browseId.startsWith("local:playlist:") -> BrowseType.PLAYLIST
             browseId.startsWith(SPOTIFY_PAGE_PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith(APPLE_MUSIC_ALBUM_PREFIX) -> BrowseType.ALBUM
@@ -3657,6 +3729,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 credit = if (author != null) "$author • $countStr" else countStr
                 artwork = localPlaylist.customCoverUri
+                    ?: localPlaylist.coverUrl
                     ?: com.music.bitchord.data.PlaylistCovers.getCoverUri(getApplication<Application>(), localPlaylist.id)?.toString()
                     ?: localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
                 val isExternal = localPlaylist.applePlaylistId != null || !localPlaylist.author.isNullOrBlank()
@@ -3676,8 +3749,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (local is UiState.Success) {
                 val record = Downloads.recordIdOf(browseId)?.let { Downloads.collections.value[it] }
                 val group = LocalGroups.groupOf(browseId, local.data)
-                if (thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
-                if (subtitle.isBlank()) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
+                if (thumbnailUrl == null && artwork == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
+                if (subtitle.isBlank() && credit == null) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
             }
             val state = when {
                 local != null -> local

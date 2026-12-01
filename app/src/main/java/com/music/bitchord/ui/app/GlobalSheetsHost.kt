@@ -1083,10 +1083,24 @@ internal fun GlobalSheetsHost(
         }
     }
 
+    val showAppleMusicDriveNotice by viewModel.showAppleMusicDriveNotice.collectAsStateWithLifecycle()
+
     ReplayYearHost(
         year = state.replayYear,
         open = state.yearStoryOpen,
         onClose = actions.onDismissReplayYear,
+        externalPaused = showAppleMusicDriveNotice,
+        onOpenSavedPlaylist = { browseId, title, coverUri ->
+            actions.onDismissReplayYear()
+            viewModel.openDetail(
+                browseId = browseId,
+                title = title,
+                subtitle = "SoundChord",
+                thumbnailUrl = coverUri.takeIf { it.isNotBlank() },
+                type = BrowseType.PLAYLIST,
+            )
+        },
+        onDriveNoticeNeeded = viewModel::triggerAppleMusicDriveNotice,
     )
 
     Isolated {
@@ -1289,8 +1303,6 @@ internal fun GlobalSheetsHost(
         )
     }
 
-    val showAppleMusicDriveNotice by viewModel.showAppleMusicDriveNotice.collectAsStateWithLifecycle()
-
     if (AppleMusicImportController.showDialog) {
         BackHandler { AppleMusicImportController.showDialog = false }
         AppleMusicImportAlert(
@@ -1344,6 +1356,7 @@ internal fun GlobalSheetsHost(
             cancelLabel = stringResource(R.string.playlist_cover_understood),
             onConfirm = {
                 viewModel.dismissAppleMusicDriveNotice()
+                if (state.yearStoryOpen) actions.onDismissReplayYear()
                 navigator.push(AppRoute.DriveBackup)
             },
             onDismiss = { viewModel.dismissAppleMusicDriveNotice() },
@@ -1392,7 +1405,9 @@ internal fun GlobalSheetsHost(
             ?.takeIf { state.signedIn && ownedPlaylists[it] == true }
             ?.let { id -> state.playlists.firstOrNull { it.browseId == id } }
         val remote = target.browseId?.startsWith("local:") == false
-        val downloadable = remote || target.browseId?.startsWith("local:playlist:sp_local_") == true
+        val downloadable = remote ||
+            target.browseId?.startsWith("local:playlist:sp_local_") == true ||
+            target.browseId?.startsWith("local:playlist:replay_") == true
         val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
         val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
         val pinnableId = target.browseId?.takeIf {
