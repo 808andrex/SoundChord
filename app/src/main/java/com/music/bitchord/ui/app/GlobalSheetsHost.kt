@@ -139,6 +139,8 @@ import com.music.bitchord.ui.replay.ReplayShareSheet
 import com.music.bitchord.ui.replay.ReplayState
 import com.music.bitchord.ui.replay.ReplayStories
 import com.music.bitchord.ui.replay.ReplayStoryPage
+import com.music.bitchord.ui.replay.year.ReplayYear
+import com.music.bitchord.ui.replay.year.ReplayYearHost
 import com.music.bitchord.ui.components.EditPlaylistSheet
 import com.music.bitchord.ui.components.PlaylistPickerSheet
 import com.music.bitchord.ui.components.SongActionsMenu
@@ -628,6 +630,8 @@ data class GlobalSheetsHostState(
     val replayStory: ReplayStoryPage?,
     val showReplayShare: Boolean,
     val replaySharePage: ReplayStoryPage?,
+    val replayYear: ReplayYear? = null,
+    val yearStoryOpen: Boolean = false,
     val account: Account?,
     val playlistTarget: Song?,
     val creatingPlaylist: Boolean,
@@ -706,6 +710,8 @@ internal fun rememberGlobalSheetsHostState(
     replayStory: ReplayStoryPage?,
     showReplayShare: Boolean,
     replaySharePage: ReplayStoryPage?,
+    replayYear: ReplayYear? = null,
+    yearStoryOpen: Boolean = false,
     account: Account?,
     playlistTarget: Song?,
     creatingPlaylist: Boolean,
@@ -781,6 +787,8 @@ internal fun rememberGlobalSheetsHostState(
     replayStory = replayStory,
     showReplayShare = showReplayShare,
     replaySharePage = replaySharePage,
+    replayYear = replayYear,
+    yearStoryOpen = yearStoryOpen,
     account = account,
     playlistTarget = playlistTarget,
     creatingPlaylist = creatingPlaylist,
@@ -847,6 +855,7 @@ data class GlobalSheetsHostActions(
     val onDismissReplayStory: () -> Unit,
     val onShareReplayCard: (ReplayStoryPage) -> Unit,
     val onDismissReplayShare: () -> Unit,
+    val onDismissReplayYear: () -> Unit = {},
     val onDismissPlaylistPicker: () -> Unit,
     val onDismissOfflinePlaylistPicker: () -> Unit,
     val onDismissSpotifyImport: () -> Unit,
@@ -906,6 +915,7 @@ internal fun rememberGlobalSheetsHostActions(
     onDismissReplayStory: () -> Unit,
     onShareReplayCard: (ReplayStoryPage) -> Unit,
     onDismissReplayShare: () -> Unit,
+    onDismissReplayYear: () -> Unit = {},
     onDismissPlaylistPicker: () -> Unit,
     onDismissOfflinePlaylistPicker: () -> Unit,
     onDismissSpotifyImport: () -> Unit,
@@ -962,6 +972,7 @@ internal fun rememberGlobalSheetsHostActions(
     onDismissReplayStory = onDismissReplayStory,
     onShareReplayCard = onShareReplayCard,
     onDismissReplayShare = onDismissReplayShare,
+    onDismissReplayYear = onDismissReplayYear,
     onDismissPlaylistPicker = onDismissPlaylistPicker,
     onDismissOfflinePlaylistPicker = onDismissOfflinePlaylistPicker,
     onDismissSpotifyImport = onDismissSpotifyImport,
@@ -1071,6 +1082,12 @@ internal fun GlobalSheetsHost(
             }
         }
     }
+
+    ReplayYearHost(
+        year = state.replayYear,
+        open = state.yearStoryOpen,
+        onClose = actions.onDismissReplayYear,
+    )
 
     Isolated {
         StationActionsMenu(

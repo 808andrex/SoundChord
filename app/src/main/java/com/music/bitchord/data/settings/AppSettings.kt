@@ -230,6 +230,7 @@ object AppSettings {
     const val FEATURE_PLAYER_SHUFFLE_REPEAT = "player_shuffle_repeat"
     const val FEATURE_ALBUM_GAPLESS_PLAYBACK = "album_gapless_playback"
     const val FEATURE_HOME_EDITORIAL = "home_editorial"
+    const val FEATURE_HOME_REPLAY_SHORTCUT = "show_home_replay_shortcut"
 
     private lateinit var prefs: SharedPreferences
 
@@ -792,6 +793,9 @@ object AppSettings {
      */
     val replayGenres = MutableStateFlow(true)
 
+    /** Show the Replay 'XX year-story pill beside the SoundChord logo on Home. */
+    val showHomeReplayShortcut = MutableStateFlow(true)
+
     // ── Library ─────────────────────────────────────────────────────────────
 
     /** Hides short clips, recorder output and non-music formats from Local Music. */
@@ -1284,6 +1288,7 @@ object AppSettings {
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
+        showHomeReplayShortcut.value = prefs.getBoolean(KEY_SHOW_HOME_REPLAY_SHORTCUT, true)
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
         localMusicSort.value = readLocalMusicSort(KEY_LOCAL_MUSIC_SORT)
         downloadedMusicSort.value = readLocalMusicSort(KEY_DOWNLOADED_MUSIC_SORT)
@@ -2255,6 +2260,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_REPLAY_GENRES, value).apply()
     }
 
+    fun setShowHomeReplayShortcut(value: Boolean) {
+        showHomeReplayShortcut.value = value
+        prefs.edit().putBoolean(KEY_SHOW_HOME_REPLAY_SHORTCUT, value).apply()
+    }
+
     fun setFilterNonMusicAudio(value: Boolean) {
         filterNonMusicAudio.value = value
         prefs.edit().putBoolean(KEY_FILTER_NON_MUSIC_AUDIO, value).apply()
@@ -2652,6 +2662,7 @@ object AppSettings {
     private const val KEY_LYRICS_SOURCE_ORDER = "lyrics_source_order"
     private const val KEY_PRIORITIZE_SYLLABLE_SYNC = "prioritize_syllable_sync"
     private const val KEY_REPLAY_GENRES = "replay_genres"
+    private const val KEY_SHOW_HOME_REPLAY_SHORTCUT = "show_home_replay_shortcut"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_SHOW_CACHE_FOLDER = "show_cache_folder"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"

@@ -378,6 +378,7 @@ import com.music.bitchord.ui.replay.ReplayShareSheet
 import com.music.bitchord.ui.replay.ReplayStories
 import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.replay.rememberReplayState
+import com.music.bitchord.ui.replay.year.rememberReplayYear
 import com.music.bitchord.ui.theme.BitChordTheme
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
@@ -788,7 +789,7 @@ private fun BitChordApp(
     val detail = topDetail?.takeIf { visibleEntry == null }
 
     SystemBarIcons(
-        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && sheetHolder.replayStory == null && !onboardingVisible && !sheetHolder.showDiwali,
+        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && sheetHolder.replayStory == null && !sheetHolder.yearStoryOpen && !onboardingVisible && !sheetHolder.showDiwali,
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
@@ -1185,6 +1186,10 @@ private fun BitChordApp(
     val replayOpen = route == AppRoute.Replay || sheetHolder.replayStory != null || sheetHolder.showReplayShare ||
         (selectedTab == TAB_LIBRARY && detail == null && route == null)
     val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
+    val replayYear = rememberReplayYear(
+        active = selectedTab == TAB_HOME && detail == null && route == null,
+        open = sheetHolder.yearStoryOpen,
+    )
     val replayCards = remember(replay.summary) {
         replay.summary?.takeUnless { it.isEmpty }?.cards(context).orEmpty()
     }
@@ -1257,6 +1262,7 @@ private fun BitChordApp(
         onSetReplayPeriod = setReplayPeriod,
         replayCards = replayCards,
         replayLandingPage = sheetHolder.replayLandingPage,
+        replayYear = replayYear,
         detailActiveShelf = detailActiveShelf,
         detailSearching = detailSearching,
         isLocalDetail = isLocalDetail,
@@ -1369,6 +1375,7 @@ private fun BitChordApp(
         reduceDynamicBlur = reduceDynamicBlur,
         playerRaised = playerShowing && playerSong != null,
         replay = replay,
+        replayYear = replayYear,
         account = account,
         playlists = playlists,
         playlistsLoading = playlistsLoading,
@@ -2120,6 +2127,7 @@ private fun rememberBitChordAppActions(
         onShowReplayShareChange = { sheetHolder.showReplayShare = it },
         onReplaySharePageChange = { sheetHolder.replaySharePage = it },
         onReplayLandingPageChange = { sheetHolder.replayLandingPage = it },
+        onYearStoryOpenChange = { sheetHolder.yearStoryOpen = it },
         onShowSpotifyCanvasAuthChange = { sheetHolder.showSpotifyCanvasAuth = it },
         onEditingSourceChange = { sheetHolder.editingSource = it },
         onChoosingSourceQualityChange = { sheetHolder.choosingSourceQuality = it },
@@ -2254,6 +2262,9 @@ private fun BitChordAppEffects(
             actions.onShowUpdateDialogChange(true)
         }
     }
+    LaunchedEffect(state.sheets.yearStoryOpen) {
+        if (state.sheets.yearStoryOpen) controller?.pause()
+    }
     LaunchedEffect(incomingJamInvite) {
         val invite = incomingJamInvite ?: return@LaunchedEffect
         onActiveJamInviteCodeChange(invite.code)
@@ -2261,6 +2272,7 @@ private fun BitChordAppEffects(
         actions.dismissPlayer()
         actions.onReplayStoryChange(null)
         actions.onShowReplayShareChange(false)
+        actions.onYearStoryOpenChange(false)
         actions.onWebSessionChange(null)
         navigator.reset(AppRoute.Settings, AppRoute.ListenTogether)
         JamInviteLink.handled()
@@ -2594,6 +2606,7 @@ private fun BitChordAppContent(
                         replay = nav.replay,
                         replayCards = nav.replayCards,
                         replayLandingPage = nav.replayLandingPage,
+                        replayYear = nav.replayYear,
                         detailActiveShelf = nav.detailActiveShelf,
                         detailSearching = nav.detailSearching,
                         isLocalDetail = nav.isLocalDetail,
@@ -2650,6 +2663,7 @@ private fun BitChordAppContent(
                         onOpenReplayStory = { actions.onReplayStoryChange(it) },
                         onShareReplay = { actions.onShowReplayShareChange(true) },
                         onOpenReplayLandingPage = { actions.onReplayLandingPageChange(it) },
+                        onOpenReplayYear = { actions.onYearStoryOpenChange(true) },
                         onStationActions = { actions.onStationActionsChange(it) },
                         onBlockedAddonSong = { actions.onBlockedAddonSongChange(it) },
                         onCreatingPlaylist = { actions.onCreatingPlaylistChange(true) },
@@ -2935,6 +2949,8 @@ private fun BitChordAppContent(
                 replayStory = sheets.replayStory,
                 showReplayShare = sheets.showReplayShare,
                 replaySharePage = sheets.replaySharePage,
+                replayYear = sheets.replayYear,
+                yearStoryOpen = sheets.yearStoryOpen,
                 account = sheets.account,
                 playlistTarget = sheets.playlistTarget,
                 creatingPlaylist = sheets.creatingPlaylist,
@@ -3008,6 +3024,7 @@ private fun BitChordAppContent(
                 onDismissReplayStory = { actions.onReplayStoryChange(null) },
                 onShareReplayCard = { actions.onReplaySharePageChange(it) },
                 onDismissReplayShare = { actions.onShowReplayShareChange(false) },
+                onDismissReplayYear = { actions.onYearStoryOpenChange(false) },
                 onDismissPlaylistPicker = {
                     actions.onPlaylistTargetChange(null)
                     actions.onCreatingPlaylistChange(false)
