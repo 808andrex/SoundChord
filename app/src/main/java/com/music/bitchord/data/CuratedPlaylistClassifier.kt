@@ -2,6 +2,7 @@ package com.music.bitchord.data
 
 import com.music.bitchord.data.canvas.PlaylistMotionEntry
 import com.music.bitchord.data.canvas.PlaylistMotionStore
+import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.spotify.LocalPlaylist
 import com.music.bitchord.data.spotify.LocalPlaylistStore
 import java.util.Locale
@@ -25,23 +26,71 @@ object CuratedPlaylistClassifier {
     private const val AM_UNDERSCORE_PREFIX = "am_"
     private const val APPLE_UNDERSCORE_PREFIX = "apple_"
     private const val APPLE_PL_PREFIX = "pl."
+    private const val SPOTIFY_PREFIX = "spotify:"
+    private const val LOCAL_GROUP_PREFIX = "local:group:"
     private const val SOUNDCHORD_ORIGIN = "soundchord"
     private const val SOUNDCHORD_REPLAY_ORIGIN = "soundchord replay"
     private const val APPLE_MUSIC_CURATOR_PREFIX = "apple music"
 
-    /** Normalizes a playlist or browse ID by stripping `local:playlist:` and `VL` prefixes. */
-    fun normalizePlaylistKey(id: String?): String =
-        id?.trim()
-            ?.removePrefix("local:playlist:")
-            ?.removePrefix("VL")
-            .orEmpty()
+    /** Playlist ID prefixes on YouTube Music that are automatic or non-editable. */
+    private val NON_EDITABLE_YT_PREFIXES = listOf("LM", "SE", "RD", "OLAK", "MPRE")
+
+    private val AUTO_PLAYLIST_SUBTITLE_MARKERS = setOf(
+        "auto playlist",
+        "auto-playlist",
+        "lista automática",
+        "lista automatica",
+        "playlist automática",
+        "playlist automatica",
+        "lista de reproducción automática",
+        "lista de reproduccion automatica",
+    )
+
+    private val EXTERNAL_CURATOR_MARKERS = setOf(
+        "youtube music",
+        "youtube",
+        "spotify",
+    )
+
+    private val AUTO_EPISODES_TITLES = setOf(
+        "new episodes",
+        "nuevos episodios",
+        "nuevas episodios",
+        "episodios nuevos",
+        "new podcasts",
+        "nuevos capítulos",
+        "nuevos capitulos",
+        "episodes for later",
+        "episodios para más tarde",
+        "episodios para mas tarde",
+    )
+
+    private val AUTO_LIKED_TITLES = setOf(
+        "liked music",
+        "música que me gusta",
+        "musica que me gusta",
+        "canciones que me gustan",
+        "liked songs",
+    )
+
+    /** Normalizes a playlist or browse ID by stripping `VL`, `local:playlist:`, and `local:offline:` prefixes. */
+    fun normalizePlaylistKey(id: String?): String {
+        var clean = id?.trim().orEmpty()
+        if (clean.startsWith("VL")) clean = clean.removePrefix("VL")
+        clean = clean
+            .removePrefix("local:playlist:")
+            .removePrefix(OfflinePlaylists.PREFIX)
+        if (clean.startsWith("VL")) clean = clean.removePrefix("VL")
+        return clean
+    }
 
     /** True when [id] identifies an annual Replay playlist (`replay_year_*`, `replay_<year>`, etc.). */
     fun isReplayAnnualId(id: String?): Boolean {
         if (id.isNullOrBlank()) return false
         if (LocalPlaylistStore.isReplayAnnualId(id)) return true
         val clean = normalizePlaylistKey(id).lowercase(Locale.ROOT)
-        return clean.startsWith(LocalPlaylistStore.REPLAY_YEAR_ID_PREFIX)
+        return clean.startsWith(LocalPlaylistStore.REPLAY_YEAR_ID_PREFIX) ||
+            LocalPlaylistStore.isReplayAnnualId(clean)
     }
 
     /** True when [id] carries an Apple Music editorial prefix (`apple:playlist:`, `am_`, `apple_`, `pl.`, etc.). */
@@ -52,6 +101,9 @@ object CuratedPlaylistClassifier {
         return raw.startsWith(APPLE_PAGE_PREFIX) ||
             raw.startsWith(APPLE_SHORT_PREFIX) ||
             raw.startsWith(AM_COLON_PREFIX) ||
+            clean.startsWith(APPLE_PAGE_PREFIX) ||
+            clean.startsWith(APPLE_SHORT_PREFIX) ||
+            clean.startsWith(AM_COLON_PREFIX) ||
             clean.startsWith(AM_UNDERSCORE_PREFIX) ||
             clean.startsWith(APPLE_UNDERSCORE_PREFIX) ||
             clean.startsWith(APPLE_PL_PREFIX) ||
@@ -160,6 +212,140 @@ object CuratedPlaylistClassifier {
         isReplayFlag = isReplayFlag,
     ) != CuratedPlaylistKind.NONE
 
+    /**
+     * True when [browseId], [title], or [subtitle] identifies an automatic, system-generated, or
+     * external read-only playlist (e.g. Liked Music / `LM`, New Episodes / `SE`, YouTube mixes
+     * `RD*`, offline `liked`, or official YouTube Music / Spotify curated playlists).
+     */
+    fun isAutoOrSystemReadOnlyPlaylist(
+        browseId: String?,
+        title: String? = null,
+        subtitle: String? = null,
+    ): Boolean {
+        val raw = browseId?.trim().orEmpty()
+        val rawLower = raw.lowercase(Locale.ROOT)
+        val clean = normalizePlaylistKey(browseId)
+        val cleanLower = clean.lowercase(Locale.ROOT)
+        val cleanUpper = clean.uppercase(Locale.ROOT)
+
+        if (rawLower.startsWith(SPOTIFY_PREFIX) ||
+            cleanLower.startsWith(SPOTIFY_PREFIX) ||
+            rawLower.startsWith(LOCAL_GROUP_PREFIX) ||
+            rawLower == "${OfflinePlaylists.PREFIX}${OfflinePlaylists.LIKED_ID}" ||
+            cleanLower == OfflinePlaylists.LIKED_ID
+        ) {
+            return true
+        }
+
+        if (NON_EDITABLE_YT_PREFIXES.any { cleanUpper.startsWith(it) }) {
+            return true
+        }
+
+        if (!subtitle.isNullOrBlank()) {
+            val segments = splitMetadataSegments(subtitle)
+            if (segments.any { seg ->
+                    val lower = seg.lowercase(Locale.ROOT)
+                    lower in AUTO_PLAYLIST_SUBTITLE_MARKERS || lower in EXTERNAL_CURATOR_MARKERS
+                }
+            ) {
+                return true
+            }
+        }
+
+        val normalizedTitle = title?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (normalizedTitle in AUTO_EPISODES_TITLES) {
+            return true
+        }
+        if (normalizedTitle in AUTO_LIKED_TITLES &&
+            (clean.isBlank() || !cleanUpper.startsWith("PL"))
+        ) {
+            return true
+        }
+
+        return false
+    }
+
+    /**
+     * True when a playlist is a genuine user-owned, editable destination suitable for the
+     * "Add to playlist" (`Añadir a la lista`) modal selector.
+     *
+     * Excludes:
+     * - Editorial Apple Music playlists (live, local, or saved to YouTube Music)
+     * - Annual Replay playlists (`Replay ’26` / `replay_year_*`)
+     * - Automatic or read-only system/external playlists (`Liked Music`, `New Episodes`, `RD*`,
+     *   offline `liked`, `YouTube Music` / `Spotify` curated playlists, etc.)
+     * - Playlists whose ownership is explicitly known to be `false` in [ownedPlaylists]
+     * - Local or motion-tracked playlists attributed to an external curator
+     */
+    fun isEditableUserPlaylistDestination(
+        browseId: String?,
+        title: String? = null,
+        subtitle: String? = null,
+        localPlaylists: List<LocalPlaylist> = LocalPlaylistStore.playlists.value,
+        motionEntries: Map<String, PlaylistMotionEntry> = PlaylistMotionStore.entryMap.value,
+        ownedPlaylists: Map<String, Boolean> = emptyMap(),
+    ): Boolean {
+        if (browseId.isNullOrBlank()) return false
+
+        if (isCuratedNonEditable(
+                browseId = browseId,
+                title = title,
+                subtitle = subtitle,
+                localPlaylists = localPlaylists,
+                motionEntries = motionEntries,
+            )
+        ) {
+            return false
+        }
+
+        if (isAutoOrSystemReadOnlyPlaylist(
+                browseId = browseId,
+                title = title,
+                subtitle = subtitle,
+            )
+        ) {
+            return false
+        }
+
+        val clean = normalizePlaylistKey(browseId)
+        val explicitOwnership = ownedPlaylists[browseId]
+            ?: ownedPlaylists["VL$clean"]
+            ?: ownedPlaylists[clean]
+        if (explicitOwnership == false) return false
+
+        val local = lookupLocalPlaylist(browseId, localPlaylists)
+        if (local != null && (!local.applePlaylistId.isNullOrBlank() || !local.author.isNullOrBlank())) {
+            return false
+        }
+
+        val motion = lookupMotionEntry(browseId, motionEntries)
+        if (motion != null && (!motion.applePlaylistId.isNullOrBlank() || !motion.author.isNullOrBlank())) {
+            return false
+        }
+
+        return true
+    }
+
+    /**
+     * Filters [playlists] down to exclusively the user's own editable playlists for the
+     * "Add to playlist" (`Añadir a la lista`) modal selector, preserving the original order.
+     */
+    fun filterEditableUserPlaylists(
+        playlists: List<UserPlaylist>,
+        localPlaylists: List<LocalPlaylist> = LocalPlaylistStore.playlists.value,
+        motionEntries: Map<String, PlaylistMotionEntry> = PlaylistMotionStore.entryMap.value,
+        ownedPlaylists: Map<String, Boolean> = emptyMap(),
+    ): List<UserPlaylist> = playlists.filter { playlist ->
+        isEditableUserPlaylistDestination(
+            browseId = playlist.playlistId,
+            title = playlist.title,
+            subtitle = playlist.subtitle,
+            localPlaylists = localPlaylists,
+            motionEntries = motionEntries,
+            ownedPlaylists = ownedPlaylists,
+        )
+    }
+
     /** Extracts a canonical Apple Music playlist ID (e.g. `pl.xxx`) from [browseId], if present. */
     fun extractApplePlaylistId(browseId: String?): String? {
         if (browseId.isNullOrBlank()) return null
@@ -247,9 +433,12 @@ object CuratedPlaylistClassifier {
     ): PlaylistMotionEntry? {
         if (browseId.isNullOrBlank()) return null
         val key = PlaylistMotionStore.normalizeId(browseId)
+        val clean = normalizePlaylistKey(browseId)
         return motionEntries[key]
+            ?: motionEntries[clean]
             ?: motionEntries[browseId]
             ?: motionEntries["VL$key"]
+            ?: motionEntries["VL$clean"]
     }
 
     private fun splitMetadataSegments(raw: String): List<String> =

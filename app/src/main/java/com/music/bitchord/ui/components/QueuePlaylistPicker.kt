@@ -64,21 +64,23 @@ fun QueuePlaylistPicker(
     val choices = if (device) {
         val playlists by OfflinePlaylists.playlists.collectAsState()
         remember(playlists, context) {
-            playlists.map { playlist ->
-                UserPlaylist(
-                    playlistId = playlist.id,
-                    title = playlist.title,
-                    subtitle = context.resources.getQuantityString(
-                        R.plurals.song_count_plural, playlist.songs.size, playlist.songs.size,
-                    ),
-                    thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl }
-                        .takeUnless { playlist.isLiked },
-                )
-            }
+            playlists
+                .filterNot { it.isLiked }
+                .map { playlist ->
+                    UserPlaylist(
+                        playlistId = playlist.id,
+                        title = playlist.title,
+                        subtitle = context.resources.getQuantityString(
+                            R.plurals.song_count_plural, playlist.songs.size, playlist.songs.size,
+                        ),
+                        thumbnailUrl = playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl },
+                    )
+                }
         }
     } else {
         viewModel.playlists.collectAsState().value
     }
+    val ownedPlaylists = if (device) emptyMap() else viewModel.playlistOwned.collectAsState().value
     val loading = if (device) false else viewModel.playlistsLoading.collectAsState().value
 
     PlaylistPickerSheet(
@@ -86,6 +88,7 @@ fun QueuePlaylistPicker(
         loading = loading,
         song = selected.firstOrNull(),
         offline = device,
+        ownedPlaylists = ownedPlaylists,
         onDismiss = cancel,
         onAdd = { picked ->
             if (!submitted && !finished) {

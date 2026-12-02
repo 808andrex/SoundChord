@@ -1139,6 +1139,7 @@ internal fun GlobalSheetsHost(
 
     if (state.playlistTarget != null || state.creatingPlaylist) {
         val target = state.playlistTarget
+        val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
         val dismiss = {
             actions.onDismissPlaylistPicker()
             actions.onCreatingPlaylistChange(false)
@@ -1148,6 +1149,7 @@ internal fun GlobalSheetsHost(
             loading = state.playlistsLoading,
             song = target,
             startCreating = target == null,
+            ownedPlaylists = ownedPlaylists,
             onDismiss = dismiss,
             onOpenDriveBackup = {
                 dismiss()
@@ -1190,11 +1192,13 @@ internal fun GlobalSheetsHost(
     }
 
     albumPlaylistTarget?.let { target ->
+        val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
         PlaylistPickerSheet(
             playlists = state.playlists,
             loading = state.playlistsLoading,
             song = target.songs.firstOrNull(),
             headerTitle = target.title,
+            ownedPlaylists = ownedPlaylists,
             onDismiss = { albumPlaylistTarget = null },
             onAdd = { picked ->
                 viewModel.addSongsToPlaylists(picked, target.songs) { added, alreadyThere, failed ->
@@ -1226,20 +1230,21 @@ internal fun GlobalSheetsHost(
             actions.onCreatingOfflinePlaylistChange(false)
         }
         val choices = remember(state.offlinePlaylists) {
-            state.offlinePlaylists.map { playlist ->
-                UserPlaylist(
-                    playlistId = playlist.id,
-                    title = playlist.title,
-                    subtitle = context.resources.getQuantityString(
-                        R.plurals.song_count_plural,
-                        playlist.songs.size,
-                        playlist.songs.size,
-                    ),
-                    thumbnailUrl = if (playlist.isLiked) null else
-                        com.music.bitchord.data.PlaylistCovers.getCoverUri(context, playlist.id)?.toString()
+            state.offlinePlaylists
+                .filterNot { it.isLiked }
+                .map { playlist ->
+                    UserPlaylist(
+                        playlistId = playlist.id,
+                        title = playlist.title,
+                        subtitle = context.resources.getQuantityString(
+                            R.plurals.song_count_plural,
+                            playlist.songs.size,
+                            playlist.songs.size,
+                        ),
+                        thumbnailUrl = com.music.bitchord.data.PlaylistCovers.getCoverUri(context, playlist.id)?.toString()
                             ?: playlist.songs.firstNotNullOfOrNull { it.thumbnailUrl },
-                )
-            }
+                    )
+                }
         }
         PlaylistPickerSheet(
             playlists = choices,
