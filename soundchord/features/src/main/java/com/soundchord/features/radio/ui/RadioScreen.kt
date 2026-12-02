@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -163,7 +162,9 @@ fun RadioScreen(
     val context = LocalContext.current
     val vm = viewModel ?: composeViewModel(factory = remember(context) { RadioViewModel.Factory(context) })
     val stationsVm = stationsViewModel ?: composeViewModel<PersonalStationsViewModel>()
+    val isSearchMode = searchQuery != null
     val state by vm.uiState.collectAsState()
+    val searchState by vm.searchUiState.collectAsState()
     val favoriteUuids by vm.favoriteStationUuids.collectAsState(initial = emptySet())
     val recentStations by stationsVm.recentStations.collectAsState()
     val stationQueue by stationsVm.stationQueue.collectAsState()
@@ -179,12 +180,16 @@ fun RadioScreen(
     // Only a user-requested refresh drives the pull/chrome indicator. Initial
     // loads have their own inline placeholders and must not look like a refresh.
     val refreshing = vm.isRefreshing.collectAsState().value
-    LaunchedEffect(refreshing) { onRadioRefreshStateChanged(refreshing) }
+    LaunchedEffect(refreshing, isSearchMode) {
+        if (!isSearchMode) onRadioRefreshStateChanged(refreshing)
+    }
     LaunchedEffect(searchQuery) { if (searchQuery == null) vm.loadPersonalizedMixes() }
-    LaunchedEffect(searchQuery) { if (searchQuery != null) vm.onSearchQueryChanged(searchQuery) }
-    LaunchedEffect(currentSong?.videoId) {
-        stationsVm.includeCurrentSong(currentSong)
-        stationsVm.loadRecentStations()
+    LaunchedEffect(searchQuery) { if (searchQuery != null) vm.onGlobalSearchQueryChanged(searchQuery) }
+    LaunchedEffect(currentSong?.videoId, isSearchMode) {
+        if (!isSearchMode) {
+            stationsVm.includeCurrentSong(currentSong)
+            stationsVm.loadRecentStations()
+        }
     }
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -217,7 +222,7 @@ fun RadioScreen(
         showAllNearby -> stringResource(R.string.radio_nearby)
         else -> categoryDetailTitle
     }
-    val detailStateActive = detailTitle != null
+    val detailStateActive = !isSearchMode && detailTitle != null
     val subpageListState = rememberSaveable(detailTitle, saver = LazyListState.Saver) { LazyListState() }
     val subpageBack = remember(detailStateActive, showAllNearby, selectedStationSeed, vm) {
         when {
@@ -230,8 +235,8 @@ fun RadioScreen(
             else -> null
         }
     }
-    SideEffect { onSubpageBackHandlerChanged(subpageBack) }
-    BackHandler(enabled = selectedStationSeed != null || detailStateActive) {
+    SideEffect { if (!isSearchMode) onSubpageBackHandlerChanged(subpageBack) }
+    BackHandler(enabled = !isSearchMode && (selectedStationSeed != null || detailStateActive)) {
         if (selectedStationSeed != null) {
             selectedStationSeed = null
         } else if (showAllNearby) {
@@ -255,209 +260,247 @@ fun RadioScreen(
         return
     }
 
-    val pullState = pullToRefreshState ?: rememberPullToRefreshState()
     val displayedGenres = remember(genres) {
         val availableTags = genres.map { it.name.lowercase().replace('-', ' ').trim() }.toSet()
         radioGenres.filter { it.tag in availableTags }.ifEmpty { radioGenres }
     }
     val chunkedGenres = remember(displayedGenres) { displayedGenres.chunked(2) }
     val chunkedCountries = remember { radioCountries.chunked(2) }
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = {
-            val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            vm.refreshRadioData(context, hasLocation)
-            stationsVm.loadRecentStations(force = true)
-        },
-        state = pullState,
-        modifier = if (searchQuery != null) Modifier.fillMaxWidth().heightIn(max = 1600.dp) else Modifier.fillMaxSize(),
-        indicator = {},
-    ) {
-    LazyColumn(
-        state = if (detailStateActive) subpageListState else radioListState,
-        modifier = if (searchQuery != null) Modifier.fillMaxWidth().heightIn(max = 1600.dp) else Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = if (searchQuery == null) contentPadding.calculateTopPadding() else 8.dp,
-            bottom = if (searchQuery == null) contentPadding.calculateBottomPadding() else 24.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (searchQuery != null && searchQuery.isNotBlank()) {
-            item(key = "radio_search_title") {
-                Text(stringResource(R.string.radio_stations_for, searchQuery), style = MaterialTheme.typography.titleMedium)
-            }
-            when (val searchState = state) {
-                RadioUiState.Loading -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                is RadioUiState.Error -> item { Text(searchState.message, color = MaterialTheme.colorScheme.error) }
-                is RadioUiState.Success -> if (searchState.stations.isEmpty()) {
-                    item { Text(stringResource(R.string.radio_search_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } else itemsIndexed(searchState.stations, key = { _, it -> "radio_search_${it.uuid}" }) { index, station ->
-                    StationRow(
-                        station = station,
-                        isPlaying = station.uuid == playing?.uuid,
-                        isFavorite = station.uuid in favoriteUuids,
-                        onFavorite = { vm.toggleFavorite(station) },
-                        onClick = { playStation(station) },
-                        onLongPress = { bounds ->
-                            onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
-                        },
-                        showDivider = index < searchState.stations.lastIndex,
-                        modifier = Modifier.animateItem(),
+    val radioContentList: @Composable () -> Unit = {
+        LazyColumn(
+            state = if (detailStateActive) subpageListState else radioListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (!isSearchMode) contentPadding.calculateTopPadding() else 8.dp,
+                bottom = if (!isSearchMode) contentPadding.calculateBottomPadding()
+                else maxOf(contentPadding.calculateBottomPadding(), 24.dp),
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (searchQuery != null) {
+                val trimmedQuery = searchQuery.trim()
+                if (trimmedQuery.isNotEmpty()) {
+                    item(key = "radio_search_title", contentType = "radio_search_header") {
+                        Text(stringResource(R.string.radio_stations_for, trimmedQuery), style = MaterialTheme.typography.titleMedium)
+                    }
+                    val queryMatchesState = searchState.query.equals(trimmedQuery, ignoreCase = true)
+                    val hasResultsForQuery = queryMatchesState && searchState.stations.isNotEmpty()
+                    val showInitialLoader = !hasResultsForQuery && (searchState.isLoading || !queryMatchesState)
+                    val searchError = searchState.error
+                    when {
+                        showInitialLoader -> item(key = "radio_search_loading", contentType = "radio_search_status") {
+                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                        !hasResultsForQuery && searchError != null -> item(key = "radio_search_error", contentType = "radio_search_status") {
+                            Text(searchError, color = MaterialTheme.colorScheme.error)
+                        }
+                        !hasResultsForQuery -> item(key = "radio_search_empty", contentType = "radio_search_status") {
+                            Text(stringResource(R.string.radio_search_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        else -> {
+                            val stations = searchState.stations
+                            itemsIndexed(
+                                items = stations,
+                                key = { _, station -> station.uuid },
+                                contentType = { _, _ -> "radio_station" },
+                            ) { index, station ->
+                                val isPlayingStation = station.uuid == playing?.uuid ||
+                                    currentSong?.playbackSourceId == "radio:${station.uuid}"
+                                StationRow(
+                                    station = station,
+                                    isPlaying = isPlayingStation,
+                                    isFavorite = station.uuid in favoriteUuids,
+                                    onFavorite = { vm.toggleFavorite(station) },
+                                    onClick = { playStation(station) },
+                                    onLongPress = { bounds ->
+                                        onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
+                                    },
+                                    showDivider = index < stations.lastIndex,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    item(key = "radio_search_hint", contentType = "radio_search_status") {
+                        Text(stringResource(R.string.radio_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else if (detailStateActive) {
+                item(key = "detail_header") {
+                    RadioSubpageTitle(
+                        if (showAllNearby) detailTitle.orEmpty()
+                        else stringResource(R.string.radio_stations_for, detailTitle.orEmpty()),
                     )
                 }
-            }
-        } else if (searchQuery != null) {
-            item(key = "radio_search_hint") { Text(stringResource(R.string.radio_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        if (searchQuery != null) {
-            // The integrated search results above are the whole page in this mode.
-        } else if (detailStateActive) {
-            item(key = "detail_header") {
-                RadioSubpageTitle(
-                    if (showAllNearby) detailTitle.orEmpty()
-                    else stringResource(R.string.radio_stations_for, detailTitle.orEmpty()),
-                )
-            }
-            if (showAllNearby) {
-                when (nearbyState) {
-                    NearbyStationsState.PermissionRequired -> item {
-                        Text(stringResource(R.string.radio_location_permission_needed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (showAllNearby) {
+                    when (nearbyState) {
+                        NearbyStationsState.PermissionRequired -> item {
+                            Text(stringResource(R.string.radio_location_permission_needed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        NearbyStationsState.LocationUnavailable -> item {
+                            Text(stringResource(R.string.radio_location_enabled_needed), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        NearbyStationsState.Loading -> item {
+                            Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        }
+                        NearbyStationsState.Error -> item {
+                            Text(stringResource(R.string.radio_no_local_stations), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        NearbyStationsState.Ready -> if (nearby.isEmpty()) {
+                            item { Text(stringResource(R.string.radio_no_local_stations), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        } else itemsIndexed(
+                            items = nearby,
+                            key = { _, station -> "nearby_detail_${station.uuid}" },
+                            contentType = { _, _ -> "radio_station" },
+                        ) { index, station ->
+                            StationRow(
+                                station = station,
+                                isPlaying = station.uuid == playing?.uuid || currentSong?.playbackSourceId == "radio:${station.uuid}",
+                                isFavorite = station.uuid in favoriteUuids,
+                                onFavorite = { vm.toggleFavorite(station) },
+                                onClick = { playStation(station) },
+                                onLongPress = { bounds ->
+                                    onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
+                                },
+                                showDivider = index < nearby.lastIndex,
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
-                    NearbyStationsState.LocationUnavailable -> item {
-                        Text(stringResource(R.string.radio_location_enabled_needed), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    NearbyStationsState.Loading -> item {
-                        Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    }
-                    NearbyStationsState.Error -> item {
-                        Text(stringResource(R.string.radio_no_local_stations), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    NearbyStationsState.Ready -> if (nearby.isEmpty()) {
-                        item { Text(stringResource(R.string.radio_no_local_stations), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    } else itemsIndexed(nearby, key = { _, station -> "nearby_detail_${station.uuid}" }) { index, station ->
-                        StationRow(
-                            station = station,
-                            isPlaying = station.uuid == playing?.uuid,
-                            isFavorite = station.uuid in favoriteUuids,
-                            onFavorite = { vm.toggleFavorite(station) },
-                            onClick = { playStation(station) },
-                            onLongPress = { bounds ->
-                                onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
-                            },
-                            showDivider = index < nearby.lastIndex,
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                }
-            } else when (state) {
-                RadioUiState.Loading -> item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                is RadioUiState.Error -> item { Text((state as RadioUiState.Error).message, color = MaterialTheme.colorScheme.error) }
-                is RadioUiState.Success -> {
-                    val stations = (state as RadioUiState.Success).stations
-                    if (stations.isEmpty()) item { Text(stringResource(R.string.radio_category_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    itemsIndexed(stations, key = { _, it -> "detail_${it.uuid}" }) { index, station ->
-                        StationRow(
-                            station = station,
-                            isPlaying = station.uuid == playing?.uuid,
-                            isFavorite = station.uuid in favoriteUuids,
-                            onFavorite = { vm.toggleFavorite(station) },
-                            onClick = { playStation(station) },
-                            onLongPress = { bounds ->
-                                onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
-                            },
-                            showDivider = index < stations.lastIndex,
-                            modifier = Modifier.animateItem(),
-                        )
+                } else when (state) {
+                    RadioUiState.Loading -> item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                    is RadioUiState.Error -> item { Text((state as RadioUiState.Error).message, color = MaterialTheme.colorScheme.error) }
+                    is RadioUiState.Success -> {
+                        val stations = (state as RadioUiState.Success).stations
+                        if (stations.isEmpty()) item { Text(stringResource(R.string.radio_category_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        itemsIndexed(
+                            items = stations,
+                            key = { _, it -> "detail_${it.uuid}" },
+                            contentType = { _, _ -> "radio_station" },
+                        ) { index, station ->
+                            StationRow(
+                                station = station,
+                                isPlaying = station.uuid == playing?.uuid || currentSong?.playbackSourceId == "radio:${station.uuid}",
+                                isFavorite = station.uuid in favoriteUuids,
+                                onFavorite = { vm.toggleFavorite(station) },
+                                onClick = { playStation(station) },
+                                onLongPress = { bounds ->
+                                    onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
+                                },
+                                showDivider = index < stations.lastIndex,
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
                 }
-            }
-        } else {
-            item(key = "title") {
-                Text(
-                    text = stringResource(R.string.radio_title),
-                    style = MaterialTheme.typography.displayLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
-                )
-            }
+            } else {
+                item(key = "title") {
+                    Text(
+                        text = stringResource(R.string.radio_title),
+                        style = MaterialTheme.typography.displayLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
+                    )
+                }
 
-            item(key = "quick_mix_grid") {
-                PersonalizedMixesSection(
-                    state = personalizedMixes,
-                    onRetry = { vm.loadPersonalizedMixes(force = true) },
-                    onPlayMix = { mix -> mix.browseId?.let { onPlayMix(it, mix.title, mix.thumbnailUrl) } },
-                    glass = LocalLiquidGlassEnabled.current,
-                    showQuickGrid = true,
-                    showPersonalMixRows = false,
-                )
-            }
+                item(key = "quick_mix_grid") {
+                    PersonalizedMixesSection(
+                        state = personalizedMixes,
+                        onRetry = { vm.loadPersonalizedMixes(force = true) },
+                        onPlayMix = { mix -> mix.browseId?.let { onPlayMix(it, mix.title, mix.thumbnailUrl) } },
+                        glass = LocalLiquidGlassEnabled.current,
+                        showQuickGrid = true,
+                        showPersonalMixRows = false,
+                    )
+                }
 
-            item(key = "personal_stations") {
-                PersonalStationsSection(
-                    state = recentStations,
-                    onOpen = { seed ->
-                        selectedStationSeed = seed
-                        stationsVm.loadStation(seed)
-                    },
-                    onPlay = onStartStation,
-                    onRetry = { stationsVm.loadRecentStations(force = true) },
-                    onSongLongPress = onSongLongPress,
-                )
-            }
+                item(key = "personal_stations") {
+                    PersonalStationsSection(
+                        state = recentStations,
+                        onOpen = { seed ->
+                            selectedStationSeed = seed
+                            stationsVm.loadStation(seed)
+                        },
+                        onPlay = onStartStation,
+                        onRetry = { stationsVm.loadRecentStations(force = true) },
+                        onSongLongPress = onSongLongPress,
+                    )
+                }
 
-            item(key = "nearby_stations") {
-                NearbyStationsSection(
-                    stations = nearby,
-                    state = nearbyState,
-                    favoriteUuids = favoriteUuids,
-                    playing = playing,
-                    onFavorite = vm::toggleFavorite,
-                    onPlay = playStation,
-                    onLongPress = { station, bounds ->
-                        onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
-                    },
-                    onSeeAll = { showAllNearby = true },
-                    onRequestPermission = { locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
-                    onEnableLocation = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
-                )
-            }
+                item(key = "nearby_stations") {
+                    NearbyStationsSection(
+                        stations = nearby,
+                        state = nearbyState,
+                        favoriteUuids = favoriteUuids,
+                        playing = playing,
+                        onFavorite = vm::toggleFavorite,
+                        onPlay = playStation,
+                        onLongPress = { station, bounds ->
+                            onStationLongPress(station, station.uuid in favoriteUuids, bounds) { vm.toggleFavorite(station) }
+                        },
+                        onSeeAll = { showAllNearby = true },
+                        onRequestPermission = { locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                        onEnableLocation = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                    )
+                }
 
-            item(key = "personalized_mixes") {
-                PersonalizedMixesSection(
-                    state = personalizedMixes,
-                    onRetry = { vm.loadPersonalizedMixes(force = true) },
-                    onPlayMix = { mix ->
-                        mix.browseId?.let { id -> onPlayMix(id, mix.title, mix.thumbnailUrl) }
-                    },
-                    glass = LocalLiquidGlassEnabled.current,
-                    showQuickGrid = false,
-                    showPersonalMixRows = true,
-                )
-            }
+                item(key = "personalized_mixes") {
+                    PersonalizedMixesSection(
+                        state = personalizedMixes,
+                        onRetry = { vm.loadPersonalizedMixes(force = true) },
+                        onPlayMix = { mix ->
+                            mix.browseId?.let { id -> onPlayMix(id, mix.title, mix.thumbnailUrl) }
+                        },
+                        glass = LocalLiquidGlassEnabled.current,
+                        showQuickGrid = false,
+                        showPersonalMixRows = true,
+                    )
+                }
 
-            item(key = "genres_title") { SectionTitle(stringResource(R.string.radio_genres)) }
-            if (genres.isEmpty()) item { Text(stringResource(R.string.radio_genres_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (displayedGenres.isNotEmpty()) items(
-                items = chunkedGenres,
-                key = { row -> "genre_${row.firstOrNull()?.tag.orEmpty()}" },
-                contentType = { "genre_row" },
-            ) { row ->
-                CategoryGridRow(row.map { CategoryOption(it.label, it.colors) }) { index -> vm.onGenreChanged(row[index].tag) }
-            }
+                item(key = "genres_title") { SectionTitle(stringResource(R.string.radio_genres)) }
+                if (genres.isEmpty()) item { Text(stringResource(R.string.radio_genres_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (displayedGenres.isNotEmpty()) items(
+                    items = chunkedGenres,
+                    key = { row -> "genre_${row.firstOrNull()?.tag.orEmpty()}" },
+                    contentType = { "genre_row" },
+                ) { row ->
+                    CategoryGridRow(row.map { CategoryOption(it.label, it.colors) }) { index -> vm.onGenreChanged(row[index].tag) }
+                }
 
-            item(key = "countries_title") { SectionTitle(stringResource(R.string.radio_countries)) }
-            items(
-                items = chunkedCountries,
-                key = { row -> "country_${row.first().code}" },
-                contentType = { "country_row" },
-            ) { row ->
-                CategoryGridRow(row.map { CategoryOption(it.label, it.colors) }) { index -> vm.onCountryCodeChanged(row[index].code) }
+                item(key = "countries_title") { SectionTitle(stringResource(R.string.radio_countries)) }
+                items(
+                    items = chunkedCountries,
+                    key = { row -> "country_${row.first().code}" },
+                    contentType = { "country_row" },
+                ) { row ->
+                    CategoryGridRow(row.map { CategoryOption(it.label, it.colors) }) { index -> vm.onCountryCodeChanged(row[index].code) }
+                }
             }
         }
     }
+
+    if (isSearchMode) {
+        radioContentList()
+    } else {
+        val pullState = pullToRefreshState ?: rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                vm.refreshRadioData(context, hasLocation)
+                stationsVm.loadRecentStations(force = true)
+            },
+            state = pullState,
+            modifier = Modifier.fillMaxSize(),
+            indicator = {},
+        ) {
+            radioContentList()
+        }
     }
 }
 

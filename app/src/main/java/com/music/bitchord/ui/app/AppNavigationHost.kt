@@ -2023,6 +2023,9 @@ internal fun AppNavigationHost(
                         {
                             RadioScreen(
                                 searchQuery = states.query,
+                                currentSong = states.player.song,
+                                contentPadding = states.listPadding,
+                                listState = lists.searchListState,
                                 onPlayStation = { song ->
                                     actions.onPlayRadio(song, QueueSource(states.radioLabel, PlaybackSourceType.QUEUE, id = song.playbackSourceId))
                                 },
