@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -31,6 +33,7 @@ class PreferencesRadioFavoritesStore(context: Context) : RadioFavoritesStore {
                     .getOrDefault(emptyList())
             }.orEmpty()
         }
+        .flowOn(Dispatchers.IO)
 
     override suspend fun add(station: RadioStation) {
         dataStore.edit { preferences ->

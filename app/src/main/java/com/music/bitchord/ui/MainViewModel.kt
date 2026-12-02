@@ -18,8 +18,10 @@ import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.CuratedPlaylistClassifier
 import com.music.bitchord.data.FeaturedLibraryPlaylistResolver
 import com.music.bitchord.data.LibraryFeaturedSnapshot
+import com.music.bitchord.data.LibraryRecentsStore
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.PlaylistCovers
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
@@ -92,6 +94,7 @@ import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.EntityType
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.SavedCollection
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -112,9 +115,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -130,7 +136,10 @@ import com.music.bitchord.playback.BoundedContextRequests
 import com.music.bitchord.playback.DirectSourceGate
 import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.playback.StreamChoice
+import com.music.bitchord.ui.screens.AppleMusicLibraryUiState
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
+import com.music.bitchord.ui.screens.buildAppleMusicLibraryUiState
+import com.soundchord.features.radio.data.PreferencesRadioFavoritesStore
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
@@ -678,6 +687,156 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
+
+    private val radioFavoritesStore = PreferencesRadioFavoritesStore(app)
+
+    private data class AppleMusicCategoryConfig(
+        val spotifyConnected: Boolean,
+        val showCacheFolder: Boolean,
+        val hasRadioFavorites: Boolean,
+        val webdavConfigured: Boolean,
+        val smbConfigured: Boolean,
+        val pinnedPlaylists: List<String>,
+    )
+
+    private data class AppleMusicLocalCollections(
+        val downloadedReleases: List<SavedCollection>,
+        val savedReplayPlaylistItems: List<ShelfItem>,
+        val deviceItems: List<ShelfItem>,
+    )
+
+    private val appleMusicVisibilityFlow = combine(
+        AppSettings.spotifySpdcToken.map { it.isNotBlank() }.distinctUntilChanged(),
+        AppSettings.showCacheFolder,
+        radioFavoritesStore.stations
+            .map { it.isNotEmpty() }
+            .onStart { emit(false) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO),
+        combine(
+            AppSettings.webdavUrl.map { it.isNotBlank() }.distinctUntilChanged(),
+            AppSettings.smbHost,
+            AppSettings.smbShare,
+        ) { webdavConfigured, smbHost, smbShare ->
+            webdavConfigured to (smbHost.isNotBlank() && smbShare.isNotBlank())
+        }.distinctUntilChanged(),
+        AppSettings.pinnedPlaylists,
+    ) { spotifyConnected, showCacheFolder, hasRadioFavorites, (webdavConfigured, smbConfigured), pinnedPlaylists ->
+        AppleMusicCategoryConfig(
+            spotifyConnected = spotifyConnected,
+            showCacheFolder = showCacheFolder,
+            hasRadioFavorites = hasRadioFavorites,
+            webdavConfigured = webdavConfigured,
+            smbConfigured = smbConfigured,
+            pinnedPlaylists = pinnedPlaylists,
+        )
+    }.distinctUntilChanged()
+
+    private val appleMusicLocalCollectionsFlow = combine(
+        _signedIn,
+        Downloads.collections,
+        Downloads.saved,
+        LocalPlaylistStore.playlists,
+        DriveBackup.settings,
+    ) { signedIn, _, savedOnDisk, localPlaylists, driveSettings ->
+        val application = getApplication<Application>()
+        val downloadedReleases = Downloads.savedReleases(savedOnDisk)
+        val downloadedPlaylistLabel = application.getString(R.string.downloaded_playlist)
+        val downloadedDeviceItems = downloadedReleases.map { release ->
+            ShelfItem(
+                title = release.title,
+                subtitle = release.subtitle.ifBlank { if (release.playlist) downloadedPlaylistLabel else "" },
+                thumbnailUrl = release.thumbnailUrl,
+                videoId = null,
+                browseId = Downloads.pageIdFor(release.id),
+            )
+        }
+        val replayInMainPlaylists = signedIn ||
+            (driveSettings.account != null && !driveSettings.needsSignIn)
+        val savedReplayPlaylistItems = if (replayInMainPlaylists) {
+            localPlaylists.mapNotNull { playlist ->
+                if (LocalPlaylistStore.replayYearOf(playlist) == null) return@mapNotNull null
+                ShelfItem(
+                    title = playlist.title,
+                    subtitle = application.getString(R.string.replay_playlist_card_subtitle, playlist.songs.size),
+                    thumbnailUrl = playlist.customCoverUri
+                        ?: playlist.coverUrl
+                        ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                    videoId = null,
+                    browseId = playlist.browseId,
+                )
+            }
+        } else {
+            emptyList()
+        }
+        val replayBrowseIds = savedReplayPlaylistItems.mapNotNullTo(HashSet()) { it.browseId }
+        val localPlaylistItems = localPlaylists.map { playlist ->
+            ShelfItem(
+                title = playlist.title,
+                subtitle = application.getString(R.string.local_playlist_subtitle, playlist.songs.size),
+                thumbnailUrl = playlist.customCoverUri
+                    ?: playlist.coverUrl
+                    ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                videoId = null,
+                browseId = playlist.browseId,
+            )
+        }
+        val allDeviceItems = downloadedDeviceItems + localPlaylistItems
+        val filteredDeviceItems = (if (replayBrowseIds.isNotEmpty()) {
+            allDeviceItems.filterNot { it.browseId in replayBrowseIds }
+        } else {
+            allDeviceItems
+        }).distinctBy { it.browseId ?: it.title }
+
+        AppleMusicLocalCollections(
+            downloadedReleases = downloadedReleases,
+            savedReplayPlaylistItems = savedReplayPlaylistItems,
+            deviceItems = filteredDeviceItems,
+        )
+    }.distinctUntilChanged()
+
+    /**
+     * Reactive Apple Music Library screen state assembled off the main thread
+     * ([Dispatchers.Default] / [Dispatchers.IO]) so composition never runs
+     * disk I/O, DataStore decoding, collection merging, or chronological sorting.
+     */
+    val appleMusicLibraryUiState: StateFlow<AppleMusicLibraryUiState> = combine(
+        _signedIn,
+        _library,
+        appleMusicLocalCollectionsFlow,
+        appleMusicVisibilityFlow,
+        combine(LibraryRecentsStore.timestamps, PlaylistCovers.covers) { timestamps, covers ->
+            timestamps to covers
+        },
+    ) { signedIn, libraryState, localCollections, config, (recentTimestamps, playlistCovers) ->
+        buildAppleMusicLibraryUiState(
+            signedIn = signedIn,
+            libraryState = libraryState,
+            savedPlaylistItems = localCollections.savedReplayPlaylistItems,
+            deviceItems = localCollections.deviceItems,
+            downloadedReleases = localCollections.downloadedReleases,
+            hasRadioFavorites = config.hasRadioFavorites,
+            spotifyConnected = config.spotifyConnected,
+            showCacheFolder = config.showCacheFolder,
+            pinnedPlaylists = config.pinnedPlaylists,
+            webdavConfigured = config.webdavConfigured,
+            smbConfigured = config.smbConfigured,
+            recentTimestamps = recentTimestamps,
+            playlistCovers = playlistCovers,
+            likedMusicTitle = text(R.string.library_liked_music),
+            likedMusicSubtitle = text(R.string.library_liked_music_subtitle),
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AppleMusicLibraryUiState.initial(
+                signedIn = _signedIn.value,
+                likedMusicTitle = text(R.string.library_liked_music),
+                likedMusicSubtitle = text(R.string.library_liked_music_subtitle),
+            ),
+        )
 
     /** In-memory cache is partitioned by account and profile; it is never shared. */
     private data class ListenerSnapshot(
@@ -1390,11 +1549,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Custom artwork is local-only and restored by playlist id after every API refresh. */
     private fun withPlaylistCoverModels(playlists: List<UserPlaylist>): List<UserPlaylist> {
-        val context = getApplication<Application>()
         return playlists.map { playlist ->
             val normalizedId = normalizedPlaylistId(playlist.playlistId)
-            val cover = com.music.bitchord.data.PlaylistCovers.getCoverUri(context, normalizedId)?.toString()
-                ?: com.music.bitchord.data.PlaylistCovers.getCoverUri(context, playlist.browseId)?.toString()
+            val cover = PlaylistCovers.cachedCoverUri(normalizedId)?.toString()
+                ?: PlaylistCovers.cachedCoverUri(playlist.browseId)?.toString()
                 ?: com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(normalizedId)
                 ?: com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(playlist.browseId)
             val normalized = if (playlist.playlistId == normalizedId) playlist
@@ -1406,7 +1564,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun withPlaylistCovers(page: LibraryPage): LibraryPage {
-        val context = getApplication<Application>()
         val existingShelf = page.shelves.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
         val existingItems = existingShelf?.items.orEmpty().filterNot { item ->
             item.browseId?.let(::normalizedPlaylistId) in pendingDeletedPlaylistIds
@@ -1450,7 +1607,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 updated.copy(subtitle = playlistSubtitle(model, count))
             }
-            val cover = id?.let { com.music.bitchord.data.PlaylistCovers.getCoverUri(context, it) }
+            val cover = id?.let { PlaylistCovers.cachedCoverUri(it) }
             if (cover == null) withCount else withCount.copy(thumbnailUrl = cover.toString())
         }
         fun ShelfItem.isLikedMusic() = browseId?.let(::normalizedPlaylistId) ==
@@ -1484,12 +1641,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun withPlaylistCovers(shelves: List<HomeShelf>): List<HomeShelf> {
-        val context = getApplication<Application>()
         return shelves.map { shelf ->
             shelf.copy(items = shelf.items.map { item ->
                 val id = item.browseId
                 val cover = id?.let {
-                    com.music.bitchord.data.PlaylistCovers.getCoverUri(context, it)?.toString()
+                    PlaylistCovers.cachedCoverUri(it)?.toString()
                         ?: com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(it)
                 }
                 if (cover == null) item else item.copy(thumbnailUrl = cover)

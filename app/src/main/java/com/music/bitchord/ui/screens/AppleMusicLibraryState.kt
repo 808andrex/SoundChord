@@ -1,27 +1,24 @@
 package com.music.bitchord.ui.screens
 
+import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.LibraryRecentsStore
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.PlaylistCovers
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
-import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedCollection
 import com.music.bitchord.sharedui.resources.Res
@@ -50,29 +47,43 @@ enum class AppleMusicLibraryCategory {
 @Immutable
 data class AppleMusicLibraryCategoryItem(
     val category: AppleMusicLibraryCategory,
-    val title: String,
+    @StringRes val titleRes: Int,
     val icon: ImageVector? = null,
     val logo: DrawableResource? = null,
 )
 
 @Immutable
-data class AppleMusicLibraryLabels(
-    val playlists: String,
-    val artists: String,
-    val albums: String,
-    val songs: String,
-    val favorites: String,
-    val downloads: String,
-    val stats: String,
-    val podcasts: String,
-    val localMusic: String,
-    val spotify: String,
-    val cached: String,
-    val favoriteStations: String,
-    val webdav: String,
-    val smb: String,
-    val likedMusicTitle: String,
-    val likedMusicSubtitle: String,
+sealed interface RecentlyAddedSlot {
+    val key: String
+
+    @Immutable
+    data class LikedCard(
+        val item: ShelfItem,
+        val customCoverUri: String?,
+    ) : RecentlyAddedSlot {
+        override val key: String get() = "liked:${item.browseId ?: item.title}"
+    }
+
+    @Immutable
+    data class MediaCard(
+        val item: ShelfItem,
+        val isPinned: Boolean,
+        val stableKey: String,
+    ) : RecentlyAddedSlot {
+        override val key: String get() = stableKey
+    }
+
+    @Immutable
+    data class Skeleton(val index: Int) : RecentlyAddedSlot {
+        override val key: String get() = "skeleton:$index"
+    }
+}
+
+@Immutable
+data class RecentlyAddedRow(
+    val key: String,
+    val first: RecentlyAddedSlot,
+    val second: RecentlyAddedSlot? = null,
 )
 
 @Immutable
@@ -80,6 +91,7 @@ data class AppleMusicLibraryUiState(
     val categories: List<AppleMusicLibraryCategoryItem>,
     val likedMusicCard: ShelfItem,
     val recentlyAddedItems: List<ShelfItem>,
+    val recentRows: List<RecentlyAddedRow>,
     val playlistsShelf: HomeShelf,
     val artistsShelf: HomeShelf,
     val albumsShelf: HomeShelf,
@@ -89,81 +101,38 @@ data class AppleMusicLibraryUiState(
     val signedIn: Boolean,
     val isLoading: Boolean,
     val errorMessage: String?,
-)
-
-@Composable
-fun rememberAppleMusicLibraryUiState(
-    signedIn: Boolean,
-    libraryState: UiState<LibraryPage>,
-    savedPlaylistItems: List<ShelfItem>,
-    deviceItems: List<ShelfItem>,
-    downloadedReleases: List<SavedCollection>,
-    hasRadioFavorites: Boolean,
-): AppleMusicLibraryUiState {
-    val spotifySpdcToken by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
-    val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
-    val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
-    val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
-    val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
-    val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
-    val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle()
-
-    val labels = AppleMusicLibraryLabels(
-        playlists = stringResource(R.string.library_category_playlists),
-        artists = stringResource(R.string.library_category_artists),
-        albums = stringResource(R.string.library_category_albums),
-        songs = stringResource(R.string.library_category_songs),
-        favorites = stringResource(R.string.library_category_favorites),
-        downloads = stringResource(R.string.library_category_downloads),
-        stats = stringResource(R.string.library_category_stats),
-        podcasts = stringResource(R.string.library_category_podcasts),
-        localMusic = stringResource(R.string.library_category_local_music),
-        spotify = stringResource(R.string.spotify),
-        cached = stringResource(R.string.library_category_cached),
-        favoriteStations = stringResource(R.string.library_category_favorite_stations),
-        webdav = stringResource(R.string.webdav),
-        smb = stringResource(R.string.smb),
-        likedMusicTitle = stringResource(R.string.library_liked_music),
-        likedMusicSubtitle = stringResource(R.string.library_liked_music_subtitle),
-    )
-
-    val spotifyConnected = spotifySpdcToken.isNotBlank()
-    val webdavConfigured = webdavUrl.isNotBlank()
-    val smbConfigured = smbHost.isNotBlank() && smbShare.isNotBlank()
-
-    return remember(
-        signedIn,
-        libraryState,
-        savedPlaylistItems,
-        deviceItems,
-        downloadedReleases,
-        hasRadioFavorites,
-        spotifyConnected,
-        showCacheFolder,
-        pinnedPlaylists,
-        webdavConfigured,
-        smbConfigured,
-        recentTimestamps,
-        labels,
-    ) {
-        buildAppleMusicLibraryUiState(
+) {
+    companion object {
+        fun initial(
+            signedIn: Boolean,
+            likedMusicTitle: String,
+            likedMusicSubtitle: String,
+        ): AppleMusicLibraryUiState = buildAppleMusicLibraryUiState(
             signedIn = signedIn,
-            libraryState = libraryState,
-            savedPlaylistItems = savedPlaylistItems,
-            deviceItems = deviceItems,
-            downloadedReleases = downloadedReleases,
-            hasRadioFavorites = hasRadioFavorites,
-            spotifyConnected = spotifyConnected,
-            showCacheFolder = showCacheFolder,
-            pinnedPlaylists = pinnedPlaylists,
-            webdavConfigured = webdavConfigured,
-            smbConfigured = smbConfigured,
-            recentTimestamps = recentTimestamps,
-            labels = labels,
+            libraryState = UiState.Loading,
+            savedPlaylistItems = emptyList(),
+            deviceItems = emptyList(),
+            downloadedReleases = emptyList(),
+            hasRadioFavorites = false,
+            spotifyConnected = false,
+            showCacheFolder = false,
+            pinnedPlaylists = emptyList(),
+            webdavConfigured = false,
+            smbConfigured = false,
+            recentTimestamps = emptyMap(),
+            playlistCovers = emptyMap(),
+            likedMusicTitle = likedMusicTitle,
+            likedMusicSubtitle = likedMusicSubtitle,
         )
     }
 }
 
+/**
+ * Pure state builder intended to execute off the main thread (e.g. inside a
+ * reactive `Flow` on `Dispatchers.Default` in `MainViewModel`). Performs all
+ * conditional category evaluation, collection deduplication, chronological
+ * "Recently Added" sorting, and 2-column row chunking with stable unique keys.
+ */
 fun buildAppleMusicLibraryUiState(
     signedIn: Boolean,
     libraryState: UiState<LibraryPage>,
@@ -177,32 +146,34 @@ fun buildAppleMusicLibraryUiState(
     webdavConfigured: Boolean,
     smbConfigured: Boolean,
     recentTimestamps: Map<String, Long> = emptyMap(),
-    labels: AppleMusicLibraryLabels,
+    playlistCovers: Map<String, Uri> = emptyMap(),
+    likedMusicTitle: String,
+    likedMusicSubtitle: String,
 ): AppleMusicLibraryUiState {
-    val categories = buildList {
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.PLAYLISTS, labels.playlists, icon = SfIcons.PlaylistPlay))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.ARTISTS, labels.artists, icon = SfIcons.Artist))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.ALBUMS, labels.albums, icon = SfIcons.Album))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.SONGS, labels.songs, icon = SfIcons.MusicNote))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.FAVORITES, labels.favorites, icon = SfIcons.Heart))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.DOWNLOADS, labels.downloads, icon = SfIcons.Download))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.STATS, labels.stats, icon = SfIcons.BarChart))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.PODCASTS, labels.podcasts, icon = Icons.Rounded.Podcasts))
-        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.LOCAL_MUSIC, labels.localMusic, icon = SfIcons.Folder))
+    val categories = buildList(14) {
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.PLAYLISTS, R.string.library_category_playlists, icon = SfIcons.PlaylistPlay))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.ARTISTS, R.string.library_category_artists, icon = SfIcons.Artist))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.ALBUMS, R.string.library_category_albums, icon = SfIcons.Album))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.SONGS, R.string.library_category_songs, icon = SfIcons.MusicNote))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.FAVORITES, R.string.library_category_favorites, icon = SfIcons.Heart))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.DOWNLOADS, R.string.library_category_downloads, icon = SfIcons.Download))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.STATS, R.string.library_category_stats, icon = SfIcons.BarChart))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.PODCASTS, R.string.library_category_podcasts, icon = Icons.Rounded.Podcasts))
+        add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.LOCAL_MUSIC, R.string.library_category_local_music, icon = SfIcons.Folder))
         if (spotifyConnected) {
-            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.SPOTIFY, labels.spotify, logo = Res.drawable.spotify_logo))
+            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.SPOTIFY, R.string.spotify, logo = Res.drawable.spotify_logo))
         }
         if (showCacheFolder) {
-            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.CACHED, labels.cached, icon = Icons.Rounded.Storage))
+            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.CACHED, R.string.library_category_cached, icon = Icons.Rounded.Storage))
         }
         if (hasRadioFavorites) {
-            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.FAVORITE_STATIONS, labels.favoriteStations, icon = Icons.Rounded.Radio))
+            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.FAVORITE_STATIONS, R.string.library_category_favorite_stations, icon = Icons.Rounded.Radio))
         }
         if (webdavConfigured) {
-            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.WEBDAV, labels.webdav, icon = Icons.Rounded.Cloud))
+            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.WEBDAV, R.string.webdav, icon = Icons.Rounded.Cloud))
         }
         if (smbConfigured) {
-            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.SMB, labels.smb, icon = Icons.Rounded.Lan))
+            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.SMB, R.string.smb, icon = Icons.Rounded.Lan))
         }
     }
 
@@ -236,21 +207,23 @@ fun buildAppleMusicLibraryUiState(
     val existingLikedItem = rawPlaylists.firstOrNull { it.isLikedMusicItem() }
     val likedMusicCard = if (signedIn) {
         ShelfItem(
-            title = labels.likedMusicTitle,
-            subtitle = existingLikedItem?.subtitle?.takeIf { it.isNotBlank() } ?: labels.likedMusicSubtitle,
+            title = likedMusicTitle,
+            subtitle = existingLikedItem?.subtitle?.takeIf { it.isNotBlank() } ?: likedMusicSubtitle,
             thumbnailUrl = existingLikedItem?.thumbnailUrl,
             videoId = null,
             browseId = YtMusicRepository.LIKED_MUSIC,
         )
     } else {
         ShelfItem(
-            title = labels.likedMusicTitle,
-            subtitle = labels.likedMusicSubtitle,
+            title = likedMusicTitle,
+            subtitle = likedMusicSubtitle,
             thumbnailUrl = null,
             videoId = null,
             browseId = OfflinePlaylists.PREFIX + OfflinePlaylists.LIKED_ID,
         )
     }
+    val likedCustomCoverUri = likedMusicCard.browseId
+        ?.let { PlaylistCovers.coverUriFrom(playlistCovers, it)?.toString() }
 
     val recentPlaylistsPool = mergedPlaylists
         .filterNot { it.isAppleMusicExcludedPlaylistCard() || it.isSystemFolderItem() }
@@ -271,6 +244,7 @@ fun buildAppleMusicLibraryUiState(
             val existing = unifiedByKey[key]
             if (existing == null) {
                 unifiedByKey[key] = RecentCandidate(
+                    key = key,
                     item = item,
                     addedAt = addedAt,
                     feedPosition = index,
@@ -285,13 +259,52 @@ fun buildAppleMusicLibraryUiState(
     addPool(recentPlaylistsPool, sourceOrder = 1)
     addPool(recentDevicePool, sourceOrder = 2)
 
-    val recentlyAddedItems = unifiedByKey.values
-        .sortedWith(
-            compareByDescending<RecentCandidate> { it.addedAt }
-                .thenBy { it.feedPosition }
-                .thenBy { it.sourceOrder },
-        )
-        .map { it.item }
+    val sortedCandidates = unifiedByKey.values.sortedWith(
+        compareByDescending<RecentCandidate> { it.addedAt }
+            .thenBy { it.feedPosition }
+            .thenBy { it.sourceOrder },
+    )
+    val recentlyAddedItems = sortedCandidates.map { it.item }
+
+    val isLoading = signedIn && libraryState is UiState.Loading
+    val pinnedSet = pinnedPlaylists.toHashSet()
+    val slots = buildList<RecentlyAddedSlot>(
+        1 + if (isLoading && sortedCandidates.isEmpty()) SKELETON_SLOT_COUNT else sortedCandidates.size,
+    ) {
+        add(RecentlyAddedSlot.LikedCard(item = likedMusicCard, customCoverUri = likedCustomCoverUri))
+        if (isLoading && sortedCandidates.isEmpty()) {
+            repeat(SKELETON_SLOT_COUNT) { idx ->
+                add(RecentlyAddedSlot.Skeleton(idx))
+            }
+        } else {
+            sortedCandidates.forEach { candidate ->
+                val browseId = candidate.item.browseId
+                add(
+                    RecentlyAddedSlot.MediaCard(
+                        item = candidate.item,
+                        isPinned = browseId != null && browseId in pinnedSet,
+                        stableKey = "media:${candidate.key}",
+                    ),
+                )
+            }
+        }
+    }
+
+    val recentRows = buildList<RecentlyAddedRow>((slots.size + 1) / 2) {
+        var idx = 0
+        while (idx < slots.size) {
+            val first = slots[idx]
+            val second = if (idx + 1 < slots.size) slots[idx + 1] else null
+            add(
+                RecentlyAddedRow(
+                    key = "am_recent_row_${first.key}_${second?.key ?: "empty"}",
+                    first = first,
+                    second = second,
+                ),
+            )
+            idx += 2
+        }
+    }
 
     val songsCoverUrl = libraryData?.let { page ->
         page.librarySongs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
@@ -302,6 +315,7 @@ fun buildAppleMusicLibraryUiState(
         categories = categories,
         likedMusicCard = likedMusicCard,
         recentlyAddedItems = recentlyAddedItems,
+        recentRows = recentRows,
         playlistsShelf = HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, userOnlyPlaylists),
         artistsShelf = HomeShelf(YtMusicRepository.ARTISTS_SHELF, mergedArtists),
         albumsShelf = HomeShelf(YtMusicRepository.ALBUMS_SHELF, mergedAlbums),
@@ -309,16 +323,42 @@ fun buildAppleMusicLibraryUiState(
         songsCoverUrl = songsCoverUrl,
         pinnedPlaylists = pinnedPlaylists,
         signedIn = signedIn,
-        isLoading = signedIn && libraryState is UiState.Loading,
+        isLoading = isLoading,
         errorMessage = (libraryState as? UiState.Error)?.message?.takeIf { signedIn },
     )
 }
 
 private data class RecentCandidate(
+    val key: String,
     val item: ShelfItem,
     val addedAt: Long,
     val feedPosition: Int,
     val sourceOrder: Int,
+)
+
+private const val SKELETON_SLOT_COUNT = 5
+
+private val NEW_EPISODES_TITLES = setOf(
+    "new episodes",
+    "nuevos episodios",
+    "nuevas episodios",
+    "episodios nuevos",
+    "new podcasts",
+    "nuevos capítulos",
+    "nuevos capitulos",
+    "episodes for later",
+    "episodios para después",
+    "episodios para despues",
+)
+
+private val SYSTEM_FOLDER_BROWSE_IDS = setOf(
+    "local:downloads",
+    "local:all",
+    CACHE_FOLDER_BROWSE_ID,
+    SPOTIFY_BROWSE_ID,
+    RADIO_FAVORITES_BROWSE_ID,
+    com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID,
+    com.music.bitchord.data.smb.SmbConfig.BROWSE_ID,
 )
 
 private fun List<ShelfItem>.distinctByNormalizedKey(): List<ShelfItem> {
@@ -347,19 +387,7 @@ private fun ShelfItem.isLikedMusicItem(): Boolean {
 private fun ShelfItem.isNewEpisodesItem(): Boolean {
     val id = browseId?.trim()?.removePrefix("VL")
     if (id.equals("SE", ignoreCase = true)) return true
-    return title.trim().lowercase() in setOf(
-        "new episodes", "nuevos episodios", "nuevas episodios", "episodios nuevos",
-        "new podcasts", "nuevos capítulos", "nuevos capitulos",
-        "episodes for later", "episodios para después", "episodios para despues",
-    )
+    return title.trim().lowercase() in NEW_EPISODES_TITLES
 }
 
-private fun ShelfItem.isSystemFolderItem(): Boolean = browseId in setOf(
-    "local:downloads",
-    "local:all",
-    CACHE_FOLDER_BROWSE_ID,
-    SPOTIFY_BROWSE_ID,
-    RADIO_FAVORITES_BROWSE_ID,
-    com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID,
-    com.music.bitchord.data.smb.SmbConfig.BROWSE_ID,
-)
+private fun ShelfItem.isSystemFolderItem(): Boolean = browseId in SYSTEM_FOLDER_BROWSE_IDS

@@ -160,7 +160,6 @@ import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryReplayEntry
 import com.music.bitchord.ui.screens.LibraryScreen
 import com.music.bitchord.ui.screens.isAppleMusicExcludedPlaylistCard
-import com.music.bitchord.ui.screens.rememberAppleMusicLibraryUiState
 import com.music.bitchord.ui.screens.ListenTogetherScreen
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.bitchord.ui.screens.MoodGridPage
@@ -2082,28 +2081,8 @@ internal fun AppNavigationHost(
                 )
                 else -> {
                     val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
-                    val savedReplayPlaylistItems = rememberSavedReplayPlaylistItems(states.signedIn)
-                    val replayBrowseIds = remember(savedReplayPlaylistItems) {
-                        savedReplayPlaylistItems.mapNotNullTo(hashSetOf()) { it.browseId }
-                    }
-                    val allDeviceItems = actions.onLibraryDeviceItems(states.downloadedReleases)
-                    val filteredDeviceItems = remember(allDeviceItems, replayBrowseIds) {
-                        val base = if (replayBrowseIds.isNotEmpty()) {
-                            allDeviceItems.filterNot { it.browseId in replayBrowseIds }
-                        } else {
-                            allDeviceItems
-                        }
-                        base.distinctBy { it.browseId ?: it.title }
-                    }
                     if (appleMusicLibraryLayout) {
-                        val appleLibraryState = rememberAppleMusicLibraryUiState(
-                            signedIn = states.signedIn,
-                            libraryState = states.libraryState,
-                            savedPlaylistItems = savedReplayPlaylistItems,
-                            deviceItems = filteredDeviceItems,
-                            downloadedReleases = states.downloadedReleases,
-                            hasRadioFavorites = states.radioFavorites.isNotEmpty(),
-                        )
+                        val appleLibraryState by viewModel.appleMusicLibraryUiState.collectAsStateWithLifecycle()
                         AppleMusicLibraryScreen(
                             uiState = appleLibraryState,
                             listState = lists.libraryListState,
@@ -2208,6 +2187,19 @@ internal fun AppNavigationHost(
                             contentPadding = states.listPadding,
                         )
                     } else {
+                        val savedReplayPlaylistItems = rememberSavedReplayPlaylistItems(states.signedIn)
+                        val replayBrowseIds = remember(savedReplayPlaylistItems) {
+                            savedReplayPlaylistItems.mapNotNullTo(hashSetOf()) { it.browseId }
+                        }
+                        val allDeviceItems = actions.onLibraryDeviceItems(states.downloadedReleases)
+                        val filteredDeviceItems = remember(allDeviceItems, replayBrowseIds) {
+                            val base = if (replayBrowseIds.isNotEmpty()) {
+                                allDeviceItems.filterNot { it.browseId in replayBrowseIds }
+                            } else {
+                                allDeviceItems
+                            }
+                            base.distinctBy { it.browseId ?: it.title }
+                        }
                         LibraryScreen(
                             signedIn = states.signedIn,
                             state = states.libraryState,

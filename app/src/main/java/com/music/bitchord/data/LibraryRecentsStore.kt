@@ -3,9 +3,17 @@ package com.music.bitchord.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.music.bitchord.download.Downloads
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /**
@@ -14,23 +22,59 @@ import org.json.JSONObject
  *
  * Used by the Apple Music style Library screen to sort "Recently Added"
  * chronologically across both playlists and albums regardless of type.
+ *
+ * All [SharedPreferences] reads/writes and JSON parsing/serialization run
+ * exclusively on [Dispatchers.IO] so callers on the main thread never block.
  */
 object LibraryRecentsStore {
     private const val PREF_NAME = "bitchord_library_recents"
     private const val KEY_TIMESTAMPS = "added_timestamps_json"
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioMutex = Mutex()
+    private val initStarted = AtomicBoolean(false)
+    private val persistScheduled = AtomicBoolean(false)
+
+    @Volatile
     private var prefs: SharedPreferences? = null
-    private val lock = Any()
+
+    @Volatile
+    private var initJob: Job? = null
+
+    /** Protects only short in-memory map updates — never held across disk or JSON I/O. */
+    private val stateLock = Any()
+    private var diskLoaded = false
+    private val pendingUpserts = HashMap<String, Long>()
+    private val pendingRemovals = HashSet<String>()
 
     private val _timestamps = MutableStateFlow<Map<String, Long>>(emptyMap())
     val timestamps: StateFlow<Map<String, Long>> = _timestamps.asStateFlow()
 
     fun init(context: Context) {
-        synchronized(lock) {
-            if (prefs != null) return
-            val sp = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            prefs = sp
-            _timestamps.value = parseJson(sp.getString(KEY_TIMESTAMPS, null))
+        if (!initStarted.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+        initJob = ioScope.launch {
+            ioMutex.withLock {
+                val sp = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                prefs = sp
+                val loaded = parseJson(sp.getString(KEY_TIMESTAMPS, null))
+                var shouldPersist = false
+                val merged: Map<String, Long> = synchronized(stateLock) {
+                    val combined = LinkedHashMap<String, Long>(loaded.size + pendingUpserts.size)
+                    combined.putAll(loaded)
+                    pendingRemovals.forEach { combined.remove(it) }
+                    pendingUpserts.forEach { (k, v) -> combined[k] = v }
+                    shouldPersist = pendingUpserts.isNotEmpty() || pendingRemovals.isNotEmpty()
+                    pendingUpserts.clear()
+                    pendingRemovals.clear()
+                    diskLoaded = true
+                    _timestamps.value = combined
+                    combined
+                }
+                if (shouldPersist) {
+                    persistOnIo(sp, merged)
+                }
+            }
         }
     }
 
@@ -45,11 +89,20 @@ object LibraryRecentsStore {
     ) {
         val keys = collectKeys(ids, title)
         if (keys.isEmpty()) return
-        synchronized(lock) {
-            val next = _timestamps.value.toMutableMap()
+        val readyToPersist = synchronized(stateLock) {
+            val next = LinkedHashMap(_timestamps.value)
             keys.forEach { key -> next[key] = atMs }
             _timestamps.value = next
-            persistLocked(next)
+            if (!diskLoaded) {
+                keys.forEach { key ->
+                    pendingUpserts[key] = atMs
+                    pendingRemovals.remove(key)
+                }
+            }
+            diskLoaded
+        }
+        if (readyToPersist) {
+            schedulePersist()
         }
     }
 
@@ -60,13 +113,24 @@ object LibraryRecentsStore {
     ) {
         val keys = collectKeys(ids, title)
         if (keys.isEmpty()) return
-        synchronized(lock) {
+        val readyToPersist = synchronized(stateLock) {
             val current = _timestamps.value
-            if (keys.none { it in current }) return
-            val next = current.toMutableMap()
-            keys.forEach { next.remove(it) }
-            _timestamps.value = next
-            persistLocked(next)
+            val changed = keys.any { it in current }
+            if (changed) {
+                val next = LinkedHashMap(current)
+                keys.forEach { next.remove(it) }
+                _timestamps.value = next
+            }
+            if (!diskLoaded) {
+                keys.forEach { key ->
+                    pendingUpserts.remove(key)
+                    pendingRemovals.add(key)
+                }
+            }
+            diskLoaded && changed
+        }
+        if (readyToPersist) {
+            schedulePersist()
         }
     }
 
@@ -135,10 +199,23 @@ object LibraryRecentsStore {
         }.getOrDefault(emptyMap())
     }
 
-    private fun persistLocked(map: Map<String, Long>) {
-        val sp = prefs ?: return
+    private fun schedulePersist() {
+        if (!persistScheduled.compareAndSet(false, true)) return
+        ioScope.launch {
+            initJob?.join()
+            ioMutex.withLock {
+                persistScheduled.set(false)
+                val sp = prefs ?: return@withLock
+                val snapshot = synchronized(stateLock) { _timestamps.value }
+                persistOnIo(sp, snapshot)
+            }
+        }
+    }
+
+    private fun persistOnIo(sp: SharedPreferences, map: Map<String, Long>) {
         val json = JSONObject()
         map.forEach { (k, v) -> json.put(k, v) }
-        sp.edit().putString(KEY_TIMESTAMPS, json.toString()).apply()
+        // commit() on Dispatchers.IO avoids adding work to Android's main-thread QueuedWork barrier.
+        sp.edit().putString(KEY_TIMESTAMPS, json.toString()).commit()
     }
 }
