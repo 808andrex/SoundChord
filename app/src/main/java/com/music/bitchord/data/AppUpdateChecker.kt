@@ -168,13 +168,40 @@ object AppUpdateChecker {
             .orEmpty()
 
         supportedAbis.forEach { abi ->
-            apks.firstOrNull { it.name.substringBeforeLast('.').endsWith("_$abi", ignoreCase = true) }
-                ?.let { return it }
+            apks.firstOrNull { asset ->
+                val baseName = asset.name.substringBeforeLast('.')
+                baseName.endsWith("-$abi", ignoreCase = true) ||
+                    baseName.endsWith("_$abi", ignoreCase = true)
+            }?.let { return it }
         }
+
+        apks.firstOrNull { asset ->
+            val baseName = asset.name.substringBeforeLast('.')
+            baseName.endsWith("-universal", ignoreCase = true) ||
+                baseName.endsWith("_universal", ignoreCase = true)
+        }?.let { return it }
+
         return apks.firstOrNull { asset ->
-            asset.name.substringBeforeLast('.').substringAfter(prefix).none { it == '_' }
+            val baseName = asset.name.substringBeforeLast('.')
+            val suffix = baseName.drop(prefix.length)
+            suffix.none { it == '_' } &&
+                KNOWN_ABI_SUFFIXES.none { abi ->
+                    baseName.endsWith("-$abi", ignoreCase = true) ||
+                        baseName.endsWith("_$abi", ignoreCase = true)
+                }
         }
     }
+
+    private val KNOWN_ABI_SUFFIXES = listOf(
+        "arm64-v8a",
+        "armeabi-v7a",
+        "armeabi",
+        "x86_64",
+        "x86",
+        "mips64",
+        "mips",
+        "riscv64",
+    )
 
     /**
      * Streams the current update's APK into the app cache, reporting progress
