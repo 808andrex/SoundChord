@@ -14,9 +14,18 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.semantics.Role
+import com.music.bitchord.ui.theme.AppVisualTheme
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -342,7 +351,11 @@ fun FrostedTopBar(
             ) {
                 if (accessory != null) {
                     Box(Modifier.weight(1f)) {
-                        AccessoryPill(content = accessory)
+                        AccessoryPill(
+                            floating = useFloatingChrome,
+                            hazeState = backButtonHazeState,
+                            content = accessory,
+                        )
                     }
                     Spacer(Modifier.width(ACCESSORY_GAP))
                 }
@@ -403,6 +416,7 @@ fun TopBarGlassCircleButton(
     IconButton(
         onClick = onClick,
         modifier = modifier
+            .glassJelly()
             .size(TOP_CONTROL_SIZE)
             .then(artworkPageSurface(shape = CircleShape, hazeState = hazeState)),
     ) {
@@ -421,7 +435,7 @@ private fun ArtworkPageBackButton(
     val shape = CircleShape
     val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = visualConfig.glassChromeEnabled
+    val useLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS && visualConfig.glassChromeEnabled
     val contentColor = if (useLiquidGlass && visualConfig.blurEnabled && !reduceDynamicBlur) {
         glassContentColor()
     } else {
@@ -431,6 +445,7 @@ private fun ArtworkPageBackButton(
     IconButton(
         onClick = onClick,
         modifier = modifier
+            .glassJelly()
             .size(TOP_CONTROL_SIZE)
             .then(artworkPageSurface(shape = shape, hazeState = hazeState)),
     ) {
@@ -449,27 +464,32 @@ private fun ArtworkPageActions(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val extraActions = remember { mutableFloatStateOf(0f) }
+    val readExtraActions = remember { { extraActions.floatValue } }
     ActionsRow(
         modifier = modifier
+            .glassJelly(GLASS_JELLY_PRESS_WIDE)
             .then(artworkPageSurface(shape = CircleShape, hazeState = hazeState))
             // Keep the right edge fixed while a new action opens room to its
-            // left. The surface itself therefore grows instead of jumping to
-            // its new width in a single frame.
+            // left so the avatar stays anchored while the glass capsule grows.
             .animateContentSize(
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = 0.9f,
+                    stiffness = Spring.StiffnessMedium,
                 ),
+                alignment = Alignment.CenterEnd,
             )
             // One profile target with no inset is a true circle, the back
             // button's size. Once another action exists, Apple's inset opens at
-            // both ends. This is layout padding inside the surface, not an
-            // outer margin, so BAR_GUTTER remains unchanged.
-            .artworkActionEdgePadding(),
+            // both ends.
+            .artworkActionEdgePadding { extraActions.floatValue = it },
     ) {
         // Apple's pill is as tall as its back button, 44pt, where the actions'
         // own 48dp touch targets stood it 4dp taller than the circle beside it.
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides TOP_CONTROL_SIZE) {
+        CompositionLocalProvider(
+            LocalMinimumInteractiveComponentSize provides TOP_CONTROL_SIZE,
+            LocalActionsExtraFraction provides readExtraActions,
+        ) {
             content()
         }
     }
@@ -515,32 +535,65 @@ private fun ActionsRow(modifier: Modifier, content: @Composable () -> Unit) {
  * follow the glass setting.
  */
 @Composable
-private fun AccessoryPill(content: @Composable () -> Unit) {
+private fun AccessoryPill(
+    floating: Boolean,
+    hazeState: HazeState?,
+    content: @Composable () -> Unit,
+) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val glass = floating &&
+        visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS &&
+        visualConfig.glassChromeEnabled &&
+        LocalLiquidGlassEnabled.current &&
+        isGlassSupported() &&
+        !reduceDynamicBlur
     val shape = remember { SquirclePillShape() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(TOP_CONTROL_SIZE)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .then(
+                if (floating && visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+                    artworkPageSurface(shape = shape, hazeState = hazeState, refract = false)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                },
+            ),
     ) {
-        CompositionLocalProvider(LocalSearchFieldOnSurface provides true, content = content)
+        CompositionLocalProvider(LocalSearchFieldOnSurface provides true) {
+            if (glass) {
+                val glassContent = glassContentColor()
+                MaterialTheme(
+                    colorScheme = MaterialTheme.colorScheme.copy(
+                        onBackground = glassContent,
+                        onSurfaceVariant = glassContent.copy(alpha = ACCESSORY_HINT_ALPHA),
+                        primary = glassContent,
+                    ),
+                    content = content,
+                )
+            } else {
+                content()
+            }
+        }
     }
 }
 
+private const val ACCESSORY_HINT_ALPHA = 0.6f
+
 /**
  * Edge padding that collapses only for the profile-only state.
- *
- * Invisible/animating action slots can measure between zero and a full target,
- * so the natural content width—not the number of emitted composables—is the
- * reliable source of truth. At exactly one icon target the pill stays circular;
- * above that it gains Apple's inset while retaining fully round ends.
  */
-private fun Modifier.artworkActionEdgePadding(): Modifier = layout { measurable, constraints ->
+private fun Modifier.artworkActionEdgePadding(
+    onFraction: (Float) -> Unit = {},
+): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0))
     val oneActionWidth = TOP_CONTROL_SIZE.roundToPx()
     val extraActionFraction = ((placeable.width - oneActionWidth).toFloat() / oneActionWidth)
         .coerceIn(0f, 1f)
+    onFraction(extraActionFraction)
     val edgePadding = (ACTION_EDGE_INSET.roundToPx() * extraActionFraction).roundToInt()
     val width = (placeable.width + edgePadding * 2).coerceIn(constraints.minWidth, constraints.maxWidth)
 
@@ -555,13 +608,14 @@ private fun Modifier.artworkActionEdgePadding(): Modifier = layout { measurable,
 private fun artworkPageSurface(
     shape: CornerBasedShape,
     hazeState: HazeState?,
+    refract: Boolean = true,
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
     val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = visualConfig.glassChromeEnabled
+    val useLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS && visualConfig.glassChromeEnabled
 
-    if (!visualConfig.blurEnabled) {
+    if (!visualConfig.blurEnabled || visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS) {
         return Modifier
             .clip(shape)
             .background(visualConfig.solidBarSurface)
@@ -572,30 +626,30 @@ private fun artworkPageSurface(
         .clip(shape)
         .then(
             when {
-                useLiquidGlass -> Modifier.liquidGlass(shape)
-                reduceDynamicBlur || hazeState == null -> Modifier.background(container)
-                else -> Modifier.optimizedHazeEffect(
-                    state = hazeState,
-                    style = HazeMaterials.regular(container),
+                useLiquidGlass -> Modifier.liquidGlass(
+                    shape = shape,
+                    refract = refract,
+                    edgeDepth = 1.15f,
                 )
+                reduceDynamicBlur || hazeState == null -> Modifier
+                    .background(container)
+                    .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
+                else -> Modifier
+                    .optimizedHazeEffect(
+                        state = hazeState,
+                        style = HazeMaterials.regular(container),
+                    )
+                    .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
             },
         )
-        // Keep the same explicit hairline as FloatingBottomBar. Liquid glass
-        // also has its refractive highlight, but the navbar retains this edge
-        // so these surfaces do as well.
-        .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
 }
 
 /**
  * The account affordance at the right end of the bar.
  *
- * It is the signed-in Google account's own photo — the same one YouTube Music
- * shows there — and tapping it opens Settings, where the account lives. Signed
- * out, or before the account menu has come back, it falls back to a person
- * glyph on a filled circle so the tap target never disappears.
- *
- * The hairline ring is what keeps a photo with light edges from dissolving into
- * the bar's glass; it is the same one thumbnails elsewhere carry.
+ * Under [AppVisualTheme.LIQUID_GLASS], uses Zenith's smooth [avatarFill] scaling so the
+ * avatar fills the circular glass disc when alone and smoothly scales to [AVATAR_SIZE]
+ * when History or detail actions expand beside it in the shared glass capsule.
  */
 @Composable
 fun TopBarAccountButton(
@@ -604,10 +658,78 @@ fun TopBarAccountButton(
     onSwipeProfile: ((forward: Boolean) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val translation = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    // Wrapped in an IconButton so it keeps the touch target, the ripple and the
-    // spacing every other action in this bar has.
+
+    if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+        val rawExtraActions = LocalActionsExtraFraction.current
+        val extraSmooth = remember { Animatable(rawExtraActions().coerceIn(0f, 1f)) }
+        LaunchedEffect(rawExtraActions) {
+            snapshotFlow { rawExtraActions().coerceIn(0f, 1f) }.collectLatest { target ->
+                extraSmooth.animateTo(
+                    target,
+                    spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+                )
+            }
+        }
+        val extraActions = remember { { extraSmooth.value } }
+        Box(
+            modifier = modifier
+                .graphicsLayer { translationY = translation.value }
+                .pointerInput(onSwipeProfile) {
+                    if (onSwipeProfile == null) return@pointerInput
+                    var drag = 0f
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { change, amount -> change.consume(); drag += amount },
+                        onDragEnd = {
+                            if (kotlin.math.abs(drag) < 28f) return@detectVerticalDragGestures
+                            if (!onSwipeProfile.invoke(drag > 0f)) scope.launch {
+                                translation.snapTo(if (drag > 0f) 9f else -9f)
+                                translation.animateTo(0f, spring())
+                            }
+                        },
+                    )
+                }
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            val photo = account?.thumbnailUrl
+            if (photo != null) {
+                AsyncImage(
+                    model = photo,
+                    contentDescription = stringResource(R.string.switch_account),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(TOP_CONTROL_SIZE)
+                        .avatarFill(extraActions)
+                        .clip(CircleShape)
+                        .thumbnailBorder(CircleShape),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(TOP_CONTROL_SIZE)
+                        .avatarFill(extraActions)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .thumbnailBorder(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Person,
+                        contentDescription = stringResource(R.string.switch_account),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
+
     IconButton(
         onClick = onClick,
         modifier = modifier
@@ -760,3 +882,12 @@ private val PUCK_OVERSHOOT = 20.dp
  * glyph does, and at 24 it sat heavier in the bar than the wordmark opposite it.
  */
 private val AVATAR_SIZE = 28.dp
+
+private val LocalActionsExtraFraction = compositionLocalOf<() -> Float> { { 1f } }
+
+private fun Modifier.avatarFill(extraActions: () -> Float): Modifier = graphicsLayer {
+    val small = AVATAR_SIZE.value / TOP_CONTROL_SIZE.value
+    val scale = small + (1f - small) * (1f - extraActions().coerceIn(0f, 1f))
+    scaleX = scale
+    scaleY = scale
+}

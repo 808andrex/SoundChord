@@ -26,6 +26,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import com.music.bitchord.ui.components.GLASS_JELLY_PRESS_WIDE
+import com.music.bitchord.ui.components.glassJelly
 import com.music.bitchord.ui.components.liquidGlassRim
 import com.music.bitchord.ui.components.continuous
 import com.music.bitchord.ui.components.FadingText
@@ -2159,8 +2161,10 @@ private fun ActionPill(
     // says so.
     val haptics = rememberHaptics()
     val content = if (filled) Color.Black else MaterialTheme.colorScheme.onSurface
+    var fontScale by remember(label) { androidx.compose.runtime.mutableFloatStateOf(1f) }
     Row(
         modifier = modifier
+            .glassJelly(GLASS_JELLY_PRESS_WIDE)
             .height(size)
             .clip(CircleShape)
             .then(
@@ -2177,7 +2181,7 @@ private fun ActionPill(
                 haptics.play(Haptic.Resume)
                 onClick()
             }
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2190,9 +2194,11 @@ private fun ActionPill(
         Spacer(Modifier.width(8.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.let { it.copy(fontSize = it.fontSize * fontScale) },
             color = content,
             maxLines = 1,
+            softWrap = false,
+            onTextLayout = { if (it.hasVisualOverflow && fontScale > 0.6f) fontScale -= 0.07f },
         )
     }
 }
@@ -2212,6 +2218,7 @@ private fun PlayCircle(
     val description = stringResource(R.string.play)
     Box(
         modifier = Modifier
+            .glassJelly()
             .size(size)
             .clip(CircleShape)
             .clickable {
@@ -2271,6 +2278,7 @@ private fun CircleIconButton(
     val haptics = rememberHaptics()
     Box(
         modifier = Modifier
+            .then(if (enabled) Modifier.glassJelly() else Modifier)
             .size(size)
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
             .clip(CircleShape)

@@ -41,6 +41,10 @@ Modifier.graphicsLayer {
 | **Popover de Salida de Audio (`SoundChordAudioOutputSheet`)** | `0.82f` (enter) / `1.0f` (exit) | `450f` (enter) / `550f` (exit) | Expansión enérgica desde la parte inferior y cierre firme y directo sin oscilaciones residuales. |
 | **Diálogos Modales iOS (`AlertScaffold`, Confirmación)** | `0.76f` | `420f` | Expansión elástica limpia de escala `0.90f → 1.0f` al aparecer y contracción suave al cerrar. |
 | **Cápsulas de Transporte / Pill (`Pill`)** | `0.82f` | `Spring.StiffnessMediumLow` | Cambio elástico de ancho al colapsar o expandir segmentos sin saltos visuales. |
+| **Lente Óptica de Doble Estado (`OpticalLiquidGlassLens` / `OpticalGlassBottomBar`)** | `0.72f` | `360f` | Transición fluida entre reposo (`0.45f`) y elevado (`1.0f`) con dispersión cromática perimetral (exclusivo de `LIQUID_GLASS`). |
+| **Respuesta Jelly de Botones Cristal (`GlassJelly`)** | `0.90f` (press) / `0.78f` (wobble) | `450f` (press) / `380f` (wobble) | Inflado suave al presionar (`1.06f` circular / `1.04f` cápsula), arrastre sutil hacia el dedo y rebote elástico al soltar (no-op en `EDITORIAL_MINIMAL`). |
+| **Selector Segmentado de Cristal (`LiquidThemeSelector` / `GlassSegmentedControl`)** | `0.62f` | `Spring.StiffnessMediumLow` | Deslizamiento con *overshoot* sutil y estiramiento horizontal proporcional a la velocidad (exclusivo de `LIQUID_GLASS`). |
+| **Despliegue de Acciones en Detalle (`DetailActionReveal`)** | `1.0f` (expand) / `0.70f` (bounce `X`) | `400f` (enter) / `1400f` (exit) | Despliegue fluido de la cápsula superior derecha en Álbumes/Playlists y cierre rápido sin estela (exclusivo de `LIQUID_GLASS`). |
 
 ---
 

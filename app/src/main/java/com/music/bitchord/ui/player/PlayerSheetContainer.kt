@@ -116,7 +116,10 @@ import com.music.bitchord.ui.components.QueueActionNoticeHost
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
+import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.snapshotBackdropSource
+import com.music.bitchord.ui.components.lyricsGlassDiscSurface
+import com.music.bitchord.ui.components.lyricsGlassSource
 import com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarScrollConnection
 import com.music.bitchord.ui.app.SongMenuContent
 import com.music.bitchord.ui.app.SongMenuState
@@ -635,6 +638,7 @@ internal fun MainPlayerSheet(
                 }
             }
 
+            val lyricsGlassBackdrop = rememberLayerBackdrop()
             Box(
                 when {
                     bypassPlayerBackdrop -> Modifier
@@ -642,7 +646,11 @@ internal fun MainPlayerSheet(
                     else -> Modifier.snapshotBackdropSource(playerBackdrop)
                 },
             ) {
-                CompositionLocalProvider(LocalPlayerDock provides activeDock) {
+                CompositionLocalProvider(
+                    LocalPlayerDock provides activeDock,
+                    LocalLyricsGlassDisc provides { active -> lyricsGlassDiscSurface(active, lyricsGlassBackdrop) },
+                    LocalLyricsGlassSource provides { content -> lyricsGlassSource(content, lyricsGlassBackdrop) },
+                ) {
                     val song = state.playerSong
                     val effectiveSong = state.optimisticVersionSong?.takeIf {
                         it.videoId == state.convertedAudioId || it.videoId == state.convertedVideoId || it.videoId == state.keepVideoId ||

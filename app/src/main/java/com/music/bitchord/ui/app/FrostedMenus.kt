@@ -1,7 +1,13 @@
 package com.music.bitchord.ui.app
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -27,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -59,6 +66,7 @@ import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.glassJelly
 import com.music.bitchord.ui.components.opticalGlassBackdropSurface
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.screens.localizedLabel
@@ -170,6 +178,25 @@ internal fun SongSort.localizedLabel(): String = when (this) {
     SongSort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
     SongSort.DATE_ADDED_ASC -> stringResource(R.string.sort_date_added_oldest)
     SongSort.DATE_ADDED_DESC -> stringResource(R.string.sort_date_added)
+}
+
+@Composable
+internal fun FrostedLibrarySortMenu(
+    hazeState: HazeState,
+    selected: LibrarySort,
+    onSelect: (LibrarySort) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss, modifier = modifier) {
+        LibrarySort.entries.forEach { option ->
+            FrostedMenuRow(
+                label = option.localizedLabel(),
+                checked = option == selected,
+                onClick = { onSelect(option) },
+            )
+        }
+    }
 }
 
 @Composable
@@ -298,7 +325,7 @@ internal fun FrostedLibraryImportMenu(
     val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
     val surface = MaterialTheme.colorScheme.surface
     val scrimColor = MaterialTheme.colorScheme.scrim
     val dark = surface.luminance() < 0.5f
@@ -390,7 +417,7 @@ internal fun FrostedLibraryImportMenu(
                             shape = shape,
                             preset = OpticalLensPreset.MENU_PANEL,
                             hazeState = hazeState,
-                            castShadow = false,
+                            castShadow = true,
                         )
                     },
                 )
@@ -465,12 +492,17 @@ internal fun FrostedLibraryImportMenu(
 internal fun FrostedMenuPanel(
     hazeState: HazeState,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val shape = MaterialTheme.shapes.extraLarge
+    val shape = if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+        RoundedCornerShape(20.dp)
+    } else {
+        MaterialTheme.shapes.extraLarge
+    }
     val scrimColor = MaterialTheme.colorScheme.scrim
 
     val pop = remember { Animatable(if (reduceMotion) 1f else 0.35f) }
@@ -506,9 +538,9 @@ internal fun FrostedMenuPanel(
     BackHandler(enabled = !closing, onBack = close)
 
     Box(
-        Modifier
+        modifier
             .fillMaxSize()
-            .drawBehind { drawRect(scrimColor.copy(alpha = 0.48f * fade.value.coerceIn(0f, 1f))) }
+            .drawBehind { drawRect(scrimColor.copy(alpha = 0.42f * fade.value.coerceIn(0f, 1f))) }
             .clickable(onClick = close),
         contentAlignment = Alignment.TopEnd,
     ) {
@@ -517,6 +549,7 @@ internal fun FrostedMenuPanel(
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = shape,
             modifier = Modifier
+                .statusBarsPadding()
                 .padding(top = 56.dp, end = 20.dp)
                 .width(IntrinsicSize.Max)
                 .graphicsLayer {
@@ -537,7 +570,7 @@ internal fun FrostedMenuPanel(
                             shape = shape,
                             preset = OpticalLensPreset.MENU_PANEL,
                             hazeState = hazeState,
-                            castShadow = false,
+                            castShadow = true,
                         )
                     },
                 )
@@ -552,7 +585,11 @@ internal fun FrostedMenuPanel(
 @Composable
 internal fun historyDialogSurface(hazeState: HazeState, reduceDynamicBlur: Boolean): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+        RoundedCornerShape(20.dp)
+    } else {
+        RoundedCornerShape(14.dp)
+    }
     return Modifier
         .clip(shape)
         .then(
@@ -561,9 +598,11 @@ internal fun historyDialogSurface(hazeState: HazeState, reduceDynamicBlur: Boole
                     .background(visualConfig.solidBarSurface)
                     .border(0.5.dp, visualConfig.solidBarBorder, shape)
             } else {
-                Modifier.hazeEffect(
-                    state = hazeState,
-                    style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                Modifier.opticalGlassBackdropSurface(
+                    shape = shape,
+                    preset = OpticalLensPreset.MENU_PANEL,
+                    hazeState = hazeState,
+                    castShadow = true,
                 )
             },
         )
@@ -1022,21 +1061,23 @@ internal fun BitChordChrome(
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                            DropdownMenu(
-                                expanded = librarySortMenuOpen,
-                                onDismissRequest = { librarySortMenuOpen = false },
-                            ) {
-                                LibrarySort.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option.localizedLabel()) },
-                                        trailingIcon = if (option == state.librarySort) {
-                                            { Icon(Icons.Rounded.Check, contentDescription = null) }
-                                        } else null,
-                                        onClick = {
-                                            actions.onSetLibrarySort(option)
-                                            librarySortMenuOpen = false
-                                        },
-                                    )
+                            if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS) {
+                                DropdownMenu(
+                                    expanded = librarySortMenuOpen,
+                                    onDismissRequest = { librarySortMenuOpen = false },
+                                ) {
+                                    LibrarySort.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.localizedLabel()) },
+                                            trailingIcon = if (option == state.librarySort) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null) }
+                                            } else null,
+                                            onClick = {
+                                                actions.onSetLibrarySort(option)
+                                                librarySortMenuOpen = false
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1081,57 +1122,155 @@ internal fun BitChordChrome(
                                 )
                         }
                         val effectiveSongSort = if (isCuratedPlaylist) SongSort.DEFAULT else state.songSort
-                        if (releaseSongs.isNotEmpty() || (state.detail.type == BrowseType.PLAYLIST && state.signedIn)) {
-                            IconButton(onClick = actions.onToggleDetailSearching) {
-                                Icon(
-                                    if (state.detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
-                                    contentDescription = stringResource(
-                                        if (state.detailSearching) R.string.close_search else R.string.search_this_list,
-                                    ),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
+                        val canShareRelease = state.isReleaseDetail &&
+                            (state.detail.type == BrowseType.ALBUM || state.detail.type == BrowseType.PLAYLIST) &&
+                            state.detail.browseId.isNotBlank() &&
+                            !state.detail.browseId.startsWith("local:")
+                        val shareContext = LocalContext.current
+                        val shareRelease: () -> Unit = {
+                            val id = state.detail.browseId
+                            val url = if (state.detail.type == BrowseType.PLAYLIST) {
+                                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                            } else {
+                                "https://music.youtube.com/browse/$id"
                             }
-                        }
-                        if (state.isLocalDetail || !isCuratedPlaylist) {
-                            IconButton(
-                                onClick = { if (state.isLocalDetail) actions.onOpenFolderMenu() else actions.onOpenSongSortMenu() },
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Sort,
-                                    contentDescription = stringResource(
-                                        if (state.isLocalDetail) R.string.sort_music else R.string.sort_songs,
-                                    ),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, url)
                             }
+                            shareContext.startActivity(Intent.createChooser(sendIntent, state.detail.title))
                         }
-                        if (state.isReleaseDetail && (releaseSongs.isNotEmpty() || state.detail.type == BrowseType.PLAYLIST)) {
-                            IconButton(
-                                modifier = Modifier.menuAnchor(),
-                                onClick = {
-                                    actions.onOpenBrowseMenu(BrowseTarget(
-                                        browseId = state.detail.browseId,
-                                        title = state.detail.title,
-                                        subtitle = state.detail.subtitle,
-                                        thumbnailUrl = state.detail.thumbnailUrl,
-                                        type = state.detail.type,
-                                        songs = releaseSongs.sortedForDetail(effectiveSongSort).map { song ->
-                                            if (state.detail.type == BrowseType.ALBUM) {
-                                                song.copy(albumName = song.albumName ?: state.detail.title)
-                                            } else {
-                                                song
-                                            }
-                                        },
-                                        fromCard = false,
-                                        downloadId = actions.onDownloadIdFor(state.detail.browseId),
-                                    ))
-                                },
-                            ) {
-                                Icon(
-                                    Icons.Rounded.MoreHoriz,
-                                    contentDescription = stringResource(R.string.more),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
+                        val openReleaseMenu: () -> Unit = {
+                            actions.onOpenBrowseMenu(
+                                BrowseTarget(
+                                    browseId = state.detail.browseId,
+                                    title = state.detail.title,
+                                    subtitle = state.detail.subtitle,
+                                    thumbnailUrl = state.detail.thumbnailUrl,
+                                    type = state.detail.type,
+                                    songs = releaseSongs.sortedForDetail(effectiveSongSort).map { song ->
+                                        if (state.detail.type == BrowseType.ALBUM) {
+                                            song.copy(albumName = song.albumName ?: state.detail.title)
+                                        } else {
+                                            song
+                                        }
+                                    },
+                                    fromCard = false,
+                                    downloadId = actions.onDownloadIdFor(state.detail.browseId),
+                                ),
+                            )
+                        }
+
+                        if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+                            // Zenith collapsible glass capsule: Share + "..." at rest, smoothly
+                            // unfolds with spring physics into Search, Sort, Share, "..." and "X".
+                            var detailActionsExpanded by remember(state.detail.browseId) { mutableStateOf(false) }
+                            val actionsOpen = detailActionsExpanded || state.detailSearching
+                            val canSearchRelease = releaseSongs.isNotEmpty() || (state.detail.type == BrowseType.PLAYLIST && state.signedIn)
+                            val canSortRelease = state.isLocalDetail || !isCuratedPlaylist
+                            val canOpenOverflow = state.isReleaseDetail && (releaseSongs.isNotEmpty() || state.detail.type == BrowseType.PLAYLIST)
+
+                            DetailActionReveal(visible = actionsOpen && canSearchRelease) {
+                                IconButton(onClick = actions.onToggleDetailSearching) {
+                                    Icon(
+                                        if (state.detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
+                                        contentDescription = stringResource(
+                                            if (state.detailSearching) R.string.close_search else R.string.search_this_list,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            DetailActionReveal(visible = actionsOpen && canSortRelease) {
+                                IconButton(
+                                    onClick = { if (state.isLocalDetail) actions.onOpenFolderMenu() else actions.onOpenSongSortMenu() },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Sort,
+                                        contentDescription = stringResource(
+                                            if (state.isLocalDetail) R.string.sort_music else R.string.sort_songs,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            if (canShareRelease) {
+                                IconButton(onClick = shareRelease) {
+                                    Icon(
+                                        Icons.Rounded.IosShare,
+                                        contentDescription = stringResource(R.string.share),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            DetailActionReveal(visible = !actionsOpen || canOpenOverflow) {
+                                IconButton(
+                                    modifier = Modifier.menuAnchor(),
+                                    onClick = {
+                                        if (!actionsOpen) {
+                                            detailActionsExpanded = true
+                                        } else {
+                                            openReleaseMenu()
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.MoreHoriz,
+                                        contentDescription = stringResource(R.string.more),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            DetailActionReveal(visible = actionsOpen, bounce = true) {
+                                IconButton(
+                                    onClick = {
+                                        if (state.detailSearching) actions.onToggleDetailSearching()
+                                        detailActionsExpanded = false
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.close),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        } else {
+                            if (releaseSongs.isNotEmpty() || (state.detail.type == BrowseType.PLAYLIST && state.signedIn)) {
+                                IconButton(onClick = actions.onToggleDetailSearching) {
+                                    Icon(
+                                        if (state.detailSearching) Icons.Rounded.Close else BitChordIcons.Search,
+                                        contentDescription = stringResource(
+                                            if (state.detailSearching) R.string.close_search else R.string.search_this_list,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            if (state.isLocalDetail || !isCuratedPlaylist) {
+                                IconButton(
+                                    onClick = { if (state.isLocalDetail) actions.onOpenFolderMenu() else actions.onOpenSongSortMenu() },
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Sort,
+                                        contentDescription = stringResource(
+                                            if (state.isLocalDetail) R.string.sort_music else R.string.sort_songs,
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            if (state.isReleaseDetail && (releaseSongs.isNotEmpty() || state.detail.type == BrowseType.PLAYLIST)) {
+                                IconButton(
+                                    modifier = Modifier.menuAnchor(),
+                                    onClick = openReleaseMenu,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.MoreHoriz,
+                                        contentDescription = stringResource(R.string.more),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1201,6 +1340,14 @@ internal fun BitChordChrome(
             RecognitionFab(
                 visible = state.recognitionFabVisible,
                 onClick = actions.onRecognitionOpen,
+                glassSurfaceModifier = Modifier
+                    .glassJelly()
+                    .opticalGlassBackdropSurface(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        hazeState = state.hazeState,
+                        castShadow = true,
+                    ),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .zIndex(2f)
@@ -1252,6 +1399,25 @@ internal fun BitChordChrome(
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f),
         )
 
+        LaunchedEffect(state.route) {
+            if (state.route !is AppRoute.LibraryShowAll) {
+                librarySortMenuOpen = false
+            }
+        }
+
+        if (librarySortMenuOpen && visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS && state.route is AppRoute.LibraryShowAll) {
+            FrostedLibrarySortMenu(
+                hazeState = state.hazeState,
+                selected = state.librarySort,
+                onSelect = { option ->
+                    actions.onSetLibrarySort(option)
+                    librarySortMenuOpen = false
+                },
+                onDismiss = { librarySortMenuOpen = false },
+                modifier = Modifier.zIndex(5f),
+            )
+        }
+
         if (libraryImportMenuOpen && showAppleMusicLibraryActions) {
             FrostedLibraryImportMenu(
                 hazeState = state.hazeState,
@@ -1261,6 +1427,31 @@ internal fun BitChordChrome(
                 modifier = Modifier.zIndex(5f),
             )
         }
+    }
+}
+
+/**
+ * Folds a floating detail top-bar action smoothly in and out inside the shared
+ * Liquid Glass capsule (ported from Zenith's `ActionReveal`).
+ */
+@Composable
+private fun DetailActionReveal(
+    visible: Boolean,
+    bounce: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (bounce) {
+            fadeIn(tween(200)) +
+                expandHorizontally(spring(dampingRatio = 1f, stiffness = 400f)) +
+                scaleIn(spring(dampingRatio = 0.7f, stiffness = 400f), initialScale = 0.7f)
+        } else {
+            fadeIn(tween(200)) + expandHorizontally(spring(dampingRatio = 1f, stiffness = 400f))
+        },
+        exit = fadeOut(tween(90)) + shrinkHorizontally(spring(dampingRatio = 1f, stiffness = 1400f)),
+    ) {
+        content()
     }
 }
 

@@ -36,7 +36,10 @@ import com.music.bitchord.ui.components.backdrop.effects.lens
 import com.music.bitchord.ui.components.backdrop.highlight.Highlight
 import com.music.bitchord.ui.components.backdrop.highlight.HighlightElement
 import com.music.bitchord.ui.components.backdrop.internal.ShapeProvider
+import com.music.bitchord.ui.components.backdrop.shadow.InnerShadow
 import com.music.bitchord.ui.components.backdrop.shadow.Shadow
+import com.music.bitchord.ui.theme.AppVisualTheme
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
 /** The backdrop content (app UI) that a liquid glass surface samples from. */
@@ -215,9 +218,25 @@ fun Modifier.liquidGlass(
     shape: CornerBasedShape,
     /** Drawn over the glass in place of the theme's default tint, when set. */
     surfaceTint: Color? = null,
+    /** False keeps blur, tint and specular rim without bending what sits behind. */
+    refract: Boolean = true,
+    /** Optional backdrop sampled instead of [LocalAppBackdrop] (e.g., lyrics list behind discs). */
+    source: Backdrop? = null,
+    /** 1 = default bevel edge; larger widens rim refraction and adds a soft inner glow. */
+    edgeDepth: Float = 1f,
+    /** Scales lens refraction band width (useful on compact 34dp discs). */
+    refractionWidthScale: Float = 1f,
+    /** Scales lens refraction displacement amount. */
+    refractionAmountScale: Float = 1f,
+    /** Optional explicit blur scale overriding clarity preset blur. */
+    blurScaleOverride: Float? = null,
+    /** Scales outer shadow opacity (e.g., 0f disables outer drop shadow). */
+    shadowAlphaScale: Float = 1f,
+    /** Specular rim highlight alpha multiplier. */
+    highlightAlpha: Float = 1f,
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
-    if (!visualConfig.glassChromeEnabled) {
+    if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS || !visualConfig.glassChromeEnabled) {
         return background(visualConfig.solidBarSurface, shape)
             .border(0.5.dp, visualConfig.solidBarBorder, shape)
     }
@@ -228,42 +247,82 @@ fun Modifier.liquidGlass(
             .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
     }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
-    val backdrop = LocalAppBackdrop.current
-    val exportedBackdrop = LocalGlassExport.current
+    val clarity = visualConfig.glassClarity
+    val backdrop = source ?: LocalAppBackdrop.current
+    val exportedBackdrop = if (source == null) LocalGlassExport.current else null
     val density = LocalDensity.current
-    val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
+    val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else clarity.resolutionScale
     val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
-    val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
-        Color(0xFFFAFAFA)
+    val blurFactor = blurScaleOverride ?: if (glassPerformance) 1f else clarity.blurScale
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale * blurFactor
+    val edgeBoost = edgeDepth.coerceAtLeast(1f)
+    val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } *
+        resolutionScale * edgeBoost * refractionWidthScale
+    val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } *
+        resolutionScale * clarity.lensScale * (1f + (edgeBoost - 1f) * 0.5f) * refractionAmountScale
+    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val themeTint = if (isLightTheme) {
+        Color(0xFFF2F2F7)
     } else {
         Color(0xFF121212)
     }
-    val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
+    val calibratedAlpha = (SURFACE_OPACITY * clarity.tintScale).coerceIn(0.08f, 0.72f)
+    val surfaceTintColor = surfaceTint
+        ?: themeTint.copy(alpha = if (isLightTheme) maxOf(calibratedAlpha, 0.52f) else calibratedAlpha)
+    val edgeColor = if (isLightTheme) {
+        Color.Black.copy(alpha = 0.12f)
+    } else {
+        GLASS_EDGE_COLOR
+    }
+    val highlightSpec = remember(edgeBoost, highlightAlpha) {
+        val rimWidth = Highlight.Default.width * (1f + (edgeBoost - 1f) * 0.6f)
+        Highlight.Default.copy(
+            width = rimWidth,
+            blurRadius = rimWidth / 2f,
+            alpha = highlightAlpha.coerceIn(0f, 1f),
+        )
+    }
+    val innerGlow = remember(edgeBoost, isLightTheme) {
+        if (edgeBoost > 1f) {
+            InnerShadow(
+                radius = 8.dp,
+                offset = DpOffset(0.dp, 0.dp),
+                color = Color.White.copy(alpha = if (isLightTheme) 0.30f else 0.12f),
+            )
+        } else {
+            null
+        }
+    }
+    val shadowSpec = remember(isLightTheme, shadowAlphaScale) {
+        val alpha = ((if (isLightTheme) 0.16f else 0.10f) * shadowAlphaScale).coerceIn(0f, 1f)
+        if (alpha <= 0.001f) null else Shadow.Default.copy(color = Color.Black.copy(alpha = alpha))
+    }
 
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            colorControls(saturation = 1f + 0.5f * VIBRANCY)
-            blur(blurPx)
-            if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            colorControls(saturation = if (glassPerformance) 1.15f else clarity.saturation)
+            if (blurPx > 0.1f) {
+                blur(blurPx)
+            }
+            if (!glassPerformance && refract && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 lens(
                     refractionHeight = lensHeightPx,
                     refractionAmount = lensAmountPx,
                     depthEffect = true,
-                    chromaticAberration = true,
+                    chromaticAberration = clarity.chromaticStrength > 0f && !visualConfig.reduceMotion,
+                    chromaticStrength = clarity.chromaticStrength,
                 )
             }
         },
-        highlight = { Highlight.Default },
-        shadow = { Shadow.Default },
+        highlight = { highlightSpec },
+        shadow = { shadowSpec },
+        innerShadow = innerGlow?.let { glow -> { glow } },
         onDrawSurface = {
             drawRect(color = surfaceTintColor, size = size)
         },
         exportedBackdrop = exportedBackdrop,
         backdropScale = resolutionScale,
-    )
+    ).border(GLASS_EDGE_WIDTH, edgeColor, shape)
 }

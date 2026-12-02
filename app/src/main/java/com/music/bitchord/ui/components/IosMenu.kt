@@ -178,46 +178,58 @@ fun Modifier.iosMenuPanel(
     castsShadow: Boolean = true,
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
+    val clarity = visualConfig.glassClarity
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val blurs = translucent && visualConfig.blurEnabled && !reduceDynamicBlur
-    val backdropFrost = blurs && backdrop != null && isGlassSupported()
+    val effectiveBackdrop = backdrop ?: if (visualConfig.isLiquidGlass && blurs && visualConfig.glassChromeEnabled && isGlassSupported()) {
+        LocalAppBackdrop.current
+    } else {
+        null
+    }
+    val backdropFrost = blurs && effectiveBackdrop != null && isGlassSupported()
     val hazeFrost = blurs && !backdropFrost && hazeState != null
+    val panelShape: Shape = if (visualConfig.isLiquidGlass) RoundedCornerShape(20.dp) else IosMenuShape
     val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
-        // Thinner on a dark panel while its rows are blended, which takes them
-        // further into the colour behind; plain rows want the denser slab back.
-        colors.fill.copy(alpha = if (!colors.dark) 0.72f else if (plain) 0.80f else 0.60f)
+        // Zenith-calibrated menu translucency: lets blurred backdrop colors pass through clearly
+        // while keeping labels razor-sharp across Crystal / Balanced / Frosted clarity modes.
+        val baseAlpha = if (!colors.dark) 0.50f else if (plain) 0.66f else 0.44f
+        colors.fill.copy(alpha = (baseAlpha * clarity.tintScale).coerceIn(0.24f, 0.78f))
     } else {
         colors.fill
     }
-    val shadowed = if (castsShadow) iosMenuShadow() else this
-    val surface = if (hazeFrost) {
-        val style = remember(colors, fill) { menuFrost(colors.fill, alpha = fill.alpha) }
-        shadowed.clip(IosMenuShape).optimizedHazeEffect(state = hazeState, style = style)
-    } else if (backdropFrost) {
+    val shadowed = if (castsShadow) iosMenuShadow(panelShape) else this
+    val surface = if (backdropFrost && effectiveBackdrop != null) {
         shadowed.menuBackdropFrost(
-            backdrop = backdrop,
-            shape = IosMenuShape,
+            backdrop = effectiveBackdrop,
+            shape = panelShape,
             fill = fill,
             opticalLens = visualConfig.isLiquidGlass,
             reduceMotion = visualConfig.reduceMotion,
+            blurScale = clarity.blurScale,
+            saturation = (clarity.saturation * 1.18f).coerceAtLeast(1.65f),
+            lensScale = clarity.lensScale,
         )
+    } else if (hazeFrost) {
+        val style = remember(colors, fill) { menuFrost(colors.fill, alpha = fill.alpha) }
+        shadowed.clip(panelShape).optimizedHazeEffect(state = hazeState, style = style)
     } else {
-        shadowed.clip(IosMenuShape).background(fill)
+        shadowed.clip(panelShape).background(fill)
     }
     return if (visualConfig.isLiquidGlass && blurs) {
         surface
-            .clip(IosMenuShape)
+            .clip(panelShape)
             .opticalLiquidGlassLens(
-                shape = RoundedCornerShape(30.dp),
+                shape = RoundedCornerShape(20.dp),
                 preset = OpticalLensPreset.MENU_PANEL,
+                isLifted = false,
                 tintOverride = Color.Transparent,
                 enableRuntimeLens = false,
             )
     } else {
         surface
-            .clip(IosMenuShape)
-            .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
+            .clip(panelShape)
+            .border(0.5.dp, rimOverride ?: colors.rim, panelShape)
     }
 }
 
@@ -240,16 +252,21 @@ fun Modifier.menuBackdropFrost(
     fill: Color,
     opticalLens: Boolean = false,
     reduceMotion: Boolean = false,
+    blurScale: Float = 1f,
+    saturation: Float = 1.8f,
+    lensScale: Float = 1f,
 ): Modifier = drawBackdrop(
     backdrop = backdrop,
     shape = { shape },
     effects = {
-        // iOS menus carry the page's hue through more strongly than the page
-        // has it.
-        colorControls(saturation = 1.8f)
-        blur(MENU_BLUR.toPx() * MENU_BACKDROP_SCALE)
-        if (opticalLens && shape is androidx.compose.foundation.shape.CornerBasedShape) {
-            val scale = if (reduceMotion) 0.35f else 1f
+        // Zenith menus carry the blurred backdrop's hue through vividly behind the glass.
+        colorControls(saturation = saturation)
+        blur(MENU_BLUR.toPx() * blurScale.coerceIn(0.45f, 1.35f) * MENU_BACKDROP_SCALE)
+        if (opticalLens &&
+            shape is androidx.compose.foundation.shape.CornerBasedShape &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+        ) {
+            val scale = (if (reduceMotion) 0.35f else 1f) * lensScale
             lens(
                 refractionHeight = 14.dp.toPx() * MENU_BACKDROP_SCALE,
                 refractionAmount = (12.dp.toPx() * scale) * MENU_BACKDROP_SCALE,

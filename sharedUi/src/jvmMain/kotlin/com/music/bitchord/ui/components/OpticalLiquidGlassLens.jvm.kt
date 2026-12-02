@@ -13,4 +13,5 @@ internal actual fun Modifier.platformOpticalConvexLensEffect(
     refractionStrengthPx: Float,
     chromaticAberration: Float,
     specularIntensity: Float,
+    liftProgress: Float,
 ): Modifier = this

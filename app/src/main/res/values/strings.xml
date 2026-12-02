@@ -1877,6 +1877,9 @@
     <string name="visual_theme_editorial_minimal_subtitle">Zero blur · Pure AMOLED &amp; peak fluidity</string>
     <string name="visual_theme_liquid_glass">Liquid Glass</string>
     <string name="visual_theme_liquid_glass_subtitle">Translucent chrome &amp; dynamic glass</string>
+    <string name="liquid_glass_clarity_crystal">Crystal</string>
+    <string name="liquid_glass_clarity_balanced">Balanced</string>
+    <string name="liquid_glass_clarity_frosted">Frosted</string>
     <string name="visual_theme_reduce_motion">Reduce motion</string>
     <string name="visual_theme_reduce_motion_subtitle">Minimizes animations and background motion on low-end devices</string>
     <!-- Standalone Editorial Minimal package strings -->

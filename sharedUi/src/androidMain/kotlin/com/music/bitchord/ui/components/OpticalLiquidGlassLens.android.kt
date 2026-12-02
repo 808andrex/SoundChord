@@ -20,13 +20,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 
 /**
- * Android AGSL convex optical lens shader (API 33+ / Android 13+):
+ * Android AGSL dual-state convex optical lens shader (API 33+ / Android 13+),
+ * calibrated after Zenith's Kyant0/backdrop optical refraction & spectral dispersion:
  *
- * - Uses an exact rounded-rectangle signed-distance field (`sdRoundedRect`) so pills,
- *   circles, and rounded panels refract uniformly along their actual curved silhouette.
- * - Keeps the center crystal-clear (`-sd >= refractionDepth`) with zero opaque blur mud.
- * - Bends light near the rim via a convex spherical lens curvature profile (`convexCurve`)
- *   and applies subtle RGB chromatic dispersion along the outer bevel.
+ * - Exact rounded-rectangle SDF (`sdRoundedRect`) for uniform perimeter curvature.
+ * - Crystal-clear center passthrough (`-sd >= refractionDepth`) with zero gray blur mud.
+ * - Smoothly interpolates between resting edge curvature (`liftProgress = 0`,
+ *   `restRefraction = 0.45f`) and lifted/dragging lens refraction (`liftProgress = 1`,
+ *   `liftedRefraction = 1.0f`) with subtle perimeter spectral dispersion (7-band Zenith curve).
+ * - Directional Fresnel top/bottom specular bevel highlight built directly in the shader.
  */
 private const val OPTICAL_CONVEX_LENS_AGSL = """
 uniform shader content;
@@ -36,6 +38,7 @@ uniform float refractionDepth;
 uniform float refractionStrength;
 uniform float chromaticAberration;
 uniform float specularIntensity;
+uniform float liftProgress;
 
 float radiusAt(float2 p, float4 radii) {
     float2 r = (p.x > 0.0) ? radii.xy : radii.zw;
@@ -72,34 +75,48 @@ half4 main(float2 coord) {
     float r = radiusAt(p, cornerRadii);
     float sd = sdRoundedRect(p, halfSize, r);
 
-    // Crystal-clear center passthrough (zero muddying in the optical core)
+    // Crystal-clear optical core: zero blur muddying in the center
     if (refractionDepth <= 0.5 || -sd >= refractionDepth) {
         return content.eval(coord);
     }
 
     float edgeDist = clamp(-sd / refractionDepth, 0.0, 1.0);
     float bend = convexCurve(1.0 - edgeDist) * refractionStrength;
-    float2 normal = gradRoundedRect(p, halfSize, min(r * 1.25, min(halfSize.x, halfSize.y)));
+    float2 normal = gradRoundedRect(p, halfSize, min(r * 1.4, min(halfSize.x, halfSize.y)));
     float2 radial = (length(p) > 0.001) ? normalize(p) : float2(0.0, 0.0);
-    float2 refractDir = normalize(normal + radial * 0.25);
+    float depthMix = mix(0.28, 0.55, clamp(liftProgress, 0.0, 1.0));
+    float2 refractDir = normalize(normal + radial * depthMix);
 
     float2 baseUv = clamp(coord - refractDir * bend, float2(0.0), resolution);
 
-    // Subtle chromatic dispersion concentrated on the curved rim
-    float dispScale = chromaticAberration * (1.0 - edgeDist) * (1.0 - edgeDist);
-    float2 dispOffset = refractDir * (bend * 0.22 * dispScale);
+    // Zenith-calibrated perimeter spectral chromatic dispersion (strongest when lifted)
+    float cornerFactor = abs((p.x * p.y) / max(halfSize.x * halfSize.y, 1.0));
+    float dispScale = chromaticAberration * (1.0 - edgeDist) * (0.45 + 0.55 * cornerFactor);
+    half4 color;
+    if (dispScale > 0.004) {
+        float2 disp = refractDir * (bend * 0.28 * dispScale);
+        color = half4(0.0);
+        half4 red = content.eval(clamp(baseUv + disp, float2(0.0), resolution));
+        half4 orange = content.eval(clamp(baseUv + disp * (2.0 / 3.0), float2(0.0), resolution));
+        half4 yellow = content.eval(clamp(baseUv + disp * (1.0 / 3.0), float2(0.0), resolution));
+        half4 green = content.eval(baseUv);
+        half4 cyan = content.eval(clamp(baseUv - disp * (1.0 / 3.0), float2(0.0), resolution));
+        half4 blue = content.eval(clamp(baseUv - disp * (2.0 / 3.0), float2(0.0), resolution));
+        half4 purple = content.eval(clamp(baseUv - disp, float2(0.0), resolution));
 
-    half4 sampleR = content.eval(clamp(baseUv + dispOffset, float2(0.0), resolution));
-    half4 sampleG = content.eval(baseUv);
-    half4 sampleB = content.eval(clamp(baseUv - dispOffset, float2(0.0), resolution));
+        color.r = (red.r + orange.r + yellow.r) / 3.5 + purple.r / 7.0;
+        color.g = (yellow.g + green.g + cyan.g) / 3.5 + orange.g / 7.0;
+        color.b = (cyan.b + blue.b + purple.b) / 3.0;
+        color.a = (red.a + orange.a + yellow.a + green.a + cyan.a + blue.a + purple.a) / 7.0;
+    } else {
+        color = content.eval(baseUv);
+    }
 
-    half4 color = half4(sampleR.r, sampleG.g, sampleB.b, sampleG.a);
-
-    // Directional optical Fresnel bevel highlight (stronger top-left specular, softer bottom bounce)
-    float fresnel = pow(1.0 - edgeDist, 2.2);
-    float lightDir = clamp(-refractDir.y * 0.72 - refractDir.x * 0.28, 0.0, 1.0);
-    float bounceDir = clamp(refractDir.y * 0.55 + refractDir.x * 0.20, 0.0, 1.0);
-    float sheen = fresnel * specularIntensity * (lightDir * 0.85 + bounceDir * 0.30);
+    // Directional optical Fresnel bevel highlight (crisp top rim + soft bottom bounce)
+    float fresnel = pow(1.0 - edgeDist, mix(2.3, 1.85, clamp(liftProgress, 0.0, 1.0)));
+    float lightDir = clamp(-refractDir.y * 0.74 - refractDir.x * 0.26, 0.0, 1.0);
+    float bounceDir = clamp(refractDir.y * 0.58 + refractDir.x * 0.20, 0.0, 1.0);
+    float sheen = fresnel * specularIntensity * (lightDir * 0.88 + bounceDir * 0.34);
 
     color.rgb = clamp(color.rgb + half3(sheen), half3(0.0), half3(1.0));
     return color;
@@ -114,9 +131,11 @@ internal actual fun Modifier.platformOpticalConvexLensEffect(
     refractionStrengthPx: Float,
     chromaticAberration: Float,
     specularIntensity: Float,
+    liftProgress: Float,
 ): Modifier {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        // Android 10–12 lightweight fallback: zero RuntimeShader overhead; crystal bevels still draw cleanly.
+        // Android 10–12 lightweight fallback: zero RuntimeShader crash; crystal bevels,
+        // inner depth shadow, and dual-state elevation still render cleanly in drawWithContent.
         return this
     }
     return this.android13OpticalConvexLens(
@@ -126,6 +145,7 @@ internal actual fun Modifier.platformOpticalConvexLensEffect(
         refractionStrengthPx = refractionStrengthPx,
         chromaticAberration = chromaticAberration,
         specularIntensity = specularIntensity,
+        liftProgress = liftProgress,
     )
 }
 
@@ -138,6 +158,7 @@ private fun Modifier.android13OpticalConvexLens(
     refractionStrengthPx: Float,
     chromaticAberration: Float,
     specularIntensity: Float,
+    liftProgress: Float,
 ): Modifier {
     val density = LocalDensity.current
     var measuredSize by remember { mutableStateOf(Size.Zero) }
@@ -154,6 +175,7 @@ private fun Modifier.android13OpticalConvexLens(
         refractionStrengthPx,
         chromaticAberration,
         specularIntensity,
+        liftProgress,
     ) {
         if (measuredSize.width <= 1f || measuredSize.height <= 1f) {
             null
@@ -175,6 +197,7 @@ private fun Modifier.android13OpticalConvexLens(
             shader.setFloatUniform("refractionStrength", refractionStrengthPx)
             shader.setFloatUniform("chromaticAberration", chromaticAberration)
             shader.setFloatUniform("specularIntensity", specularIntensity)
+            shader.setFloatUniform("liftProgress", liftProgress.coerceIn(0f, 1f))
             RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
         }
     }

@@ -137,7 +137,39 @@ Para evitar recomposiciones masivas y simplificar firmas kilométricas:
 
 ---
 
-## 3. Convenciones de Nombres, Capas y Checklists al Crear una Feature
+## 3. Arquitectura Visual Dual v1.4 (`AppVisualTheme`) y Regla Estricta de Aislamiento
+
+Desde `release/v1.4`, SoundChord implementa una **Arquitectura Visual Dual** controlada globalmente desde `LocalSoundChordVisualConfig` (`sharedUi/.../ui/theme/SoundChordVisualConfig.kt`), que separa por completo ambos modos visuales sin parches cruzados ni sobreescrituras:
+
+### A. `AppVisualTheme.EDITORIAL_MINIMAL` (Modo por defecto — 0 % GPU/Blur/Shaders)
+Diseñado desde cero para máximo rendimiento y fluidez en dispositivos de gama baja/media (como Honor X7c), con fondos sólidos puros (`#FFFFFF` claro / `#000000` AMOLED oscuro) y separadores de `0.5.dp`:
+- **Paquete aislado exclusivo en `:app`:** `app/src/main/java/com/music/bitchord/ui/editorial/`
+  - `EditorialBottomChrome.kt` (`EditorialNavBar` + `EditorialMiniPlayerBar` con progreso superior de `1.5.dp`).
+  - `EditorialTopHeader.kt` (cabecera limpia con acceso integrado a Reconocimiento Musical/Shazam, Historial y Perfil).
+  - `EditorialHomeScreen.kt`, `EditorialExploreScreen.kt`, `EditorialRadioScreen.kt`, `EditorialLibraryScreen.kt`, `EditorialSearchScreen.kt` (conectados a los mismos ViewModels y datos de SoundChord sin heredar ni parchar componentes de Liquid Glass).
+- **Reproductor dedicado en `:sharedUi`:** `sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/EditorialMinimalPlayer.kt`.
+- **Invariante obligatorio:** **0 % de nodos GPU `Haze` / `RuntimeShader` AGSL / `LayerBackdrop` / `glassJelly`** activos cuando `visualTheme == AppVisualTheme.EDITORIAL_MINIMAL`. Nunca introducir lógica ni modificadores de cristal dentro de `ui/editorial/` ni parchar pantallas de `LIQUID_GLASS` con condicionales para simular el tema Editorial.
+
+### B. `AppVisualTheme.LIQUID_GLASS` (Motor Óptico AGSL Portado de Zenith)
+Activado **estrictamente** cuando `LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS`, calibrado mediante `LiquidGlassClarity` (`CRYSTAL`, `BALANCED`, `FROSTED`) y con fallback ligero automático para Android 10–12 (API 29–32):
+- **Núcleo óptico KMP (`:sharedUi`):**
+  - `OpticalLiquidGlassLens.kt` / `OpticalLiquidGlassLens.android.kt` / `OpticalLiquidGlassLens.jvm.kt`: shader AGSL de doble estado (reposo `0.45f` ↔ elevado `1.0f`, dispersión cromática perimetral y presets `FLOATING_BAR`, `SELECTION_PILL`, `MENU_PANEL`, `PLAYER_CONTROL`).
+  - `LyricsGlassHook.kt`: puentes públicos `LocalLyricsGlassDisc` y `LocalLyricsGlassSource` para los discos flotantes de `PlayerLyrics.kt` (provistos por `PlayerSheetContainer.kt` sin añadir código a `MainActivity.kt`).
+- **Componentes ópticos en `:app` (`ui/components/`):**
+  - `OpticalGlassBottomBar.kt` (lente de navegación arrastrable con estiramiento por velocidad, zoom de icono y colapso en 3 piezas al hacer scroll + `opticalGlassBackdropSurface`).
+  - `LiquidGlass.kt` & `backdrop/effects/Lens.kt` (captura de `LocalAppBackdrop` con aberración cromática calibrada).
+  - `LiquidThemeSelector.kt` & `GlassSegmentedControl.kt` (selectores segmentados con lente refractiva deslizante para Ajustes).
+  - `IosSlider.kt`, `IosSwitch.kt` & `DampedDragAnimation.kt` (sliders y switches con pulgar/lente de cristal).
+  - `GlassJelly.kt` (respuesta táctil elástica en botones circulares y cápsulas de cristal).
+  - `LyricsGlassDisc.kt` (discos circulares translúcidos que refractan la lista de letras en vivo).
+  - `FrostedTopBar.kt`, `FrostedMenus.kt`, `IosMenu.kt`, `AccountProfileSelector.kt` y `RecognitionFab.kt` (`:soundchord:features`) integrados con contenedores ópticos solo bajo `LIQUID_GLASS`.
+
+### Regla de Enrutamiento Limpio
+El cambio entre ambos temas ocurre únicamente en los hosts de nivel superior (`AppNavigationHost.kt`, `PlayerSheetContainer.kt`, `FrostedMenus.kt` y controles atómicos de `SettingsSheet.kt`), nunca mezclando árboles de `ui/editorial/` con shaders de `LIQUID_GLASS`.
+
+---
+
+## 4. Convenciones de Nombres, Capas y Checklists al Crear una Feature
 
 ### Dónde Ubicar los Archivos
 
@@ -184,4 +216,6 @@ Antes de dar por finalizada la creación de una feature, verificar cada punto:
 - [ ] **Desacoplamiento de UI en AppNavigationHost:** ¿La pantalla se ensambla dentro de `AppNavigationHost.kt` (o `GlobalSheetsHost.kt` para modales) y **NO** dentro de `MainActivity.kt`?
 - [ ] **Protección del límite JVM de 64 KB:** ¿`MainActivity.kt` permanece por debajo de 950 líneas sin bloques extensos de UI ni estados sueltos añadidos a `BitChordApp`?
 - [ ] **Inmutabilidad en Holders:** Si se transmiten estados entre hosts, ¿están empaquetados en clases `@Immutable` en `BitChordAppHolders.kt`?
+- [ ] **Aislamiento Dual v1.4:** ¿Todo efecto AGSL/Haze/Backdrop/Jelly está estrictamente condicionado a `LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS`, dejando `ui/editorial/` y `EditorialMinimalPlayer.kt` con 0 % de sobrecarga GPU?
+- [ ] **Visibilidad entre módulos (`:sharedUi` ↔ `:app`):** ¿Los hooks/constantes usados desde `:app` en `:sharedUi` están declarados como `public` (nunca `internal`)?
 - [ ] **Compilación:** Nunca ejecutar `./gradlew` desde scripts de terminal; el usuario compila directamente desde Android Studio.

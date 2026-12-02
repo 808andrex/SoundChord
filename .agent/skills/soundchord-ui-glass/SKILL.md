@@ -9,10 +9,31 @@ Reglas y patrones visuales obligatorios para el desarrollo y diseño de cualquie
 
 ---
 
-## 1. Menús Flotantes Esmerilados (`FrostedMenus.kt` / `IosMenu.kt`)
-Todo menú contextual desplegable (menús de ordenamiento, opciones de playlist/álbum `BrowseActionsMenu`, opciones de canción `SongActionsMenu`, emisoras `StationActionsMenu`, etc.) debe seguir el patrón de popover esmerilado flotante:
-- **Contenedor y Superficie:** Usar `FrostedMenuPanel` o `IosMenuPopover` con efecto blur/haze (`HazeMaterials.thin` o `optimizedHazeEffect`).
-- **Geometría y Bordes:** Esquinas fuertemente redondeadas continuas (`RoundedCornerShape(24.dp)` a `30.dp`), con borde sutil translúcido de `0.5.dp` (`Color.White.copy(alpha = 0.14f)` en oscuro o `colors.rim`).
+## 0. Arquitectura Visual Dual v1.4 (`EDITORIAL_MINIMAL` vs `LIQUID_GLASS`)
+
+SoundChord opera dos temas visuales completamente independientes controlados por `LocalSoundChordVisualConfig.current.visualTheme`:
+
+- **`AppVisualTheme.EDITORIAL_MINIMAL` (Aislado, 0 % GPU):**
+  - Reside exclusivamente en `app/src/main/java/com/music/bitchord/ui/editorial/` (`EditorialBottomChrome.kt`, `EditorialTopHeader.kt`, `EditorialHomeScreen.kt`, `EditorialExploreScreen.kt`, `EditorialRadioScreen.kt`, `EditorialLibraryScreen.kt`, `EditorialSearchScreen.kt`) y `sharedUi/.../ui/player/EditorialMinimalPlayer.kt`.
+  - Superficies sólidas puras (`#FFFFFF` claro / `#000000` AMOLED oscuro), bordes `0.5.dp`, **cero** `Haze`, **cero** `LayerBackdrop`, **cero** shaders AGSL y **cero** `glassJelly`.
+  - **Regla estricta:** Jamás inyectar modificadores de Liquid Glass en `ui/editorial/` ni reintroducir parches condicionales de Editorial en pantallas exclusivas de Liquid Glass.
+
+- **`AppVisualTheme.LIQUID_GLASS` (Motor Óptico AGSL Portado de Zenith):**
+  - Todo shader AGSL (`OpticalLiquidGlassLens`, `opticalGlassBackdropSurface`, `liquidGlass`, `LyricsGlassDisc`, `LiquidThemeSelector`, `GlassSegmentedControl`, `IosSlider`, `GlassJelly`) debe comprobar explícitamente `LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS`.
+  - Calibración de claridad sin saturar Ajustes con sliders técnicos: 3 presets (`LiquidGlassClarity.CRYSTAL`, `BALANCED`, `FROSTED`) más fallback ligero sin `RuntimeShader` en Android 10–12.
+  - **Componentes ópticos clave en `LIQUID_GLASS`:**
+    - **Barra inferior flotante (`OpticalGlassBottomBar.kt`):** Lente seleccionable arrastrable (`1.08f`, estiramiento por velocidad, zoom de icono `1.15f`) y modo colapsado en 3 piezas al hacer scroll.
+    - **Botón flotante de Reconocimiento Musical (`RecognitionFab.kt` + `FrostedMenus.kt`):** Círculo cristalino real (`OpticalLensPreset.PLAYER_CONTROL` + `opticalGlassBackdropSurface` + `glassJelly`) que deja refractar el color de las portadas detrás (prohibido fondo gris sólido opaco en `LIQUID_GLASS`).
+    - **Cabeceras y perfil (`FrostedTopBar.kt` + `DetailScreen.kt`):** Botón circular `<` con `glassJelly`, cápsula superior derecha de Historial + Perfil con crecimiento *spring* anclado a la derecha y `avatarFill`, y despliegue `DetailActionReveal` (Compartir, Buscar, Ordenar, `...`, `X`) en álbumes y playlists.
+    - **Ajustes (`SettingsSheet.kt`):** `LiquidThemeSelector` para Tema, `GlassSegmentedControl` para todos los selectores segmentados (`Output precision`, etc.) e `IosSlider` con pulgar/lente refractivo para `Crossfade` y sliders de Ajustes.
+    - **Letras del reproductor (`PlayerLyrics.kt` + `LyricsGlassDisc.kt`):** Discos circulares flotantes sobre la barra de progreso que refractan la lista de letras en vivo (`LocalLyricsGlassSource` / `LocalLyricsGlassDisc`).
+
+---
+
+## 1. Menús Flotantes Esmerilados y Ópticos (`FrostedMenus.kt` / `IosMenu.kt`)
+Todo menú contextual o de ordenamiento (*Orden predeterminado*, *Alfabético (A a Z)*, *Alfabético (Z a A)*, opciones de biblioteca `FrostedLibrarySortMenu`, playlists/álbumes `BrowseActionsMenu`, canciones `SongActionsMenu`, emisoras `StationActionsMenu`, etc.) debe evitar contenedores grises opacos de Material (`DropdownMenu` estándar) bajo `LIQUID_GLASS`:
+- **Contenedor y Superficie (`LIQUID_GLASS`):** Usar `FrostedMenuPanel` (`opticalGlassBackdropSurface` con `OpticalLensPreset.MENU_PANEL`) o `IosMenuPopover` (`iosMenuPanel` con `LocalAppBackdrop` + lente AGSL refractiva y borde especular iluminado).
+- **Geometría y Bordes:** Esquinas redondeadas de `20.dp` (`RoundedCornerShape(20.dp)`) en paneles de menú bajo `LIQUID_GLASS`, con borde especular iluminado y sombra difusa suave; bajo `EDITORIAL_MINIMAL`, superficie sólida (`visualConfig.solidBarSurface`) con borde hairline `0.5.dp`.
 - **Distribución de Filas:** Altura mínima generosa (`minHeight = 44.dp`), espaciado horizontal de `12.dp` a `20.dp` y tipografía legible (`bodyLarge`).
 - **Alineación de Iconos:**
   - En menús de acciones: icono descriptivo a la izquierda alineado limpiamente con el texto.

@@ -17,6 +17,7 @@ import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LiquidGlassClarity
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 
@@ -605,6 +606,9 @@ object AppSettings {
      * Defaults to [AppVisualTheme.EDITORIAL_MINIMAL] for zero GPU blur cost on low-end devices.
      */
     val visualTheme = MutableStateFlow(AppVisualTheme.EDITORIAL_MINIMAL)
+
+    /** Calibrated clarity preset exclusively for [AppVisualTheme.LIQUID_GLASS]. */
+    val liquidGlassClarity = MutableStateFlow(LiquidGlassClarity.BALANCED)
 
     /** Derived compatibility flow: true under [AppVisualTheme.EDITORIAL_MINIMAL], false under [AppVisualTheme.LIQUID_GLASS]. */
     val reduceDynamicBlur = MutableStateFlow(true)
@@ -1247,6 +1251,9 @@ object AppSettings {
         visualTheme.value = runCatching {
             AppVisualTheme.valueOf(prefs.getString(KEY_VISUAL_THEME, null).orEmpty())
         }.getOrDefault(AppVisualTheme.EDITORIAL_MINIMAL)
+        liquidGlassClarity.value = runCatching {
+            LiquidGlassClarity.valueOf(prefs.getString(KEY_LIQUID_GLASS_CLARITY, null).orEmpty())
+        }.getOrDefault(LiquidGlassClarity.BALANCED)
         syncVisualThemeFlags(visualTheme.value)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
@@ -1848,6 +1855,11 @@ object AppSettings {
 
     fun setLiquidGlass(value: Boolean) {
         setVisualTheme(if (value) AppVisualTheme.LIQUID_GLASS else AppVisualTheme.EDITORIAL_MINIMAL)
+    }
+
+    fun setLiquidGlassClarity(clarity: LiquidGlassClarity) {
+        liquidGlassClarity.value = clarity
+        prefs.edit().putString(KEY_LIQUID_GLASS_CLARITY, clarity.name).apply()
     }
 
     fun setHighPerformanceMode(value: Boolean) {
@@ -2691,6 +2703,7 @@ object AppSettings {
     private const val KEY_AUTO_UPDATE_CHECK = "auto_update_check"
     private const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"
     private const val KEY_VISUAL_THEME = "app_visual_theme"
+    private const val KEY_LIQUID_GLASS_CLARITY = "liquid_glass_clarity"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"

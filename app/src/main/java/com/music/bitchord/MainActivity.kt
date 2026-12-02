@@ -509,6 +509,7 @@ class MainActivity : AppCompatActivity() {
             val accentColor by AppSettings.accentColor.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val visualTheme by AppSettings.visualTheme.collectAsStateWithLifecycle()
+            val liquidGlassClarity by AppSettings.liquidGlassClarity.collectAsStateWithLifecycle()
             val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
@@ -521,12 +522,13 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            val visualConfig = remember(visualTheme, darkTheme, reduceMotion) {
+            val visualConfig = remember(visualTheme, darkTheme, reduceMotion, liquidGlassClarity) {
                 SoundChordVisualConfig(
                     visualTheme = visualTheme,
                     darkTheme = darkTheme,
                     reduceMotion = reduceMotion,
                     glassSupported = isGlassSupported(),
+                    glassClarity = liquidGlassClarity,
                 )
             }
             BitChordTheme(

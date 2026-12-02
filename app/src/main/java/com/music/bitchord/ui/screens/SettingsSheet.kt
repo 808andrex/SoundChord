@@ -92,6 +92,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import com.music.bitchord.ui.components.IosSlider
 import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -143,6 +144,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import com.music.bitchord.ui.components.GlassSegmentedControl
+import com.music.bitchord.ui.components.LiquidThemeSelector
 import com.music.bitchord.ui.components.PillSegmentedControl
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.components.languageDisplayNameRes
@@ -152,6 +155,8 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LiquidGlassClarity
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.NerdStats
@@ -246,6 +251,7 @@ fun SettingsScreen(
     val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val visualTheme by AppSettings.visualTheme.collectAsStateWithLifecycle()
+    val liquidGlassClarity by AppSettings.liquidGlassClarity.collectAsStateWithLifecycle()
     val liquidGlassSupported = isGlassSupported()
     val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
     val coverSlide by AppSettings.coverSlideAnimation.collectAsStateWithLifecycle()
@@ -1886,12 +1892,20 @@ fun SettingsScreen(
             val themeTitle = stringResource(R.string.theme)
             row(themeTitle, "dark mode", "light mode") {
                 SettingsRow(icon = Icons.Rounded.Brightness4, title = themeTitle)
-                SegmentedControl(
-                    options = ThemeMode.entries.map { it.localizedLabel() },
-                    selectedIndex = ThemeMode.entries.indexOf(theme),
-                    onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
-                    modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                )
+                if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+                    LiquidThemeSelector(
+                        selectedTheme = theme,
+                        onThemeSelected = { AppSettings.setThemeMode(it) },
+                        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                } else {
+                    SegmentedControl(
+                        options = ThemeMode.entries.map { it.localizedLabel() },
+                        selectedIndex = ThemeMode.entries.indexOf(theme),
+                        onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
+                        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                }
             }
             val fontTitle = stringResource(R.string.font)
             row(fontTitle, "typeface", "sf pro", "legacy") {
@@ -2020,13 +2034,23 @@ fun SettingsScreen(
         ) {
             val editorialTitle = stringResource(R.string.visual_theme_editorial_minimal)
             val liquidTitle = stringResource(R.string.visual_theme_liquid_glass)
-            row("$editorialTitle $liquidTitle", "visual", "style", "estilo", "editorial", "minimal", "liquid", "glass", "blur", "amoled") {
-                VisualThemeSelectorRow(
-                    selected = visualTheme,
-                    liquidGlassSupported = liquidGlassSupported,
-                    onSelect = AppSettings::setVisualTheme,
+            row("$editorialTitle $liquidTitle", "visual", "style", "estilo", "editorial", "minimal", "liquid", "glass", "blur", "amoled", "crystal", "cristalino", "frosted", "esmerilado") {
+                Column(
                     modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 14.dp),
-                )
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    VisualThemeSelectorRow(
+                        selected = visualTheme,
+                        liquidGlassSupported = liquidGlassSupported,
+                        onSelect = AppSettings::setVisualTheme,
+                    )
+                    if (visualTheme == AppVisualTheme.LIQUID_GLASS && liquidGlassSupported) {
+                        LiquidGlassClarityChipRow(
+                            selected = liquidGlassClarity,
+                            onSelect = AppSettings::setLiquidGlassClarity,
+                        )
+                    }
+                }
             }
             val reduceMotionTitle = stringResource(R.string.visual_theme_reduce_motion)
             row(reduceMotionTitle, "motion", "animation", "movimiento", "animaciones", "performance", "rendimiento") {
@@ -3819,24 +3843,35 @@ internal fun SliderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
-            value = sliderValue,
-            onValueChange = onSliderValue,
-            valueRange = valueRange,
-            steps = steps,
-            colors = colors,
-            // Bare track: the step ticks and the end-stop dot are noise when the
-            // value is already spelled out on the line above.
-            track = { state ->
-                SliderDefaults.Track(
-                    sliderState = state,
-                    colors = colors,
-                    drawStopIndicator = null,
-                    drawTick = { _, _ -> },
-                )
-            },
-            modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
-        )
+        if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+            IosSlider(
+                value = sliderValue,
+                onValueChange = onSliderValue,
+                valueRange = valueRange,
+                steps = steps,
+                activeColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
+            )
+        } else {
+            Slider(
+                value = sliderValue,
+                onValueChange = onSliderValue,
+                valueRange = valueRange,
+                steps = steps,
+                colors = colors,
+                // Bare track: the step ticks and the end-stop dot are noise when the
+                // value is already spelled out on the line above.
+                track = { state ->
+                    SliderDefaults.Track(
+                        sliderState = state,
+                        colors = colors,
+                        drawStopIndicator = null,
+                        drawTick = { _, _ -> },
+                    )
+                },
+                modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
+            )
+        }
     }
 }
 
@@ -3875,7 +3910,11 @@ internal fun SegmentedControl(
     enabled: Boolean = true,
     disabled: Set<Int> = emptySet(),
 ) {
-    PillSegmentedControl(options, selectedIndex, onSelect, modifier, enabled, disabled)
+    if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+        GlassSegmentedControl(options, selectedIndex, onSelect, modifier, enabled, disabled)
+    } else {
+        PillSegmentedControl(options, selectedIndex, onSelect, modifier, enabled, disabled)
+    }
 }
 
 // ---- Pages ------------------------------------------------------------------
@@ -4326,6 +4365,85 @@ private fun VisualThemeSelectorRow(
             onClick = { onSelect(AppVisualTheme.LIQUID_GLASS) },
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/**
+ * Compact 3-chip optical clarity preset row shown exclusively when [AppVisualTheme.LIQUID_GLASS]
+ * is selected (Crystal / Balanced / Frosted), avoiding technical slider clutter while keeping
+ * [AppVisualTheme.EDITORIAL_MINIMAL] at 0% GPU cost.
+ */
+@Composable
+private fun LiquidGlassClarityChipRow(
+    selected: LiquidGlassClarity,
+    onSelect: (LiquidGlassClarity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val chipShape = RoundedCornerShape(percent = 50)
+    val options = listOf(
+        LiquidGlassClarity.CRYSTAL to stringResource(R.string.liquid_glass_clarity_crystal),
+        LiquidGlassClarity.BALANCED to stringResource(R.string.liquid_glass_clarity_balanced),
+        LiquidGlassClarity.FROSTED to stringResource(R.string.liquid_glass_clarity_frosted),
+    )
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (clarity, label) ->
+            val active = clarity == selected
+            val bgColor by animateColorAsState(
+                targetValue = if (active) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.55f)
+                },
+                animationSpec = tween(160),
+                label = "glassClarityChipBg",
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                },
+                animationSpec = tween(160),
+                label = "glassClarityChipBorder",
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = tween(160),
+                label = "glassClarityChipText",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(chipShape)
+                    .background(bgColor)
+                    .border(
+                        width = if (active) 1.dp else 0.5.dp,
+                        color = borderColor,
+                        shape = chipShape,
+                    )
+                    .clickable { onSelect(clarity) }
+                    .padding(vertical = 8.dp, horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

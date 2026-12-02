@@ -18,6 +18,52 @@ enum class AppVisualTheme {
 }
 
 /**
+ * Calibrated clarity presets exclusively for [AppVisualTheme.LIQUID_GLASS],
+ * ported from Zenith's `GlassClarity` & `GlassPreset.DEFAULT` tuning without exposing
+ * dozens of technical sliders.
+ *
+ * Ignored completely under [AppVisualTheme.EDITORIAL_MINIMAL] (0% GPU blur/shader cost).
+ */
+enum class LiquidGlassClarity(
+    val tintScale: Float,
+    val blurScale: Float,
+    val saturation: Float,
+    val resolutionScale: Float,
+    val lensScale: Float,
+    val chromaticStrength: Float,
+) {
+    /** Crystal-clear optical glass: ultra-light blur, crisp curved refraction, zero gray mud. */
+    CRYSTAL(
+        tintScale = 0.55f,
+        blurScale = 0.25f,
+        saturation = 1.42f,
+        resolutionScale = 0.65f,
+        lensScale = 0.85f,
+        chromaticStrength = 0.14f,
+    ),
+
+    /** Zenith-calibrated default balance between live backdrop refraction and legibility. */
+    BALANCED(
+        tintScale = 1.0f,
+        blurScale = 0.72f,
+        saturation = 1.50f,
+        resolutionScale = 0.38f,
+        lensScale = 1.0f,
+        chromaticStrength = 0.22f,
+    ),
+
+    /** Richer frosted translucency for maximum contrast over bright/busy artwork. */
+    FROSTED(
+        tintScale = 1.45f,
+        blurScale = 1.32f,
+        saturation = 1.50f,
+        resolutionScale = 0.33f,
+        lensScale = 1.0f,
+        chromaticStrength = 0.18f,
+    ),
+}
+
+/**
  * Centralized visual & GPU performance configuration provided from the root theme
  * ([LocalSoundChordVisualConfig]).
  */
@@ -27,6 +73,7 @@ data class SoundChordVisualConfig(
     val darkTheme: Boolean = false,
     val reduceMotion: Boolean = false,
     val glassSupported: Boolean = false,
+    val glassClarity: LiquidGlassClarity = LiquidGlassClarity.BALANCED,
 ) {
     /** True when the zero-blur Editorial Minimal mode is active. */
     val isEditorialMinimal: Boolean

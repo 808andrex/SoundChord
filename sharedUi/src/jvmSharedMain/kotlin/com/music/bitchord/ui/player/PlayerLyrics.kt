@@ -1,7 +1,10 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -52,6 +55,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -135,12 +140,16 @@ import com.music.bitchord.data.lyrics.LyricAlignment
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.lyrics.translationLanguageName
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.graphics.fadingEdges
 import com.music.bitchord.ui.rememberIsForeground
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1456,6 +1465,47 @@ private fun ContentDrawScope.sweepTo(
 }
 
 /**
+ * Zenith's floating circular Liquid Glass disc modifier for the player lyrics
+ * controls (globe/provider selector, romanize, translate).
+ *
+ * Strictly active only when [AppVisualTheme.LIQUID_GLASS] is selected: uses
+ * [LocalLyricsGlassDisc] (Android 12/13+ `LayerBackdrop` rim refraction + `glassJelly`)
+ * when provided, or falls back to [opticalLiquidGlassLens] on Android 10–12.
+ * Under [AppVisualTheme.EDITORIAL_MINIMAL], returns `null` so callers draw the
+ * lightweight flat translucent circle with zero GPU shader/blur overhead.
+ */
+@Composable
+internal fun Modifier.lyricsGlassDisc(
+    active: Boolean,
+    interaction: MutableInteractionSource,
+): Modifier? {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS) return null
+    val appGlass = LocalLyricsGlassDisc.current?.invoke(active)
+    if (appGlass != null) {
+        return this.then(appGlass)
+    }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = tween(durationMillis = 140),
+        label = "lyricGlassPress",
+    )
+    return this
+        .graphicsLayer {
+            scaleX = press
+            scaleY = press
+        }
+        .clip(CircleShape)
+        .opticalLiquidGlassLens(
+            shape = CircleShape,
+            preset = OpticalLensPreset.PLAYER_CONTROL,
+            isLifted = active || pressed,
+            tintOverride = Color.White.copy(alpha = if (active) 0.24f else 0.14f),
+        )
+}
+
+/**
  * The translate control, sized and lit like every other disc in the player —
  * see [CircleGlyph]. Its own composable rather than a [CircleGlyph] call
  * because it has a fourth state the others do not: a request in flight, which
@@ -1475,6 +1525,8 @@ internal fun TranslationToggleButton(
         active -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
         else -> chromeWhite(0.78f)
     }
+    val interaction = remember { MutableInteractionSource() }
+    val glassDisc = Modifier.lyricsGlassDisc(active = active, interaction = interaction)
     val discAlpha by animateFloatAsState(
         targetValue = if (active) 0.34f else 0.18f,
         label = "translateDisc",
@@ -1482,12 +1534,15 @@ internal fun TranslationToggleButton(
     Box(
         modifier = Modifier
             .size(34.dp)
-            .clip(CircleShape)
-            .additiveChrome(chrome)
-            .background(Color.White.copy(alpha = discAlpha))
+            .then(
+                glassDisc ?: Modifier
+                    .clip(CircleShape)
+                    .additiveChrome(chrome)
+                    .background(Color.White.copy(alpha = discAlpha)),
+            )
             .clickable(
                 enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
             ),
@@ -1513,55 +1568,170 @@ internal fun TranslationToggleButton(
     }
 }
 
-/** The left-hand companion to [TranslationToggleButton], producing Latin script. */
+/** The left-hand companion to [TranslationToggleButton], producing Latin script and (in Liquid Glass) fanning out lyrics source selection. */
 @Composable
 internal fun RomanizationToggleButton(
     state: LyricsTranslationUiState,
     showingRomanization: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    onProviders: (() -> Unit)? = null,
+    menuEnabled: Boolean = true,
 ) {
-    val active = showingRomanization || state is LyricsTranslationUiState.Loading
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val fanEnabled = isLiquidGlass && onProviders != null
+    var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded, menuEnabled, fanEnabled) {
+        if (!menuEnabled || !fanEnabled) {
+            expanded = false
+        } else if (expanded) {
+            delay(4_000)
+            expanded = false
+        }
+    }
+    val loading = state is LyricsTranslationUiState.Loading
+    val romanizeActive = showingRomanization || loading
+    val globeActive = romanizeActive || expanded
     val chrome = LocalPlayerChrome.current
-    val tint = when {
-        !enabled || state is LyricsTranslationUiState.SameLanguage -> chromeWhite(0.42f)
-        active -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
+    val globeTint = when {
+        !fanEnabled && (!enabled || state is LyricsTranslationUiState.SameLanguage) -> chromeWhite(0.42f)
+        globeActive -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
         else -> chromeWhite(0.78f)
     }
+    val romanizeTint = when {
+        !enabled || state is LyricsTranslationUiState.SameLanguage -> chromeWhite(0.42f)
+        romanizeActive -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
+        else -> chromeWhite(0.78f)
+    }
+    val globeInteraction = remember { MutableInteractionSource() }
+    val romanizeInteraction = remember { MutableInteractionSource() }
+    val providerInteraction = remember { MutableInteractionSource() }
+    val globeGlass = Modifier.lyricsGlassDisc(active = globeActive, interaction = globeInteraction)
     val discAlpha by animateFloatAsState(
-        targetValue = if (active) 0.34f else 0.18f,
+        targetValue = if (globeActive) 0.34f else 0.18f,
         label = "romanizeDisc",
     )
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .additiveChrome(chrome)
-            .background(Color.White.copy(alpha = discAlpha))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (state is LyricsTranslationUiState.Loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = tint,
-                strokeWidth = 1.7.dp,
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Language,
-                contentDescription = stringResource(
-                    if (showingRomanization) Res.string.show_original_lyrics
-                    else Res.string.romanize_lyrics,
-                ),
-                tint = tint,
-                modifier = Modifier.size(19.dp),
-            )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .then(
+                    globeGlass ?: Modifier
+                        .clip(CircleShape)
+                        .additiveChrome(chrome)
+                        .background(Color.White.copy(alpha = discAlpha)),
+                )
+                .clickable(
+                    enabled = if (fanEnabled) menuEnabled else enabled,
+                    interactionSource = globeInteraction,
+                    indication = null,
+                ) {
+                    if (fanEnabled) {
+                        expanded = !expanded
+                    } else {
+                        onClick()
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loading && !expanded) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = globeTint,
+                    strokeWidth = 1.7.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = stringResource(
+                        if (showingRomanization) Res.string.show_original_lyrics
+                        else Res.string.romanize_lyrics,
+                    ),
+                    tint = globeTint,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
+        if (fanEnabled) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(160)) + expandHorizontally(tween(200)),
+                exit = fadeOut(tween(120)) + shrinkHorizontally(tween(160)),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(8.dp))
+                    val romanizeGlass = Modifier.lyricsGlassDisc(
+                        active = romanizeActive,
+                        interaction = romanizeInteraction,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .then(
+                                romanizeGlass ?: Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.18f)),
+                            )
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = romanizeInteraction,
+                                indication = null,
+                            ) {
+                                expanded = false
+                                onClick()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = romanizeTint,
+                                strokeWidth = 1.7.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.SortByAlpha,
+                                contentDescription = stringResource(
+                                    if (showingRomanization) Res.string.show_original_lyrics
+                                    else Res.string.romanize_lyrics,
+                                ),
+                                tint = romanizeTint,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    val providerGlass = Modifier.lyricsGlassDisc(
+                        active = false,
+                        interaction = providerInteraction,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .then(
+                                providerGlass ?: Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.18f)),
+                            )
+                            .clickable(
+                                interactionSource = providerInteraction,
+                                indication = null,
+                            ) {
+                                expanded = false
+                                onProviders.invoke()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = stringResource(Res.string.lyrics_provider_current),
+                            tint = chromeWhite(0.84f),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -2046,9 +2216,10 @@ internal fun LyricsPanel(
         return
     }
 
+    val lyricsGlassModifier = LocalLyricsGlassSource.current?.invoke(modifier) ?: modifier
     LazyColumn(
         state = listState,
-        modifier = modifier
+        modifier = lyricsGlassModifier
             .bleedHorizontally(PLAYER_GUTTER)
             .nestedScroll(controlsOnScroll)
             .nestedScroll(keepScroll)
