@@ -170,19 +170,19 @@ jobs:
 
           {
             if [ -n "${FEAT_LINES}" ]; then
-              printf '### Nuevas funciones\n\n%s\n' "${FEAT_LINES}"
+              printf "### Nuevas funciones / What's New\n\n%s\n" "${FEAT_LINES}"
             fi
             if [ -n "${FIX_LINES}" ]; then
-              printf '### Correcciones\n\n%s\n' "${FIX_LINES}"
+              printf '### Correcciones / Bug Fixes\n\n%s\n' "${FIX_LINES}"
             fi
             if [ -n "${PERF_UI_LINES}" ]; then
-              printf '### Rendimiento y Diseño\n\n%s\n' "${PERF_UI_LINES}"
+              printf '### Rendimiento y Diseño / Performance & UI\n\n%s\n' "${PERF_UI_LINES}"
             fi
             if [ -n "${MAINT_LINES}" ]; then
-              printf '### Mantenimiento y CI\n\n%s\n' "${MAINT_LINES}"
+              printf '### Mantenimiento y CI / Maintenance & CI\n\n%s\n' "${MAINT_LINES}"
             fi
             if [ -n "${OTHER_LINES}" ]; then
-              printf '### Otros cambios\n\n%s\n' "${OTHER_LINES}"
+              printf '### Otros cambios / Other Changes\n\n%s\n' "${OTHER_LINES}"
             fi
 
             if [ -n "${PREV_TAG}" ]; then
