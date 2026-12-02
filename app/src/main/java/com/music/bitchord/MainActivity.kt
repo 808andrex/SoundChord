@@ -67,11 +67,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Radio
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -1121,11 +1116,11 @@ private fun BitChordApp(
     val radioLabel = stringResource(com.soundchord.features.R.string.radio_name)
     val tabs = remember(homeLabel, exploreLabel, radioLabel, libraryLabel, searchLabel) {
         listOf(
-            BottomTab(homeLabel, BitChordIcons.Home, Icons.Outlined.Home),
-            BottomTab(exploreLabel, BitChordIcons.TabExplore, Icons.Outlined.Explore),
-            BottomTab(radioLabel, SoundChordIcons.TabRadio, Icons.Outlined.Radio),
-            BottomTab(libraryLabel, BitChordIcons.TabLibrary, Icons.Outlined.LibraryMusic),
-            BottomTab(searchLabel, BitChordIcons.TabSearch, Icons.Outlined.Search),
+            BottomTab(homeLabel, BitChordIcons.Home),
+            BottomTab(exploreLabel, BitChordIcons.TabExplore),
+            BottomTab(radioLabel, SoundChordIcons.TabRadio),
+            BottomTab(libraryLabel, BitChordIcons.TabLibrary),
+            BottomTab(searchLabel, BitChordIcons.TabSearch),
         )
     }
 
@@ -2729,6 +2724,7 @@ private fun BitChordAppContent(
                         onChooseSourceQuality = { actions.onChoosingSourceQualityChange(it) },
                         onExplainOutdatedAddon = { actions.onExplainingOutdatedAddonChange(it) },
                         onShowAccountSelector = { actions.onShowAccountSelectorChange(true) },
+                        onOpenRecognition = { actions.onRecognitionOpenChange(true) },
                         onClearRecognitionHistoryConfirmation = { actions.onShowRecognitionHistoryClearConfirmationChange(it) },
                         onClearRadioHistoryConfirmation = { actions.onShowRadioHistoryClearConfirmationChange(it) },
                         onDetailSearchingChange = actions.onDetailSearchingChange,
@@ -2784,6 +2780,8 @@ private fun BitChordAppContent(
                         playerSong = playerState.playerSong,
                         isPlaying = playerState.player.isPlaying,
                         playPauseBusy = playerState.playPauseBusy,
+                        playbackPosition = playerState.player.position,
+                        durationMs = playerState.player.durationMs,
                         controlsLocked = playerState.controlsLocked,
                         reducePlayerMotion = playerState.reducePlayerMotion,
                         queueNotice = playerState.queueNotice,

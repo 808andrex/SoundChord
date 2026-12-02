@@ -13,6 +13,8 @@ import com.music.bitchord.playback.clearUserQueueWithUndo
 import com.music.bitchord.playback.undoQueueEdit
 import com.music.bitchord.ui.components.QueuePlaylistPicker
 import com.music.bitchord.ui.components.OpticalGlassBottomBar
+import com.music.bitchord.ui.editorial.EditorialBottomChrome
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.player.QueueBulkAction
 import com.music.bitchord.download.DownloadTarget
@@ -92,6 +94,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.playback.PlayerState
 import com.music.bitchord.playback.QueueCoordinator
 import com.music.bitchord.playback.QueueSource
@@ -106,11 +109,8 @@ import com.music.bitchord.ui.components.isMusicVideoCandidate
 import com.music.bitchord.ui.components.BottomTab
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.FLOATING_BAR_MAX_WIDTH
-import com.music.bitchord.ui.components.FloatingBottomBar
-import com.music.bitchord.ui.components.GlassNavBar
 import com.music.bitchord.ui.components.HeldItem
 import com.music.bitchord.ui.components.IosMenuPopover
-import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.ui.components.QueueActionNoticeHost
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -147,6 +147,8 @@ data class BottomPlayerBarState(
     val isLoading: Boolean,
     val controlsLocked: Boolean,
     val reducePlayerMotion: Boolean,
+    val playbackPosition: PlaybackPosition = PlaybackPosition(),
+    val durationMs: Long = 0L,
     val accentColor: Color = Color.Unspecified,
 )
 
@@ -161,6 +163,8 @@ internal fun rememberBottomPlayerBarState(
     isLoading: Boolean,
     controlsLocked: Boolean,
     reducePlayerMotion: Boolean,
+    playbackPosition: PlaybackPosition = remember { PlaybackPosition() },
+    durationMs: Long = 0L,
     accentColor: Color = MaterialTheme.colorScheme.primary,
 ): BottomPlayerBarState = remember(
     glassActive,
@@ -172,6 +176,8 @@ internal fun rememberBottomPlayerBarState(
     isLoading,
     controlsLocked,
     reducePlayerMotion,
+    playbackPosition,
+    durationMs,
     accentColor,
 ) {
     BottomPlayerBarState(
@@ -184,6 +190,8 @@ internal fun rememberBottomPlayerBarState(
         isLoading = isLoading,
         controlsLocked = controlsLocked,
         reducePlayerMotion = reducePlayerMotion,
+        playbackPosition = playbackPosition,
+        durationMs = durationMs,
         accentColor = accentColor,
     )
 }
@@ -243,55 +251,45 @@ internal fun BottomPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
-    if (visualConfig.isLiquidGlass) {
-        Column(
-            modifier = modifier
-                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                .fillMaxWidth()
-                .onSizeChanged { actions.onHeightChanged(it.height) },
-        ) {
-            QueueActionNoticeHost(state.queueNotice)
-            OpticalGlassBottomBar(
-                tabs = state.tabs,
-                selectedIndex = state.selectedIndex,
-                onTabSelected = actions.onTabSelected,
-                scrollConnection = navBarScroll,
-                hazeState = hazeState,
+    when (visualConfig.visualTheme) {
+        AppVisualTheme.EDITORIAL_MINIMAL -> {
+            EditorialBottomChrome(
+                selectedTab = state.selectedIndex,
                 song = state.song,
                 isPlaying = state.isPlaying,
                 isLoading = state.isLoading,
+                playbackPosition = state.playbackPosition,
+                durationMs = state.durationMs,
+                controlsLocked = state.controlsLocked,
+                queueNotice = state.queueNotice,
+                onTabSelected = actions.onTabSelected,
+                onActiveTabTap = actions.onActiveTabTap,
                 onPlayPause = actions.onPlayPause,
                 onNext = actions.onNext,
                 onPrevious = actions.onPrevious,
                 onExpand = actions.onExpand,
-                controlsLocked = state.controlsLocked,
                 onBlockedControl = actions.onBlockedControl,
-                dock = dock,
-                pull = pull,
-                modifier = Modifier.fillMaxWidth(),
-                onActiveTabTap = actions.onActiveTabTap,
+                onHeightChanged = actions.onHeightChanged,
+                modifier = modifier,
             )
         }
-    } else {
-        Column(
-            modifier = modifier
-                .then(
-                    if (visualConfig.isEditorialMinimal) {
-                        Modifier.fillMaxWidth()
-                    } else {
-                        Modifier.widthIn(max = FLOATING_BAR_MAX_WIDTH).fillMaxWidth()
-                    },
-                )
-                .onSizeChanged { actions.onHeightChanged(it.height) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            QueueActionNoticeHost(state.queueNotice)
-            state.song?.let { song ->
-                MiniPlayer(
-                    song = song,
+        AppVisualTheme.LIQUID_GLASS -> {
+            Column(
+                modifier = modifier
+                    .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                    .fillMaxWidth()
+                    .onSizeChanged { actions.onHeightChanged(it.height) },
+            ) {
+                QueueActionNoticeHost(state.queueNotice)
+                OpticalGlassBottomBar(
+                    tabs = state.tabs,
+                    selectedIndex = state.selectedIndex,
+                    onTabSelected = actions.onTabSelected,
+                    scrollConnection = navBarScroll,
+                    hazeState = hazeState,
+                    song = state.song,
                     isPlaying = state.isPlaying,
                     isLoading = state.isLoading,
-                    hazeState = hazeState,
                     onPlayPause = actions.onPlayPause,
                     onNext = actions.onNext,
                     onPrevious = actions.onPrevious,
@@ -301,18 +299,9 @@ internal fun BottomPlayerBar(
                     dock = dock,
                     pull = pull,
                     modifier = Modifier.fillMaxWidth(),
+                    onActiveTabTap = actions.onActiveTabTap,
                 )
-                if (!visualConfig.isEditorialMinimal) {
-                    Spacer(Modifier.height(8.dp))
-                }
             }
-            FloatingBottomBar(
-                tabs = state.tabs,
-                selectedIndex = state.selectedIndex,
-                hazeState = hazeState,
-                onTabSelected = actions.onTabSelected,
-                onActiveTabTap = actions.onActiveTabTap,
-            )
         }
     }
 }

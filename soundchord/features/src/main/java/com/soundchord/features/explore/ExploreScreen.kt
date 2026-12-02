@@ -1,13 +1,7 @@
 package com.soundchord.features.explore
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -99,7 +91,6 @@ import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.ReplayYearFluidPalette
 import com.music.bitchord.ui.screens.LocalArtworkScrolling
-import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 
 /** In-memory fallback and singleton store for Explore row scroll positions across compositions */
 object ExploreScrollStateHolder {
@@ -939,12 +930,6 @@ private fun ExploreMoreToExploreSection(
     onOpenCharts: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visualConfig = LocalSoundChordVisualConfig.current
-    val dividerColor = if (visualConfig.isEditorialMinimal) {
-        visualConfig.editorialDivider
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -952,20 +937,14 @@ private fun ExploreMoreToExploreSection(
     ) {
         Text(
             text = stringResource(R.string.explore_more_to_explore),
-            style = MaterialTheme.typography.titleLarge.copy(
-                letterSpacing = if (visualConfig.isEditorialMinimal) (-0.4).sp else MaterialTheme.typography.titleLarge.letterSpacing,
-            ),
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            color = if (visualConfig.isEditorialMinimal) {
-                visualConfig.editorialOnBackground
-            } else {
-                MaterialTheme.colorScheme.onBackground
-            },
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(bottom = 12.dp),
         )
 
         HorizontalDivider(
-            color = dividerColor,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
             thickness = 0.5.dp,
         )
 
@@ -975,7 +954,7 @@ private fun ExploreMoreToExploreSection(
         )
 
         HorizontalDivider(
-            color = dividerColor,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
             thickness = 0.5.dp,
         )
 
@@ -985,7 +964,7 @@ private fun ExploreMoreToExploreSection(
         )
 
         HorizontalDivider(
-            color = dividerColor,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
             thickness = 0.5.dp,
         )
     }
@@ -996,7 +975,6 @@ private fun MoreToExploreRow(
     title: String,
     onClick: () -> Unit,
 ) {
-    val visualConfig = LocalSoundChordVisualConfig.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1008,26 +986,14 @@ private fun MoreToExploreRow(
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (visualConfig.isEditorialMinimal) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (visualConfig.isEditorialMinimal) {
-                visualConfig.editorialOnBackground
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
         )
         Icon(
-            imageVector = if (visualConfig.isEditorialMinimal) {
-                Icons.Rounded.NorthEast
-            } else {
-                Icons.AutoMirrored.Rounded.KeyboardArrowRight
-            },
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = if (visualConfig.isEditorialMinimal) {
-                visualConfig.editorialOnBackground
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-            },
-            modifier = Modifier.size(if (visualConfig.isEditorialMinimal) 18.dp else 20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -1257,24 +1223,10 @@ private fun ExploreReplayHeroCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visualConfig = LocalSoundChordVisualConfig.current
     val shortYear = remember(year) { (year % 100).toString().padStart(2, '0') }
-    val cardShape = RoundedCornerShape(if (visualConfig.isEditorialMinimal) 20.dp else 14.dp)
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed && visualConfig.isEditorialMinimal && !visualConfig.reduceMotion) 0.985f else 1f,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "exploreReplayPressScale",
-    )
 
     Column(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick),
     ) {
         Column(
             modifier = Modifier
@@ -1297,11 +1249,7 @@ private fun ExploreReplayHeroCard(
                     lineHeight = 23.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = if (visualConfig.isEditorialMinimal) {
-                    visualConfig.editorialOnBackground
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
+                color = MaterialTheme.colorScheme.onBackground,
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1313,42 +1261,14 @@ private fun ExploreReplayHeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(248.dp)
-                .clip(cardShape)
-                .then(
-                    if (visualConfig.isEditorialMinimal) {
-                        Modifier.border(0.5.dp, visualConfig.editorialDivider, cardShape)
-                    } else {
-                        Modifier
-                    },
-                )
-                .background(
-                    if (visualConfig.isEditorialMinimal && visualConfig.reduceMotion) {
-                        Color(0xFF141416)
-                    } else {
-                        Color(0xFFFF6B00)
-                    },
-                ),
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFFFF6B00)),
         ) {
-            if (visualConfig.isEditorialMinimal && visualConfig.reduceMotion) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    Color(0xFF161618),
-                                ),
-                            ),
-                        ),
-                )
-            } else {
-                OrganicFluidBackground(
-                    modifier = Modifier.fillMaxSize(),
-                    colors = ReplayYearFluidPalette,
-                    animationSpeed = 1.0f,
-                )
-            }
+            OrganicFluidBackground(
+                modifier = Modifier.fillMaxSize(),
+                colors = ReplayYearFluidPalette,
+                animationSpeed = 1.0f,
+            )
 
             // Subtle depth scrim to keep white centered display typography crisp over peak gold highlights
             Box(
@@ -1592,76 +1512,37 @@ fun AppleMusicEditorialShelfSection(
     }
     if (validItems.isEmpty()) return
 
-    val visualConfig = LocalSoundChordVisualConfig.current
     val rowState = rememberPersistentRowState(sectionKey)
 
     Column(modifier = modifier.padding(bottom = 26.dp)) {
         if (onHeaderClick != null) {
-            val interactionSource = remember { MutableInteractionSource() }
-            val pressed by interactionSource.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (pressed && visualConfig.isEditorialMinimal && !visualConfig.reduceMotion) 0.985f else 1f,
-                animationSpec = tween(200, easing = FastOutSlowInEasing),
-                label = "editorialShelfHeaderScale",
-            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (visualConfig.isEditorialMinimal) {
-                    Arrangement.SpaceBetween
-                } else {
-                    Arrangement.Start
-                },
                 modifier = Modifier
-                    .then(if (visualConfig.isEditorialMinimal) Modifier.fillMaxWidth() else Modifier)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(interactionSource = interactionSource, indication = null, onClick = onHeaderClick)
+                    .clickable(onClick = onHeaderClick)
                     .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        letterSpacing = if (visualConfig.isEditorialMinimal) (-0.4).sp else MaterialTheme.typography.titleLarge.letterSpacing,
-                    ),
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (visualConfig.isEditorialMinimal) {
-                        visualConfig.editorialOnBackground
-                    } else {
-                        MaterialTheme.colorScheme.onBackground
-                    },
-                    modifier = if (visualConfig.isEditorialMinimal) Modifier.weight(1f) else Modifier,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
-                Spacer(Modifier.width(if (visualConfig.isEditorialMinimal) 12.dp else 4.dp))
+                Spacer(Modifier.width(4.dp))
                 Icon(
-                    imageVector = if (visualConfig.isEditorialMinimal) {
-                        Icons.Rounded.NorthEast
-                    } else {
-                        Icons.AutoMirrored.Rounded.KeyboardArrowRight
-                    },
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = if (visualConfig.isEditorialMinimal) {
-                        visualConfig.editorialOnBackground
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    },
-                    modifier = Modifier.size(if (visualConfig.isEditorialMinimal) 19.dp else 22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         } else {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    letterSpacing = if (visualConfig.isEditorialMinimal) (-0.4).sp else MaterialTheme.typography.titleLarge.letterSpacing,
-                ),
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (visualConfig.isEditorialMinimal) {
-                    visualConfig.editorialOnBackground
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
             )
         }
@@ -2070,71 +1951,26 @@ fun ExploreShelfSection(
     sectionKey: String = title,
 ) {
     if (shelves.isEmpty()) return
-    val visualConfig = LocalSoundChordVisualConfig.current
-    val moreShelf = remember(shelves) { shelves.firstOrNull { it.moreBrowseId != null } }
     Column(Modifier.padding(bottom = 22.dp)) {
-        val headerInteraction = remember { MutableInteractionSource() }
-        val headerPressed by headerInteraction.collectIsPressedAsState()
-        val headerScale by animateFloatAsState(
-            targetValue = if (headerPressed && moreShelf != null && visualConfig.isEditorialMinimal && !visualConfig.reduceMotion) 0.985f else 1f,
-            animationSpec = tween(200, easing = FastOutSlowInEasing),
-            label = "exploreShelfSectionHeaderScale",
-        )
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = headerScale
-                    scaleY = headerScale
-                }
-                .then(
-                    if (visualConfig.isEditorialMinimal && moreShelf != null) {
-                        Modifier.clickable(
-                            interactionSource = headerInteraction,
-                            indication = null,
-                            onClick = { onMore(moreShelf) },
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(horizontal = PAGE_GUTTER)
-                .padding(bottom = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_GUTTER).padding(bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = title,
-                style = if (visualConfig.isEditorialMinimal) {
-                    MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp)
-                } else {
-                    MaterialTheme.typography.headlineSmall
-                },
-                color = if (visualConfig.isEditorialMinimal) {
-                    visualConfig.editorialOnBackground
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
-            moreShelf?.let { targetShelf ->
-                if (visualConfig.isEditorialMinimal) {
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.NorthEast,
-                        contentDescription = stringResource(R.string.explore_see_more),
-                        tint = visualConfig.editorialOnBackground,
-                        modifier = Modifier.size(19.dp),
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.explore_see_more),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clickable { onMore(targetShelf) }.padding(start = 12.dp),
-                    )
-                }
+            shelves.firstOrNull { it.moreBrowseId != null }?.let { moreShelf ->
+                Text(
+                    text = stringResource(R.string.explore_see_more),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.clickable { onMore(moreShelf) }.padding(start = 12.dp),
+                )
             }
         }
         shelves.forEachIndexed { shelfIndex, shelf ->

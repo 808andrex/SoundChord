@@ -146,6 +146,8 @@ import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.player.PlayerSheetMotion
 import com.music.bitchord.ui.player.rememberBottomPlayerBarActions
 import com.music.bitchord.ui.player.rememberBottomPlayerBarState
+import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.ArtworkPalette
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.soundchord.features.icons.SoundChordIcons
@@ -653,6 +655,8 @@ internal data class BitChordChromeState(
     val playerSong: Song?,
     val isPlaying: Boolean,
     val playPauseBusy: Boolean,
+    val playbackPosition: PlaybackPosition,
+    val durationMs: Long,
     val controlsLocked: Boolean,
     val reducePlayerMotion: Boolean,
     val queueNotice: QueueActionNotice?,
@@ -748,26 +752,33 @@ internal fun BitChordChrome(
         }
     }
 
-    Box(modifier) {
-        if (!visualConfig.blurEnabled || state.reduceDynamicBlur || !state.glassActive || !state.progressiveBlur) {
-            BottomFadeScrim(
-                pageColor = chromePageColor,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .rotate(180f)
-                    .graphicsLayer { alpha = topFadeAlpha },
-            )
-        } else {
-            TopFadeBlur(
-                hazeState = state.hazeState,
-                pageColor = chromePageColor,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .graphicsLayer { alpha = topFadeAlpha },
-            )
-        }
+    val isEditorialRootTab = visualConfig.visualTheme == AppVisualTheme.EDITORIAL_MINIMAL &&
+        !state.recognitionOpen &&
+        state.route == null &&
+        state.detail == null &&
+        state.selectedMoodGenre == null
 
-        FrostedTopBar(
+    Box(modifier) {
+        if (!isEditorialRootTab) {
+            if (!visualConfig.blurEnabled || state.reduceDynamicBlur || !state.glassActive || !state.progressiveBlur) {
+                BottomFadeScrim(
+                    pageColor = chromePageColor,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .rotate(180f)
+                        .graphicsLayer { alpha = topFadeAlpha },
+                )
+            } else {
+                TopFadeBlur(
+                    hazeState = state.hazeState,
+                    pageColor = chromePageColor,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer { alpha = topFadeAlpha },
+                )
+            }
+
+            FrostedTopBar(
             title = if (state.recognitionOpen) {
                 stringResource(com.soundchord.features.R.string.recognition_title)
             } else when (val r = state.route) {
@@ -1179,13 +1190,14 @@ internal fun BitChordChrome(
                 }
             },
         )
+        }
 
         val floatingBarsHeight = remember { mutableIntStateOf(0) }
         val recognitionFabBottom = with(LocalDensity.current) {
             floatingBarsHeight.intValue.toDp() + 14.dp
         }
 
-        if (!state.recognitionOpen && state.route == null && state.detail == null && state.selectedMoodGenre == null && state.selectedTab == TAB_HOME) {
+        if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS && !state.recognitionOpen && state.route == null && state.detail == null && state.selectedMoodGenre == null && state.selectedTab == TAB_HOME) {
             RecognitionFab(
                 visible = state.recognitionFabVisible,
                 onClick = actions.onRecognitionOpen,
@@ -1196,7 +1208,7 @@ internal fun BitChordChrome(
             )
         }
 
-        if (!visualConfig.isEditorialMinimal) {
+        if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
             BottomFadeScrim(
                 withMiniPlayer = state.playerSong != null,
                 pageColor = chromePageColor,
@@ -1220,6 +1232,8 @@ internal fun BitChordChrome(
                 isLoading = state.playPauseBusy,
                 controlsLocked = state.controlsLocked,
                 reducePlayerMotion = state.reducePlayerMotion,
+                playbackPosition = state.playbackPosition,
+                durationMs = state.durationMs,
             ),
             actions = rememberBottomPlayerBarActions(
                 onTabSelected = actions.onTabSelected,

@@ -2003,4 +2003,15 @@
     <string name="visual_theme_liquid_glass_subtitle">Cristal translúcido y efectos dinámicos</string>
     <string name="visual_theme_reduce_motion">Reducir movimiento</string>
     <string name="visual_theme_reduce_motion_subtitle">Minimiza las animaciones y el movimiento de fondo en dispositivos de gama baja</string>
+    <!-- Cadenas del paquete independiente Editorial Minimal -->
+    <string name="editorial_open_profile">Perfil y cuentas</string>
+    <string name="editorial_open_settings">Ajustes</string>
+    <string name="editorial_search_placeholder">Canciones, artistas, álbumes y más</string>
+    <string name="editorial_clear_query">Borrar búsqueda</string>
+    <string name="editorial_canvas_eyebrow">EDITORIAL MINIMAL</string>
+    <string name="editorial_canvas_ready_home">Lienzo limpio de Inicio conectado al estado de SoundChord</string>
+    <string name="editorial_canvas_ready_explore">Lienzo limpio de Explorar conectado al estado de SoundChord</string>
+    <string name="editorial_canvas_ready_radio">Lienzo limpio de Radio conectado al estado de SoundChord</string>
+    <string name="editorial_canvas_ready_library">Lienzo limpio de Biblioteca conectado al estado de SoundChord</string>
+    <string name="editorial_canvas_ready_search">Lienzo limpio de Buscar conectado al estado de SoundChord</string>
 </resources>
