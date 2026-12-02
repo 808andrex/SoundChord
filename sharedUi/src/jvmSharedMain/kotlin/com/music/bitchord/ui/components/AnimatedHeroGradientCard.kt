@@ -121,6 +121,7 @@ fun AnimatedHeroGradientCard(
     cardHeight: androidx.compose.ui.unit.Dp = HERO_CARD_HEIGHT,
     cardShape: RoundedCornerShape = HeroCardShape,
     compact: Boolean = false,
+    showWatermark: Boolean = true,
 ) {
     Box(
         modifier = modifier
@@ -153,20 +154,22 @@ fun AnimatedHeroGradientCard(
                 ),
         )
 
-        // SoundChord logo on top right of the card
-        Icon(
-            painter = painterResource(Res.drawable.ic_logo),
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.92f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(
-                    top = if (compact) 14.dp else 18.dp,
-                    end = if (compact) 14.dp else 18.dp,
-                )
-                .height(if (compact) 15.dp else 18.dp)
-                .aspectRatio(730f / 484f),
-        )
+        // SoundChord logo on top right of the card (omitted when Apple Music branding is present)
+        if (showWatermark) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_logo),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(
+                        top = if (compact) 14.dp else 18.dp,
+                        end = if (compact) 14.dp else 18.dp,
+                    )
+                    .height(if (compact) 15.dp else 18.dp)
+                    .aspectRatio(730f / 484f),
+            )
+        }
 
         // Large prominent title centered horizontally and vertically on the card (Apple Music style)
         val formattedTitle = if (title.contains(" ") && !title.contains("\n")) {
@@ -259,6 +262,7 @@ fun ReplayYearHeroCard(
     animationSpeed: Float = 1.0f,
     cardHeight: androidx.compose.ui.unit.Dp = HERO_CARD_HEIGHT,
     cardShape: RoundedCornerShape = HeroCardShape,
+    showWatermark: Boolean = true,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
     val resolvedShape = if (visualConfig.isEditorialMinimal) RoundedCornerShape(20.dp) else cardShape
@@ -330,16 +334,18 @@ fun ReplayYearHeroCard(
         )
 
         // SoundChord white wave isotype in the top-right corner
-        Icon(
-            painter = painterResource(Res.drawable.ic_logo),
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.94f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 18.dp, end = 18.dp)
-                .height(18.dp)
-                .aspectRatio(730f / 484f),
-        )
+        if (showWatermark) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_logo),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.94f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 18.dp, end = 18.dp)
+                    .height(18.dp)
+                    .aspectRatio(730f / 484f),
+            )
+        }
 
         // Centered bold white headline ("Replay’26") + subtitle ("Vuelve a escuchar tu año.")
         Column(

@@ -8,6 +8,7 @@ import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.drawBackdrop
 import com.music.bitchord.ui.components.backdrop.effects.blur
 import com.music.bitchord.ui.components.backdrop.effects.colorControls
+import com.music.bitchord.ui.components.backdrop.effects.lens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -194,13 +195,30 @@ fun Modifier.iosMenuPanel(
         val style = remember(colors, fill) { menuFrost(colors.fill, alpha = fill.alpha) }
         shadowed.clip(IosMenuShape).optimizedHazeEffect(state = hazeState, style = style)
     } else if (backdropFrost) {
-        shadowed.menuBackdropFrost(backdrop, IosMenuShape, fill)
+        shadowed.menuBackdropFrost(
+            backdrop = backdrop,
+            shape = IosMenuShape,
+            fill = fill,
+            opticalLens = visualConfig.isLiquidGlass,
+            reduceMotion = visualConfig.reduceMotion,
+        )
     } else {
         shadowed.clip(IosMenuShape).background(fill)
     }
-    return surface
-        .clip(IosMenuShape)
-        .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
+    return if (visualConfig.isLiquidGlass && blurs) {
+        surface
+            .clip(IosMenuShape)
+            .opticalLiquidGlassLens(
+                shape = RoundedCornerShape(30.dp),
+                preset = OpticalLensPreset.MENU_PANEL,
+                tintOverride = Color.Transparent,
+                enableRuntimeLens = false,
+            )
+    } else {
+        surface
+            .clip(IosMenuShape)
+            .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
+    }
 }
 
 /** The shadow the menu panel casts. */
@@ -216,7 +234,13 @@ fun Modifier.iosMenuShadow(shape: Shape = IosMenuShape): Modifier = shadow(
  * [fill] — the panel's own, and the player's drawers' and popups', so the two
  * are one material (see [com.music.bitchord.ui.player.PlayerFrost]).
  */
-fun Modifier.menuBackdropFrost(backdrop: Backdrop, shape: Shape, fill: Color): Modifier = drawBackdrop(
+fun Modifier.menuBackdropFrost(
+    backdrop: Backdrop,
+    shape: Shape,
+    fill: Color,
+    opticalLens: Boolean = false,
+    reduceMotion: Boolean = false,
+): Modifier = drawBackdrop(
     backdrop = backdrop,
     shape = { shape },
     effects = {
@@ -224,6 +248,15 @@ fun Modifier.menuBackdropFrost(backdrop: Backdrop, shape: Shape, fill: Color): M
         // has it.
         colorControls(saturation = 1.8f)
         blur(MENU_BLUR.toPx() * MENU_BACKDROP_SCALE)
+        if (opticalLens && shape is androidx.compose.foundation.shape.CornerBasedShape) {
+            val scale = if (reduceMotion) 0.35f else 1f
+            lens(
+                refractionHeight = 14.dp.toPx() * MENU_BACKDROP_SCALE,
+                refractionAmount = (12.dp.toPx() * scale) * MENU_BACKDROP_SCALE,
+                depthEffect = true,
+                chromaticAberration = false,
+            )
+        }
     },
     highlight = null,
     shadow = null,

@@ -939,10 +939,10 @@ internal fun AppNavigationHost(
                 },
             )
             .then(
-                if (visualConfig.glassChromeEnabled && glassActive) {
+                if (visualConfig.isLiquidGlass) {
                     Modifier
                         .then(
-                            if (glassSamplesBackdrop) {
+                            if (visualConfig.glassChromeEnabled && glassActive && glassSamplesBackdrop) {
                                 Modifier.layerBackdrop(appBackdrop)
                             } else {
                                 Modifier

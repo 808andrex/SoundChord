@@ -58,6 +58,8 @@ import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.opticalGlassBackdropSurface
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.screens.localizedLabel
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -368,18 +370,27 @@ internal fun FrostedLibraryImportMenu(
                 .clip(shape)
                 .then(
                     if (!visualConfig.blurEnabled || reduceDynamicBlur) {
-                        Modifier.background(visualConfig.solidBarSurface)
+                        Modifier
+                            .background(visualConfig.solidBarSurface)
+                            .border(
+                                width = 0.5.dp,
+                                color = if (!visualConfig.blurEnabled) {
+                                    visualConfig.solidBarBorder
+                                } else if (dark) {
+                                    Color.White.copy(alpha = 0.14f)
+                                } else {
+                                    Color.Black.copy(alpha = 0.10f)
+                                },
+                                shape = shape,
+                            )
                     } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = style,
+                        Modifier.opticalGlassBackdropSurface(
+                            shape = shape,
+                            preset = OpticalLensPreset.MENU_PANEL,
+                            hazeState = hazeState,
+                            castShadow = false,
                         )
                     },
-                )
-                .border(
-                    width = 0.5.dp,
-                    color = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
-                    shape = shape,
                 )
                 .clickable(onClick = {}),
         ) {
@@ -520,9 +531,11 @@ internal fun FrostedMenuPanel(
                             .background(visualConfig.solidBarSurface)
                             .border(0.5.dp, visualConfig.solidBarBorder, shape)
                     } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                        Modifier.opticalGlassBackdropSurface(
+                            shape = shape,
+                            preset = OpticalLensPreset.MENU_PANEL,
+                            hazeState = hazeState,
+                            castShadow = false,
                         )
                     },
                 )

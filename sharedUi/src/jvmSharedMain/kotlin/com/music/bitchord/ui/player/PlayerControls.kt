@@ -12,6 +12,9 @@ import com.music.bitchord.data.model.ArtistCredit
 import com.music.bitchord.data.model.CreditSegment
 import com.music.bitchord.data.model.creditSegments
 import com.music.bitchord.sharedui.resources.*
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -609,7 +612,17 @@ internal fun BestPartPill(
                     .vibrantChrome(chrome)
                     .background(discFill(chrome)),
             )
-            Box(Modifier.matchParentSize().glassRim(shape))
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .opticalLiquidGlassLens(
+                        shape = shape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        tintOverride = Color.Transparent,
+                        enableRuntimeLens = true,
+                    )
+                    .glassRim(shape),
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(start = 12.dp, end = 15.dp, top = 7.dp, bottom = 7.dp),
@@ -1091,7 +1104,18 @@ internal fun CircleGlyph(
                 .background(discFill(chrome, discAlpha)),
         )
         // Outside the blend: the rim is light catching the edge, not ink.
-        Box(Modifier.matchParentSize().glassRim(CircleShape))
+        Box(
+            Modifier
+                .matchParentSize()
+                .opticalLiquidGlassLens(
+                    shape = CircleShape,
+                    preset = OpticalLensPreset.PLAYER_CONTROL,
+                    elevated = active,
+                    tintOverride = Color.Transparent,
+                    enableRuntimeLens = true,
+                )
+                .glassRim(CircleShape),
+        )
         Crossfade(
             targetState = icon,
             animationSpec = tween(durationMillis = 180),
@@ -1352,11 +1376,24 @@ private fun Pill(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     Row(
         modifier = modifier
             .height(BOTTOM_ACTION_SIZE)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f))
+            .then(
+                if (visualConfig.isLiquidGlass) {
+                    Modifier.opticalLiquidGlassLens(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        tintOverride = Color.Transparent,
+                        enableRuntimeLens = false,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .animateContentSize(
                 animationSpec = spring(
                     dampingRatio = 0.82f,

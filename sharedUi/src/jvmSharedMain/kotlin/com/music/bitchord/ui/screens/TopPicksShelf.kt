@@ -586,19 +586,37 @@ private fun TopPickCard(
             }
         }
 
-        // SoundChord logo on top right of all Hero cards
-        Icon(
-            painter = painterResource(Res.drawable.ic_logo),
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.92f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 14.dp, end = 14.dp)
-                .height(16.dp)
-                .aspectRatio(730f / 484f),
-        )
+        // SoundChord logo on top right of Hero cards — hidden when the card comes from Apple Music
+        // and already embeds Apple Music's own badge/logo in that corner.
+        if (!pick.hasEmbeddedAppleMusicBrandMark(artworkUrl)) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_logo),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 14.dp, end = 14.dp)
+                    .height(16.dp)
+                    .aspectRatio(730f / 484f),
+            )
+        }
 
         CardCaption(text, eyebrowColor, Modifier.align(Alignment.BottomStart))
+    }
+}
+
+/**
+ * True when a Hero card originates from Apple Music with editorial artwork that already includes
+ * Apple's top-right brand mark, so SoundChord's wave watermark is omitted to prevent overlap.
+ */
+private fun TopPick.hasEmbeddedAppleMusicBrandMark(artworkUrl: String?): Boolean {
+    if (isLibraryFeaturedPlaylist) return false
+    val isAppleBrowseId = browseId?.startsWith("apple:", ignoreCase = true) == true
+    val isAppleArtwork = artworkUrl?.contains("mzstatic.com", ignoreCase = true) == true
+    val isAppleSubtitle = subtitle.contains("Apple Music", ignoreCase = true)
+    return when (kind) {
+        TopPickKind.EDITORIAL_PLAYLIST -> isAppleBrowseId || isAppleArtwork || isAppleSubtitle
+        else -> isAppleBrowseId
     }
 }
 

@@ -12,6 +12,7 @@ import com.music.bitchord.playback.removeQueueEntriesWithUndo
 import com.music.bitchord.playback.clearUserQueueWithUndo
 import com.music.bitchord.playback.undoQueueEdit
 import com.music.bitchord.ui.components.QueuePlaylistPicker
+import com.music.bitchord.ui.components.OpticalGlassBottomBar
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.player.QueueBulkAction
 import com.music.bitchord.download.DownloadTarget
@@ -242,7 +243,7 @@ internal fun BottomPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
-    if (state.glassActive && !visualConfig.isEditorialMinimal) {
+    if (visualConfig.isLiquidGlass) {
         Column(
             modifier = modifier
                 .widthIn(max = FLOATING_BAR_MAX_WIDTH)
@@ -250,11 +251,12 @@ internal fun BottomPlayerBar(
                 .onSizeChanged { actions.onHeightChanged(it.height) },
         ) {
             QueueActionNoticeHost(state.queueNotice)
-            GlassNavBar(
+            OpticalGlassBottomBar(
                 tabs = state.tabs,
                 selectedIndex = state.selectedIndex,
                 onTabSelected = actions.onTabSelected,
                 scrollConnection = navBarScroll,
+                hazeState = hazeState,
                 song = state.song,
                 isPlaying = state.isPlaying,
                 isLoading = state.isLoading,

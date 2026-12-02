@@ -421,16 +421,24 @@ fun MiniPlayer(
                 } else if (reduceDynamicBlur) {
                     Modifier.background(MaterialTheme.colorScheme.surface)
                 } else {
-                    Modifier.optimizedHazeEffect(
-                        state = hazeState,
-                        style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                    Modifier.opticalGlassBackdropSurface(
+                        shape = shape,
+                        preset = OpticalLensPreset.FLOATING_BAR,
+                        hazeState = hazeState,
+                        castShadow = false,
                     )
                 },
             )
-            .border(
-                width = 0.5.dp,
-                color = if (!visualConfig.blurEnabled) visualConfig.solidBarBorder else Color.White.copy(alpha = 0.10f),
-                shape = shape,
+            .then(
+                if (!visualConfig.blurEnabled || reduceDynamicBlur) {
+                    Modifier.border(
+                        width = 0.5.dp,
+                        color = if (!visualConfig.blurEnabled) visualConfig.solidBarBorder else Color.White.copy(alpha = 0.10f),
+                        shape = shape,
+                    )
+                } else {
+                    Modifier
+                },
             )
             // Deliberately silent: the whole bar is the target, so it catches
             // stray taps meant for the page behind it, and the sheet rising is
