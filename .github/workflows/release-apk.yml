@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve release metadata
         id: meta
@@ -129,6 +131,70 @@ jobs:
             echo "Prepared ${DEST_APK} ($(stat -c%s "${DEST_APK}") bytes)"
           done
 
+      - name: Generate changelog from commits
+        env:
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 --exclude="${TAG_NAME}" 2>/dev/null || echo "")
+
+          if [ -n "${PREV_TAG}" ]; then
+            COMMIT_RANGE="${PREV_TAG}..HEAD"
+          else
+            COMMIT_RANGE="HEAD"
+          fi
+
+          FEAT_LINES=""
+          FIX_LINES=""
+          PERF_UI_LINES=""
+          MAINT_LINES=""
+          OTHER_LINES=""
+
+          while IFS= read -r line || [ -n "${line}" ]; do
+            [ -z "${line}" ] && continue
+            SUBJECT="${line#*|}"
+            HASH="${line%%|*}"
+            ENTRY="- ${SUBJECT} (${HASH})"
+
+            if printf '%s' "${SUBJECT}" | grep -Eqi '^feat(\([^)]+\))?!?:'; then
+              FEAT_LINES="${FEAT_LINES}${ENTRY}"$'\n'
+            elif printf '%s' "${SUBJECT}" | grep -Eqi '^fix(\([^)]+\))?!?:'; then
+              FIX_LINES="${FIX_LINES}${ENTRY}"$'\n'
+            elif printf '%s' "${SUBJECT}" | grep -Eqi '^(perf|refactor|ui)(\([^)]+\))?!?:'; then
+              PERF_UI_LINES="${PERF_UI_LINES}${ENTRY}"$'\n'
+            elif printf '%s' "${SUBJECT}" | grep -Eqi '^(ci|docs|chore)(\([^)]+\))?!?:'; then
+              MAINT_LINES="${MAINT_LINES}${ENTRY}"$'\n'
+            else
+              OTHER_LINES="${OTHER_LINES}${ENTRY}"$'\n'
+            fi
+          done < <(git log "${COMMIT_RANGE}" --no-merges --pretty=tformat:'%h|%s')
+
+          {
+            if [ -n "${FEAT_LINES}" ]; then
+              printf '### Nuevas funciones\n\n%s\n' "${FEAT_LINES}"
+            fi
+            if [ -n "${FIX_LINES}" ]; then
+              printf '### Correcciones\n\n%s\n' "${FIX_LINES}"
+            fi
+            if [ -n "${PERF_UI_LINES}" ]; then
+              printf '### Rendimiento y Diseño\n\n%s\n' "${PERF_UI_LINES}"
+            fi
+            if [ -n "${MAINT_LINES}" ]; then
+              printf '### Mantenimiento y CI\n\n%s\n' "${MAINT_LINES}"
+            fi
+            if [ -n "${OTHER_LINES}" ]; then
+              printf '### Otros cambios\n\n%s\n' "${OTHER_LINES}"
+            fi
+
+            if [ -n "${PREV_TAG}" ]; then
+              printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "${GITHUB_REPOSITORY}" "${PREV_TAG}" "${TAG_NAME}"
+            else
+              printf '**Full Changelog**: https://github.com/%s/commits/%s\n' "${GITHUB_REPOSITORY}" "${TAG_NAME}"
+            fi
+          } > release_notes.md
+
+          echo "Generated release_notes.md (previous tag: ${PREV_TAG:-none}):"
+          cat release_notes.md
+
       - name: Publish GitHub Release with APKs
         uses: softprops/action-gh-release@v2
         with:
@@ -136,7 +202,7 @@ jobs:
           name: SoundChord ${{ steps.meta.outputs.tag_name }}
           draft: true
           prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
-          generate_release_notes: true
+          body_path: release_notes.md
           fail_on_unmatched_files: true
           files: |
             dist/SoundChord-${{ steps.meta.outputs.tag_name }}-arm64-v8a.apk
