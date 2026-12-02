@@ -799,6 +799,26 @@ internal fun BitChordChrome(
                     }
                     if ((state.isReleaseDetail || state.isLocalDetail) && state.detail != null) {
                         val releaseSongs = (state.detail.songs as? UiState.Success)?.data.orEmpty()
+                        val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+                        val motionEntries by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
+                        val isCuratedPlaylist = remember(
+                            state.detail.browseId,
+                            state.detail.title,
+                            state.detail.subtitle,
+                            state.detail.type,
+                            localPlaylists,
+                            motionEntries,
+                        ) {
+                            state.detail.type == BrowseType.PLAYLIST &&
+                                com.music.bitchord.data.CuratedPlaylistClassifier.isCuratedNonEditable(
+                                    browseId = state.detail.browseId,
+                                    title = state.detail.title,
+                                    subtitle = state.detail.subtitle,
+                                    localPlaylists = localPlaylists,
+                                    motionEntries = motionEntries,
+                                )
+                        }
+                        val effectiveSongSort = if (isCuratedPlaylist) SongSort.DEFAULT else state.songSort
                         if (releaseSongs.isNotEmpty() || (state.detail.type == BrowseType.PLAYLIST && state.signedIn)) {
                             IconButton(onClick = actions.onToggleDetailSearching) {
                                 Icon(
@@ -810,16 +830,18 @@ internal fun BitChordChrome(
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = { if (state.isLocalDetail) actions.onOpenFolderMenu() else actions.onOpenSongSortMenu() },
-                        ) {
-                            Icon(
-                                Icons.Rounded.Sort,
-                                contentDescription = stringResource(
-                                    if (state.isLocalDetail) R.string.sort_music else R.string.sort_songs,
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
+                        if (state.isLocalDetail || !isCuratedPlaylist) {
+                            IconButton(
+                                onClick = { if (state.isLocalDetail) actions.onOpenFolderMenu() else actions.onOpenSongSortMenu() },
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Sort,
+                                    contentDescription = stringResource(
+                                        if (state.isLocalDetail) R.string.sort_music else R.string.sort_songs,
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                         if (state.isReleaseDetail && (releaseSongs.isNotEmpty() || state.detail.type == BrowseType.PLAYLIST)) {
                             IconButton(
@@ -831,7 +853,7 @@ internal fun BitChordChrome(
                                         subtitle = state.detail.subtitle,
                                         thumbnailUrl = state.detail.thumbnailUrl,
                                         type = state.detail.type,
-                                        songs = releaseSongs.sortedForDetail(state.songSort).map { song ->
+                                        songs = releaseSongs.sortedForDetail(effectiveSongSort).map { song ->
                                             if (state.detail.type == BrowseType.ALBUM) {
                                                 song.copy(albumName = song.albumName ?: state.detail.title)
                                             } else {

@@ -1518,8 +1518,8 @@ internal fun AppNavigationHost(
                     )
                 }
 
-                val reordering = states.reorderTarget?.takeIf { it.browseId == page.browseId }
-                val isExternal = viewModel.isExternalPlaylist(page.browseId)
+                val isExternal = viewModel.isExternalPlaylist(page.browseId, page.title, page.subtitle)
+                val reordering = states.reorderTarget?.takeIf { !isExternal && it.browseId == page.browseId }
                 val editablePlaylist = if (states.signedIn && page.type == BrowseType.PLAYLIST && !isExternal) {
                     viewModel.editablePlaylist(page.browseId)
                 } else {

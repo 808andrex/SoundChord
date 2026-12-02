@@ -395,11 +395,32 @@ fun DetailScreen(
     onLoadAlbumRelated: ((DetailPage) -> Unit)? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+    val motionStoreMap by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
+    val isCuratedPlaylist = remember(
+        page.browseId,
+        page.title,
+        page.subtitle,
+        page.type,
+        localPlaylists,
+        motionStoreMap,
+    ) {
+        page.type == BrowseType.PLAYLIST &&
+            com.music.bitchord.data.CuratedPlaylistClassifier.isCuratedNonEditable(
+                browseId = page.browseId,
+                title = page.title,
+                subtitle = page.subtitle,
+                localPlaylists = localPlaylists,
+                motionEntries = motionStoreMap,
+            )
+    }
     // A folder keeps its own sort — the one its top bar menu sets — rather
-    // than the per-page one a release takes.
+    // than the per-page one a release takes. Curated Replay / Apple Music
+    // playlists always preserve their canonical editorial order.
     val folderSort = folder?.sort
-    val songs = remember(rawSongs, songSort, folderSort) {
-        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+    val effectiveSongSort = if (isCuratedPlaylist) SongSort.DEFAULT else songSort
+    val songs = remember(rawSongs, effectiveSongSort, folderSort) {
+        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(effectiveSongSort)
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -552,7 +573,6 @@ fun DetailScreen(
             canvas = null
         }
     }
-    val motionStoreMap by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
     val entryFromStore = motionStoreMap[page.browseId]
     LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, page.motionVideoUrl, entryFromStore) {
         // An artist's clip is set below, by the lookup that finds it.
@@ -650,7 +670,7 @@ fun DetailScreen(
                     )
                 }
 
-                if (reorder != null) {
+                if (reorder != null && !isCuratedPlaylist) {
                     reorder(palette)
                 } else LazyColumn(
                     state = listState,
@@ -676,8 +696,8 @@ fun DetailScreen(
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         releaseLibrary = releaseLibrary,
-                        onAddSongs = onAddSongs,
-                        isEditableUserPlaylist = isEditableUserPlaylist,
+                        onAddSongs = onAddSongs.takeUnless { isCuratedPlaylist },
+                        isEditableUserPlaylist = isEditableUserPlaylist && !isCuratedPlaylist,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                 }

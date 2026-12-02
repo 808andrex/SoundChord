@@ -1401,21 +1401,80 @@ internal fun GlobalSheetsHost(
             viewModel.resolvePlaylistOwnership(target.browseId)
         }
         val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
-        val playlist = target.browseId
-            ?.takeIf { state.signedIn && ownedPlaylists[it] == true }
+        val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
+        val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+        val motionEntries by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
+        val curatedKind = if (target.type == BrowseType.PLAYLIST) {
+            com.music.bitchord.data.CuratedPlaylistClassifier.classify(
+                browseId = target.browseId,
+                title = target.title,
+                subtitle = target.subtitle,
+                localPlaylists = localPlaylists,
+                motionEntries = motionEntries,
+            )
+        } else {
+            com.music.bitchord.data.CuratedPlaylistKind.NONE
+        }
+        val isCuratedPlaylist = curatedKind != com.music.bitchord.data.CuratedPlaylistKind.NONE
+        val isReplayAnnual = curatedKind == com.music.bitchord.data.CuratedPlaylistKind.REPLAY_ANNUAL
+        val isAppleEditorial = curatedKind == com.music.bitchord.data.CuratedPlaylistKind.APPLE_MUSIC_EDITORIAL
+
+        val savedRemotePlaylist = target.browseId
+            ?.takeIf { state.signedIn }
             ?.let { id -> state.playlists.firstOrNull { it.browseId == id } }
+        val playlist = savedRemotePlaylist?.takeIf {
+            !isCuratedPlaylist && ownedPlaylists[it.browseId] == true
+        }
         val remote = target.browseId?.startsWith("local:") == false
         val downloadable = remote ||
             target.browseId?.startsWith("local:playlist:sp_local_") == true ||
-            target.browseId?.startsWith("local:playlist:replay_") == true
-        val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
-        val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+            target.browseId?.startsWith("local:playlist:replay_") == true ||
+            isReplayAnnual
         val pinnableId = target.browseId?.takeIf {
             target.type == BrowseType.PLAYLIST &&
                 !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
         }
         val offlineEditable = OfflinePlaylists.get(target.browseId)?.takeUnless { it.isLiked }
-        val importEditable = localPlaylists.firstOrNull { it.browseId == target.browseId }
+        val localMatch = com.music.bitchord.data.CuratedPlaylistClassifier.lookupLocalPlaylist(
+            browseId = target.browseId,
+            localPlaylists = localPlaylists,
+        )
+        val importEditable = localMatch?.takeUnless { isCuratedPlaylist }
+
+        val applePlaylistId = if (isAppleEditorial) {
+            com.music.bitchord.data.CuratedPlaylistClassifier.resolveApplePlaylistId(
+                browseId = target.browseId,
+                localPlaylists = localPlaylists,
+                motionEntries = motionEntries,
+            )
+        } else {
+            null
+        }
+        val appleShareUrl = if (isAppleEditorial) {
+            com.music.bitchord.data.CuratedPlaylistClassifier.resolveAppleShareUrl(
+                browseId = target.browseId,
+                localPlaylists = localPlaylists,
+                motionEntries = motionEntries,
+            )
+        } else {
+            null
+        }
+        val savedAppleLocal = if (isAppleEditorial) {
+            localMatch ?: applePlaylistId?.let { id -> localPlaylists.firstOrNull { it.applePlaylistId == id } }
+        } else {
+            null
+        }
+        val savedAppleRemote = if (isAppleEditorial && state.signedIn) {
+            savedRemotePlaylist ?: applePlaylistId?.let { id ->
+                state.playlists.firstOrNull {
+                    com.music.bitchord.data.canvas.PlaylistMotionStore.getApplePlaylistId(it.browseId) == id ||
+                        com.music.bitchord.data.canvas.PlaylistMotionStore.getApplePlaylistId(it.playlistId) == id
+                }
+            }
+        } else {
+            null
+        }
+
         BrowseActionsMenu(
             target = target.copy(
                 playlist = playlist ?: offlineEditable?.let {
@@ -1424,15 +1483,19 @@ internal fun GlobalSheetsHost(
                     UserPlaylist(playlistId = it.id, title = it.title, subtitle = "", thumbnailUrl = null)
                 },
             ),
-            onRenameInSheet = {
-                if (playlist != null) {
-                    actions.onDismissBrowseActions()
-                    actions.onEditPlaylistTargetChange(playlist)
-                } else {
-                    actions.onBrowseRenameInSheetChange(true)
+            onRenameInSheet = if (!isCuratedPlaylist) {
+                {
+                    if (playlist != null) {
+                        actions.onDismissBrowseActions()
+                        actions.onEditPlaylistTargetChange(playlist)
+                    } else {
+                        actions.onBrowseRenameInSheetChange(true)
+                    }
                 }
+            } else {
+                null
             },
-            startRenaming = state.browseRenameInSheet,
+            startRenaming = state.browseRenameInSheet && !isCuratedPlaylist,
             onPlayNext = act(actions.onPlaySongsNext),
             onAddToQueue = act(actions.onAddSongsToQueue),
             onPlay = act { songs -> actions.onPlayFrom(songs, 0) }.takeIf { target.fromCard },
@@ -1481,23 +1544,36 @@ internal fun GlobalSheetsHost(
                         },
                 )
             }.takeIf { downloadable },
-            onShare = target.browseId
-                ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
-                ?.let { id ->
+            onShare = when {
+                isReplayAnnual -> null
+                appleShareUrl != null -> {
                     {
-                        val url = if (target.type == BrowseType.PLAYLIST) {
-                            "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
-                        } else {
-                            "https://music.youtube.com/browse/$id"
-                        }
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, url)
+                            putExtra(Intent.EXTRA_TEXT, appleShareUrl)
                         }
                         context.startActivity(Intent.createChooser(sendIntent, target.title))
                         actions.onDismissBrowseActions()
                     }
-                },
+                }
+                else -> target.browseId
+                    ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
+                    ?.let { id ->
+                        {
+                            val url = if (target.type == BrowseType.PLAYLIST) {
+                                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                            } else {
+                                "https://music.youtube.com/browse/$id"
+                            }
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, url)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, target.title))
+                            actions.onDismissBrowseActions()
+                        }
+                    }
+            },
             isPinned = pinnableId != null && pinnableId in pinnedPlaylists,
             onTogglePin = pinnableId?.let { id ->
                 {
@@ -1512,59 +1588,115 @@ internal fun GlobalSheetsHost(
                     actions.onDismissBrowseActions()
                 }
             },
-            onRename = playlist?.let { p ->
-                { name: String ->
-                    actions.onDismissBrowseActions()
-                    viewModel.renamePlaylist(p, name)
-                }
-            } ?: offlineEditable?.let { p ->
-                { name: String ->
-                    actions.onDismissBrowseActions()
-                    OfflinePlaylists.rename(p.browseId, name)
-                    viewModel.retitleDetail(p.browseId, name.trim())
-                }
-            } ?: importEditable?.let { p ->
-                { name: String ->
-                    actions.onDismissBrowseActions()
-                    com.music.bitchord.data.spotify.LocalPlaylistStore.renamePlaylist(p.browseId, name.trim())
-                    viewModel.retitleDetail(p.browseId, name.trim())
-                }
-            },
-            isOwnedPlaylist = playlist != null,
-            onReorder = playlist?.let { p ->
-                {
-                    actions.onDismissBrowseActions()
-                    if (state.detail?.browseId != p.browseId) {
-                        viewModel.openDetail(
-                            browseId = p.browseId,
-                            title = p.title,
-                            subtitle = p.subtitle,
-                            thumbnailUrl = p.thumbnailUrl,
-                            type = BrowseType.PLAYLIST,
-                        )
+            onRename = if (isCuratedPlaylist) {
+                null
+            } else {
+                playlist?.let { p ->
+                    { name: String ->
+                        actions.onDismissBrowseActions()
+                        viewModel.renamePlaylist(p, name)
+                    }
+                } ?: offlineEditable?.let { p ->
+                    { name: String ->
+                        actions.onDismissBrowseActions()
+                        OfflinePlaylists.rename(p.browseId, name)
+                        viewModel.retitleDetail(p.browseId, name.trim())
+                    }
+                } ?: importEditable?.let { p ->
+                    { name: String ->
+                        actions.onDismissBrowseActions()
+                        com.music.bitchord.data.spotify.LocalPlaylistStore.renamePlaylist(p.browseId, name.trim())
+                        viewModel.retitleDetail(p.browseId, name.trim())
                     }
                 }
             },
-            onDelete = playlist?.let { p ->
-                {
-                    actions.onDismissBrowseActions()
-                    if (state.detail?.browseId == p.browseId) {
-                        viewModel.closeDetail()
-                        actions.onSelectTab(TAB_LIBRARY)
+            isOwnedPlaylist = !isCuratedPlaylist && playlist != null,
+            onReorder = if (isCuratedPlaylist) {
+                null
+            } else {
+                playlist?.let { p ->
+                    {
+                        actions.onDismissBrowseActions()
+                        if (state.detail?.browseId != p.browseId) {
+                            viewModel.openDetail(
+                                browseId = p.browseId,
+                                title = p.title,
+                                subtitle = p.subtitle,
+                                thumbnailUrl = p.thumbnailUrl,
+                                type = BrowseType.PLAYLIST,
+                            )
+                        }
                     }
-                    viewModel.deletePlaylist(p)
                 }
-            } ?: offlineEditable?.let { p ->
-                {
-                    actions.onDismissBrowseActions()
-                    if (state.detail?.browseId == p.browseId) viewModel.closeDetail()
-                    OfflinePlaylists.delete(p.browseId)
+            },
+            onDelete = when {
+                isReplayAnnual -> localMatch?.let { p ->
+                    {
+                        actions.onDismissBrowseActions()
+                        if (state.detail?.browseId == p.browseId || state.detail?.browseId == target.browseId) {
+                            viewModel.closeDetail()
+                        }
+                        com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(p.browseId)
+                    }
+                } ?: savedRemotePlaylist?.let { p ->
+                    {
+                        actions.onDismissBrowseActions()
+                        if (state.detail?.browseId == p.browseId) {
+                            viewModel.closeDetail()
+                            actions.onSelectTab(TAB_LIBRARY)
+                        }
+                        viewModel.deletePlaylist(p)
+                    }
                 }
-            } ?: importEditable?.let { p ->
-                {
-                    actions.onDismissBrowseActions()
-                    if (state.detail?.browseId == p.browseId) viewModel.closeDetail()
-                    com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(p.browseId)
+                isAppleEditorial -> if (savedAppleLocal != null || savedAppleRemote != null) {
+                    {
+                        actions.onDismissBrowseActions()
+                        val detailId = state.detail?.browseId
+                        val targetBrowseId = target.browseId
+                        if (detailId != null && detailId == targetBrowseId &&
+                            detailId.startsWith(com.music.bitchord.ui.APPLE_MUSIC_PAGE_PREFIX)
+                        ) {
+                            viewModel.toggleAppleMusicLibrary(detailId)
+                        } else {
+                            val openedDeletedSavedCopy = detailId != null && (
+                                detailId == savedAppleLocal?.browseId ||
+                                    detailId == savedAppleRemote?.browseId ||
+                                    detailId == targetBrowseId
+                                )
+                            if (openedDeletedSavedCopy) {
+                                viewModel.closeDetail()
+                                if (savedAppleRemote != null) actions.onSelectTab(TAB_LIBRARY)
+                            }
+                            savedAppleLocal?.let {
+                                com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(it.browseId)
+                            }
+                            savedAppleRemote?.let { viewModel.deletePlaylist(it) }
+                        }
+                    }
+                } else {
+                    null
+                }
+                else -> playlist?.let { p ->
+                    {
+                        actions.onDismissBrowseActions()
+                        if (state.detail?.browseId == p.browseId) {
+                            viewModel.closeDetail()
+                            actions.onSelectTab(TAB_LIBRARY)
+                        }
+                        viewModel.deletePlaylist(p)
+                    }
+                } ?: offlineEditable?.let { p ->
+                    {
+                        actions.onDismissBrowseActions()
+                        if (state.detail?.browseId == p.browseId) viewModel.closeDetail()
+                        OfflinePlaylists.delete(p.browseId)
+                    }
+                } ?: importEditable?.let { p ->
+                    {
+                        actions.onDismissBrowseActions()
+                        if (state.detail?.browseId == p.browseId) viewModel.closeDetail()
+                        com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(p.browseId)
+                    }
                 }
             },
             onDeleteDownload = target.downloadId?.let { id ->
@@ -1813,7 +1945,15 @@ internal fun GlobalSheetsHost(
         )
     }
 
-    if (state.songSortMenuOpen) {
+    val detailIsCuratedPlaylist = state.detail?.let { d ->
+        d.type == BrowseType.PLAYLIST &&
+            com.music.bitchord.data.CuratedPlaylistClassifier.isCuratedNonEditable(
+                browseId = d.browseId,
+                title = d.title,
+                subtitle = d.subtitle,
+            )
+    } == true
+    if (state.songSortMenuOpen && !detailIsCuratedPlaylist) {
         BackHandler { actions.onDismissSongSortMenu() }
         FrostedSortMenu(
             hazeState = state.hazeState,

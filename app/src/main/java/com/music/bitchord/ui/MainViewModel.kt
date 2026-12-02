@@ -2176,9 +2176,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * wrong on a card until that page had been opened once, which is a menu that
      * changes its mind about what a playlist is depending on where it is held.
      */
-    fun isExternalPlaylist(browseId: String?): Boolean {
+    fun isExternalPlaylist(
+        browseId: String?,
+        title: String? = null,
+        subtitle: String? = null,
+    ): Boolean {
         if (browseId == null) return false
         if (browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) || browseId.startsWith(SPOTIFY_PAGE_PREFIX)) return true
+        if (com.music.bitchord.data.CuratedPlaylistClassifier.isCuratedNonEditable(
+                browseId = browseId,
+                title = title,
+                subtitle = subtitle,
+            )
+        ) return true
         if (PlaylistMotionStore.getApplePlaylistId(browseId) != null) return true
         val norm = normalizedPlaylistId(browseId)
         if (PlaylistMotionStore.getApplePlaylistId(norm) != null || PlaylistMotionStore.getApplePlaylistId("VL$norm") != null) return true
@@ -4319,7 +4329,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ) {
                     val norm = normalizedPlaylistId(browseId)
                     val isOwned = _playlistOwned.value[browseId] == true || _playlistOwned.value["VL$norm"] == true
-                    val isEditable = !isExternalPlaylist(browseId) && (isOwned || (browseId == "VLLM" && _signedIn.value))
+                    val isEditable = !isExternalPlaylist(browseId, name ?: it.title, credit ?: it.subtitle) &&
+                        (isOwned || (browseId == "VLLM" && _signedIn.value))
                     it.copy(
                         songs = stateWithPendingLikes,
                         sections = sections,
