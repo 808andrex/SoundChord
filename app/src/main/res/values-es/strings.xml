@@ -1995,4 +1995,12 @@
     <string name="library_liked_music">Música que me gusta</string>
     <string name="library_liked_music_subtitle">Playlist automática</string>
     <string name="library_category_empty">Todavía no hay contenido en esta sección</string>
+    <!-- Ticket #103: Selector de estilo visual (Editorial Minimal vs Liquid Glass) -->
+    <string name="settings_group_visual_style">Estilo visual</string>
+    <string name="visual_theme_editorial_minimal">Editorial Minimal</string>
+    <string name="visual_theme_editorial_minimal_subtitle">Sin desenfoques · AMOLED puro y máxima fluidez</string>
+    <string name="visual_theme_liquid_glass">Liquid Glass</string>
+    <string name="visual_theme_liquid_glass_subtitle">Cristal translúcido y efectos dinámicos</string>
+    <string name="visual_theme_reduce_motion">Reducir movimiento</string>
+    <string name="visual_theme_reduce_motion_subtitle">Minimiza las animaciones y el movimiento de fondo en dispositivos de gama baja</string>
 </resources>

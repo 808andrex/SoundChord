@@ -176,6 +176,7 @@ import com.music.bitchord.ui.screens.SettingsScreen
 import com.music.bitchord.ui.screens.SourcesScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
 import com.music.bitchord.ui.screens.WearOsScreen
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.soundchord.features.radio.data.RadioFavoritesStore
 import com.soundchord.features.radio.data.RadioStation
 import com.soundchord.features.radio.ui.RadioScreen
@@ -682,6 +683,7 @@ internal fun AppNavigationHost(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val visualConfig = LocalSoundChordVisualConfig.current
     com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
     HomeHybridDatabaseCache.init(context)
     DaypartRepository.init(context)
@@ -929,9 +931,15 @@ internal fun AppNavigationHost(
             }
         },
         modifier = modifier
-            .hazeSource(hazeState)
             .then(
-                if (glassActive) {
+                if (visualConfig.blurEnabled) {
+                    Modifier.hazeSource(hazeState)
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (visualConfig.glassChromeEnabled && glassActive) {
                     Modifier
                         .then(
                             if (glassSamplesBackdrop) {
@@ -2246,7 +2254,7 @@ internal fun AppNavigationHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (pageRoute == AppRoute.RadioHistory || pageRoute == AppRoute.RecognitionHistory) {
+                        if (visualConfig.blurEnabled && (pageRoute == AppRoute.RadioHistory || pageRoute == AppRoute.RecognitionHistory)) {
                             Modifier.hazeSource(hazeState)
                         } else Modifier
                     ),

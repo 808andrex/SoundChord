@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import dev.chrisbanes.haze.HazeState
@@ -185,10 +186,11 @@ fun FloatingBottomBar(
     /** Called when the user taps the currently active tab (scroll-to-top). */
     onActiveTabTap: () -> Unit = {},
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val pillShape = RoundedCornerShape(percent = 50)
     val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val useGlass = visualConfig.glassChromeEnabled
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val accentSetting by AppSettings.accentColor.collectAsStateWithLifecycle()
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -260,7 +262,9 @@ fun FloatingBottomBar(
             .fillMaxWidth()
             .clip(pillShape)
             .then(
-                if (reduceDynamicBlur) {
+                if (!visualConfig.blurEnabled) {
+                    Modifier.background(visualConfig.solidBarSurface)
+                } else if (reduceDynamicBlur) {
                     Modifier.background(container)
                 } else if (useGlass) {
                     Modifier.liquidGlass(shape = pillShape)
@@ -271,7 +275,11 @@ fun FloatingBottomBar(
                     )
                 },
             )
-            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, pillShape)
+            .border(
+                width = if (!visualConfig.blurEnabled) 0.5.dp else GLASS_EDGE_WIDTH,
+                color = if (!visualConfig.blurEnabled) visualConfig.solidBarBorder else GLASS_EDGE_COLOR,
+                shape = pillShape,
+            )
             .padding(horizontal = PILL_INSET, vertical = PILL_INSET),
     ) {
         if (tabWidthPx > 0f) {

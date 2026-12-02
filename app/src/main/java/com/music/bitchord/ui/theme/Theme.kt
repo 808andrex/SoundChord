@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -161,16 +162,21 @@ fun BitChordTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     font: AppFont = AppFont.DEFAULT,
     accentColor: AccentColor = AccentColor.DEFAULT,
+    visualConfig: SoundChordVisualConfig = SoundChordVisualConfig(darkTheme = darkTheme),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = (if (darkTheme) DarkColors else LightColors).withAccent(accentColor, darkTheme),
-        typography = when (font) {
-            AppFont.DEFAULT -> BitChordTypography
-            AppFont.LEGACY -> LegacyTypography
-        },
-        content = content,
-    )
+    CompositionLocalProvider(
+        LocalSoundChordVisualConfig provides visualConfig,
+    ) {
+        MaterialTheme(
+            colorScheme = (if (darkTheme) DarkColors else LightColors).withAccent(accentColor, darkTheme),
+            typography = when (font) {
+                AppFont.DEFAULT -> BitChordTypography
+                AppFont.LEGACY -> LegacyTypography
+            },
+            content = content,
+        )
+    }
 }
 
 /**

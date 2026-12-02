@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -175,9 +176,10 @@ fun Modifier.iosMenuPanel(
     /** False where the caller casts [iosMenuShadow] itself, apart from the panel. */
     castsShadow: Boolean = true,
 ): Modifier {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val blurs = translucent && !reduceDynamicBlur
+    val blurs = translucent && visualConfig.blurEnabled && !reduceDynamicBlur
     val backdropFrost = blurs && backdrop != null && isGlassSupported()
     val hazeFrost = blurs && !backdropFrost && hazeState != null
     val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
@@ -498,6 +500,7 @@ fun <T : Any> IosMenuPopover(
     // sheet's own dismiss, and back would take the player down under the menu.
     PlayerBackHandler(enabled = open, onBack = onDismiss)
 
+    val visualConfig = LocalSoundChordVisualConfig.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -518,7 +521,7 @@ fun <T : Any> IosMenuPopover(
                 Modifier
                     .fillMaxSize()
                     .then(
-                        if (blurBackground && !reduceDynamicBlur && hazeState != null) {
+                        if (blurBackground && visualConfig.blurEnabled && !reduceDynamicBlur && hazeState != null) {
                             Modifier.optimizedHazeEffect(
                                 state = hazeState,
                                 style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),

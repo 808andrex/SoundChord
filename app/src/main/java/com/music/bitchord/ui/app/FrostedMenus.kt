@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
@@ -290,6 +291,7 @@ internal fun FrostedLibraryImportMenu(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(24.dp)
@@ -365,8 +367,8 @@ internal fun FrostedLibraryImportMenu(
                 }
                 .clip(shape)
                 .then(
-                    if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                    if (!visualConfig.blurEnabled || reduceDynamicBlur) {
+                        Modifier.background(visualConfig.solidBarSurface)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
@@ -452,6 +454,7 @@ internal fun FrostedMenuPanel(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val shape = MaterialTheme.shapes.extraLarge
@@ -512,8 +515,10 @@ internal fun FrostedMenuPanel(
                 }
                 .clip(shape)
                 .then(
-                    if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
+                    if (!visualConfig.blurEnabled || reduceDynamicBlur) {
+                        Modifier
+                            .background(visualConfig.solidBarSurface)
+                            .border(0.5.dp, visualConfig.solidBarBorder, shape)
                     } else {
                         Modifier.optimizedHazeEffect(
                             state = hazeState,
@@ -531,12 +536,15 @@ internal fun FrostedMenuPanel(
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 internal fun historyDialogSurface(hazeState: HazeState, reduceDynamicBlur: Boolean): Modifier {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val shape = RoundedCornerShape(14.dp)
     return Modifier
         .clip(shape)
         .then(
-            if (reduceDynamicBlur) {
-                Modifier.background(MaterialTheme.colorScheme.surface)
+            if (!visualConfig.blurEnabled || reduceDynamicBlur) {
+                Modifier
+                    .background(visualConfig.solidBarSurface)
+                    .border(0.5.dp, visualConfig.solidBarBorder, shape)
             } else {
                 Modifier.hazeEffect(
                     state = hazeState,
@@ -683,6 +691,7 @@ internal fun BitChordChrome(
     actions: BitChordChromeActions,
     modifier: Modifier = Modifier,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     var librarySortMenuOpen by remember { mutableStateOf(false) }
     var libraryImportMenuOpen by remember { mutableStateOf(false) }
     val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
@@ -727,7 +736,7 @@ internal fun BitChordChrome(
     }
 
     Box(modifier) {
-        if (state.reduceDynamicBlur || !state.glassActive || !state.progressiveBlur) {
+        if (!visualConfig.blurEnabled || state.reduceDynamicBlur || !state.glassActive || !state.progressiveBlur) {
             BottomFadeScrim(
                 pageColor = chromePageColor,
                 modifier = Modifier

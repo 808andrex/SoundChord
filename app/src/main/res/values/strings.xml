@@ -1871,4 +1871,12 @@
     <string name="library_liked_music">Liked Music</string>
     <string name="library_liked_music_subtitle">Auto-generated playlist</string>
     <string name="library_category_empty">Nothing in this section yet</string>
+    <!-- Ticket #103: Visual theme selector (Editorial Minimal vs Liquid Glass) -->
+    <string name="settings_group_visual_style">Visual Style</string>
+    <string name="visual_theme_editorial_minimal">Editorial Minimal</string>
+    <string name="visual_theme_editorial_minimal_subtitle">Zero blur · Pure AMOLED &amp; peak fluidity</string>
+    <string name="visual_theme_liquid_glass">Liquid Glass</string>
+    <string name="visual_theme_liquid_glass_subtitle">Translucent chrome &amp; dynamic glass</string>
+    <string name="visual_theme_reduce_motion">Reduce motion</string>
+    <string name="visual_theme_reduce_motion_subtitle">Minimizes animations and background motion on low-end devices</string>
 </resources>

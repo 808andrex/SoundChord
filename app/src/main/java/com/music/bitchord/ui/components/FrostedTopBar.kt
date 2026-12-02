@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import com.music.bitchord.R
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -188,9 +189,9 @@ fun FrostedTopBar(
     leadingActions: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useFloatingChrome = artworkPageChrome ||
-        (LocalLiquidGlassEnabled.current && isGlassSupported())
+    val useFloatingChrome = artworkPageChrome || visualConfig.glassChromeEnabled
     val titleAlpha by animateFloatAsState(
         targetValue = if (scrolled() || trailingTitle != null) 1f else 0f,
         animationSpec = tween(220),
@@ -215,8 +216,8 @@ fun FrostedTopBar(
             .then(
                 if (opaqueBackdrop) {
                     Modifier.background(MaterialTheme.colorScheme.background)
-                } else if (reduceDynamicBlur && !transparentBackdrop) {
-                    Modifier.background(MaterialTheme.colorScheme.surface)
+                } else if ((!visualConfig.blurEnabled || reduceDynamicBlur) && !transparentBackdrop) {
+                    Modifier.background(visualConfig.solidBarSurface)
                 } else Modifier,
             ),
     ) {
@@ -390,9 +391,10 @@ fun TopBarGlassCircleButton(
     modifier: Modifier = Modifier,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val contentColor = if (useLiquidGlass && !reduceDynamicBlur) {
+    val useLiquidGlass = visualConfig.glassChromeEnabled
+    val contentColor = if (useLiquidGlass && visualConfig.blurEnabled && !reduceDynamicBlur) {
         glassContentColor()
     } else {
         MaterialTheme.colorScheme.onSurface
@@ -417,9 +419,10 @@ private fun ArtworkPageBackButton(
     modifier: Modifier = Modifier,
 ) {
     val shape = CircleShape
+    val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val contentColor = if (useLiquidGlass && !reduceDynamicBlur) {
+    val useLiquidGlass = visualConfig.glassChromeEnabled
+    val contentColor = if (useLiquidGlass && visualConfig.blurEnabled && !reduceDynamicBlur) {
         glassContentColor()
     } else {
         MaterialTheme.colorScheme.onSurface
@@ -553,9 +556,17 @@ private fun artworkPageSurface(
     shape: CornerBasedShape,
     hazeState: HazeState?,
 ): Modifier {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useLiquidGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val useLiquidGlass = visualConfig.glassChromeEnabled
+
+    if (!visualConfig.blurEnabled) {
+        return Modifier
+            .clip(shape)
+            .background(visualConfig.solidBarSurface)
+            .border(0.5.dp, visualConfig.solidBarBorder, shape)
+    }
 
     return Modifier
         .clip(shape)

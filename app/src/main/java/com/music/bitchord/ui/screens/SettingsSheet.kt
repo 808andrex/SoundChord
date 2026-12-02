@@ -121,6 +121,7 @@ import kotlin.math.abs
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
@@ -150,6 +151,7 @@ import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.NerdStats
@@ -243,11 +245,7 @@ fun SettingsScreen(
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
     val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val disableBlendEffects by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val liquidGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
-    val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
-    val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
+    val visualTheme by AppSettings.visualTheme.collectAsStateWithLifecycle()
     val liquidGlassSupported = isGlassSupported()
     val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
     val coverSlide by AppSettings.coverSlideAnimation.collectAsStateWithLifecycle()
@@ -680,12 +678,10 @@ fun SettingsScreen(
                 R.string.font,
                 R.string.accent_color,
                 R.string.app_icon,
-                R.string.liquid_glass,
-                R.string.glass_performance,
-                R.string.progressive_blur,
-                R.string.reduce_dynamic_blur,
-                R.string.disable_blend_effects,
-                R.string.reduce_animation,
+                R.string.settings_group_visual_style,
+                R.string.visual_theme_editorial_minimal,
+                R.string.visual_theme_liquid_glass,
+                R.string.visual_theme_reduce_motion,
                 R.string.full_screen_detail_cover,
             ).map { context.getString(it) }
         }
@@ -2020,14 +2016,24 @@ fun SettingsScreen(
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(
             search = search,
-            header = stringResource(R.string.settings_group_glass_effects),
+            header = stringResource(R.string.settings_group_visual_style),
         ) {
-            val reduceAnimationTitle = stringResource(R.string.reduce_animation)
-            row(reduceAnimationTitle, "motion") {
+            val editorialTitle = stringResource(R.string.visual_theme_editorial_minimal)
+            val liquidTitle = stringResource(R.string.visual_theme_liquid_glass)
+            row("$editorialTitle $liquidTitle", "visual", "style", "estilo", "editorial", "minimal", "liquid", "glass", "blur", "amoled") {
+                VisualThemeSelectorRow(
+                    selected = visualTheme,
+                    liquidGlassSupported = liquidGlassSupported,
+                    onSelect = AppSettings::setVisualTheme,
+                    modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 14.dp),
+                )
+            }
+            val reduceMotionTitle = stringResource(R.string.visual_theme_reduce_motion)
+            row(reduceMotionTitle, "motion", "animation", "movimiento", "animaciones", "performance", "rendimiento") {
                 SettingsRow(
                     icon = SfIcons.MotionPhotosOff,
-                    title = reduceAnimationTitle,
-                    subtitle = stringResource(R.string.reduce_animation_subtitle),
+                    title = reduceMotionTitle,
+                    subtitle = stringResource(R.string.visual_theme_reduce_motion_subtitle),
                     trailing = {
                         IosSwitch(
                             checked = reduceAnimation,
@@ -2056,81 +2062,6 @@ fun SettingsScreen(
                             AppSettings.markFeatureSeen(AppSettings.FEATURE_COVER_ANIMATION_MENU)
                             onOpenChoice(SettingsChoiceKind.COVER_ANIMATION)
                         },
-                    )
-                }
-            }
-            val reduceDynamicBlurTitle = stringResource(R.string.reduce_dynamic_blur)
-            row(reduceDynamicBlurTitle, "blur", "performance") {
-                SettingsRow(
-                    icon = SfIcons.BlurOff,
-                    title = reduceDynamicBlurTitle,
-                    subtitle = stringResource(R.string.reduce_dynamic_blur_subtitle),
-                    trailing = {
-                        IosSwitch(
-                            checked = reduceDynamicBlur,
-                            onCheckedChange = AppSettings::setReduceDynamicBlur,
-                        )
-                    },
-                    onClick = { AppSettings.setReduceDynamicBlur(!reduceDynamicBlur) },
-                )
-            }
-            val disableBlendEffectsTitle = stringResource(R.string.disable_blend_effects)
-            row(disableBlendEffectsTitle, "blend", "blending", "colour", "color", "tint", "player", "menu") {
-                SettingsRow(
-                    icon = SfIcons.Gradient,
-                    title = disableBlendEffectsTitle,
-                    subtitle = stringResource(R.string.disable_blend_effects_subtitle),
-                    trailing = {
-                        IosSwitch(
-                            checked = disableBlendEffects,
-                            onCheckedChange = AppSettings::setDisableBlendEffects,
-                        )
-                    },
-                    onClick = { AppSettings.setDisableBlendEffects(!disableBlendEffects) },
-                )
-            }
-            val liquidGlassTitle = stringResource(R.string.liquid_glass)
-            row(liquidGlassTitle, "glass", "blur") {
-                SettingsRow(
-                    icon = SfIcons.AutoAwesome,
-                    title = liquidGlassTitle,
-                    subtitle = stringResource(
-                        if (liquidGlassSupported) {
-                            R.string.liquid_glass_subtitle
-                        } else {
-                            R.string.liquid_glass_unavailable
-                        },
-                    ),
-                    enabled = liquidGlassSupported,
-                    trailing = {
-                        IosSwitch(
-                            checked = liquidGlass,
-                            onCheckedChange = AppSettings::setLiquidGlass,
-                            enabled = liquidGlassSupported,
-                        )
-                    },
-                    onClick = { AppSettings.setLiquidGlass(!liquidGlass) },
-                )
-            }
-            // One line each, like Direct Source Stream under Sources, and only
-            // while Liquid Glass is on: they qualify the glass rather than standing
-            // on their own. Progressive Blur has its own switch because it costs
-            // frames of its own. Reduce dynamic blur turns it off.
-            if (liquidGlass && liquidGlassSupported) {
-                val glassPerformanceTitle = stringResource(R.string.glass_performance)
-                row(glassPerformanceTitle, "glass", "performance", "refraction", "frosted", "lag", divided = false) {
-                    SettingsSubRow(
-                        title = glassPerformanceTitle,
-                        checked = glassPerformance,
-                        onCheckedChange = AppSettings::setGlassPerformance,
-                    )
-                }
-                val progressiveBlurTitle = stringResource(R.string.progressive_blur)
-                row(progressiveBlurTitle, "blur", "status bar", "top", divided = false) {
-                    SettingsSubRow(
-                        title = progressiveBlurTitle,
-                        checked = progressiveBlur,
-                        onCheckedChange = AppSettings::setProgressiveBlur,
                     )
                 }
             }
@@ -4352,6 +4283,233 @@ internal fun <T> ChoiceGroup(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Clean 2-option visual theme selector in Settings -> Appearance (Ticket #103):
+ * Editorial Minimal (default, zero-blur solid surfaces) vs Liquid Glass.
+ */
+@Composable
+private fun VisualThemeSelectorRow(
+    selected: AppVisualTheme,
+    liquidGlassSupported: Boolean,
+    onSelect: (AppVisualTheme) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        VisualThemeOptionCard(
+            theme = AppVisualTheme.EDITORIAL_MINIMAL,
+            title = stringResource(R.string.visual_theme_editorial_minimal),
+            subtitle = stringResource(R.string.visual_theme_editorial_minimal_subtitle),
+            selected = selected == AppVisualTheme.EDITORIAL_MINIMAL,
+            enabled = true,
+            onClick = { onSelect(AppVisualTheme.EDITORIAL_MINIMAL) },
+            modifier = Modifier.weight(1f),
+        )
+        VisualThemeOptionCard(
+            theme = AppVisualTheme.LIQUID_GLASS,
+            title = stringResource(R.string.visual_theme_liquid_glass),
+            subtitle = stringResource(
+                if (liquidGlassSupported) {
+                    R.string.visual_theme_liquid_glass_subtitle
+                } else {
+                    R.string.liquid_glass_unavailable
+                },
+            ),
+            selected = selected == AppVisualTheme.LIQUID_GLASS,
+            enabled = liquidGlassSupported,
+            onClick = { onSelect(AppVisualTheme.LIQUID_GLASS) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun VisualThemeOptionCard(
+    theme: AppVisualTheme,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val cardShape = RoundedCornerShape(16.dp)
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+        },
+        animationSpec = tween(180),
+        label = "visualThemeBorder",
+    )
+    val cardBg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.12f else 0.08f)
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+
+    Column(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(cardShape)
+            .background(cardBg)
+            .border(width = if (selected) 1.5.dp else 0.5.dp, color = borderColor, shape = cardShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Miniature visual swatch distinguishing solid Editorial Minimal vs translucent Liquid Glass
+        val swatchShape = RoundedCornerShape(10.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .clip(swatchShape)
+                .background(
+                    when (theme) {
+                        AppVisualTheme.EDITORIAL_MINIMAL -> if (isDark) Color.Black else Color.White
+                        AppVisualTheme.LIQUID_GLASS -> if (isDark) Color(0xFF0A0D16) else Color(0xFFEAF0FA)
+                    },
+                )
+                .border(
+                    width = 0.5.dp,
+                    color = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
+                    shape = swatchShape,
+                ),
+        ) {
+            if (theme == AppVisualTheme.EDITORIAL_MINIMAL) {
+                // Clean solid surface + subtle editorial hairline + red accent indicator + docked bar
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFF2424)),
+                        )
+                        Box(
+                            Modifier
+                                .width(34.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color.White else Color.Black),
+                        )
+                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(14.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFF2424)),
+                        )
+                        Box(
+                            Modifier
+                                .width(14.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
+                        )
+                        Box(
+                            Modifier
+                                .width(14.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
+                        )
+                    }
+                }
+            } else {
+                // Translucent Liquid Glass preview with soft gradient glow + floating glass pill
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (isDark) {
+                                    listOf(Color(0xFFFA2D48).copy(alpha = 0.28f), Color(0xFF3E7BFA).copy(alpha = 0.30f))
+                                } else {
+                                    listOf(Color(0xFFFA2D48).copy(alpha = 0.18f), Color(0xFF5AC8FA).copy(alpha = 0.24f))
+                                },
+                            ),
+                        ),
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.72f))
+                        .border(
+                            width = 0.75.dp,
+                            color = Color.White.copy(alpha = if (isDark) 0.42f else 0.90f),
+                            shape = CircleShape,
+                        ),
+                )
+            }
+
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SfIcons.Check,
+                        contentDescription = stringResource(R.string.selected),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -380,6 +380,8 @@ import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.replay.rememberReplayState
 import com.music.bitchord.ui.replay.year.rememberReplayYear
 import com.music.bitchord.ui.theme.BitChordTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.SoundChordVisualConfig
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.keyColors
@@ -506,7 +508,8 @@ class MainActivity : AppCompatActivity() {
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val accentColor by AppSettings.accentColor.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
-            val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
+            val visualTheme by AppSettings.visualTheme.collectAsStateWithLifecycle()
+            val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
@@ -518,7 +521,20 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            BitChordTheme(darkTheme = darkTheme, font = appFont, accentColor = accentColor) {
+            val visualConfig = remember(visualTheme, darkTheme, reduceMotion) {
+                SoundChordVisualConfig(
+                    visualTheme = visualTheme,
+                    darkTheme = darkTheme,
+                    reduceMotion = reduceMotion,
+                    glassSupported = isGlassSupported(),
+                )
+            }
+            BitChordTheme(
+                darkTheme = darkTheme,
+                font = appFont,
+                accentColor = accentColor,
+                visualConfig = visualConfig,
+            ) {
                 // The glass surfaces sample this layer, and a layer records only
                 // what is drawn into it — which, for BitChord, is a page that
                 // paints no background of its own. Everywhere a page is not
@@ -538,7 +554,7 @@ class MainActivity : AppCompatActivity() {
                 val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
-                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    LocalLiquidGlassEnabled provides visualConfig.isLiquidGlass,
                     LocalAppBackdrop provides appBackdrop,
                 ) {
                 // The window's width, measured rather than asked for.
@@ -726,11 +742,12 @@ private fun BitChordApp(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val visualConfig = LocalSoundChordVisualConfig.current
     val hazeState = remember { HazeState() }
-    val glassActive = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
-    val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
+    val glassActive = visualConfig.glassChromeEnabled
+    val reduceDynamicBlur = !visualConfig.blurEnabled
+    val progressiveBlur = false
+    val glassSamplesBackdrop = visualConfig.glassChromeEnabled
     val navBarScroll = rememberFloatingTabBarScrollConnection()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val sheetHolder = rememberBitChordSheetStateHolder()
