@@ -15,11 +15,11 @@ SoundChord es un reproductor de música libre y de código abierto desarrollado 
 
 ### 2. Copias de seguridad en Google Drive (Opcional)
 - La función de copia de seguridad y restauración en la nube mediante Google Drive es totalmente **opcional** y requiere tu autorización explícita.
-- SoundChord solicita únicamente el permiso de alcance limitado:
+- SoundChord solicita únicamente el permiso de alcance limitado `drive.appdata`:
   ```text
-  https://www.googleapis.com/auth/drive.file
+  https://www.googleapis.com/auth/drive.appdata
   ```
-- **Alcance restringido:** Este permiso concede a la aplicación acceso **única y exclusivamente** a los archivos de copia de seguridad creados por SoundChord en tu Google Drive. SoundChord **no puede ver, leer, modificar ni eliminar** ningún otro archivo, documento, foto o carpeta de tu cuenta de Google Drive.
+- **Alcance restringido (`appDataFolder`):** Este permiso almacena las copias de seguridad **única y exclusivamente** en la carpeta privada oculta de la aplicación (`appDataFolder`) dentro de tu Google Drive. SoundChord **no tiene acceso ni puede ver, leer, modificar o eliminar** ninguno de tus archivos personales, documentos, fotos o carpetas de tu cuenta de Google Drive.
 - Las copias de seguridad se transfieren de forma cifrada mediante las APIs oficiales de Google directamente entre tu dispositivo y tu propia cuenta de almacenamiento.
 
 ### 3. Servicios de terceros y streaming
@@ -58,11 +58,11 @@ SoundChord is a free and open-source music player developed by **808andrex**. Us
 
 ### 2. Google Drive Backups (Optional)
 - Cloud backup and restore integration via Google Drive is entirely **optional** and requires your explicit consent.
-- SoundChord requests only the narrow and limited OAuth scope:
+- SoundChord requests only the narrow and limited `drive.appdata` OAuth scope:
   ```text
-  https://www.googleapis.com/auth/drive.file
+  https://www.googleapis.com/auth/drive.appdata
   ```
-- **Strictly Scoped Access:** This permission grants SoundChord access **solely and exclusively** to files created or opened directly by SoundChord on your Google Drive. SoundChord **cannot view, read, modify, or delete** any other files, documents, photos, or folders stored in your Google Drive.
+- **Strictly Scoped Access (`appDataFolder`):** This permission stores backups **solely and exclusively** in the application's hidden private folder (`appDataFolder`) on your Google Drive. SoundChord **has no access to and cannot view, read, modify, or delete** any of your personal files, documents, photos, or folders stored in your Google Drive.
 - Backup transfers occur securely and encrypted via official Google APIs directly between your device and your personal cloud storage.
 
 ### 3. Third-Party Services and Streaming

@@ -134,7 +134,7 @@ Gracias a la comunidad de desarrolladores y proyectos open-source que hicieron p
 
 <h1><a id="privacy"></a>Privacidad</h1>
 
-SoundChord almacena tu historial *Replay*, descargas y preferencias de forma local en tu dispositivo. Las copias de seguridad opcionales en Google Drive utilizan únicamente el permiso limitado `drive.file` para gestionar los archivos generados por la propia aplicación.
+SoundChord almacena tu historial *Replay*, descargas y preferencias de forma local en tu dispositivo. Las copias de seguridad opcionales en Google Drive utilizan únicamente el permiso limitado `drive.appdata` (`https://www.googleapis.com/auth/drive.appdata`) para almacenar los respaldos exclusivamente en la carpeta privada oculta de la aplicación (`appDataFolder`), sin acceso a tus archivos personales.
 
 Consulta la [Política de Privacidad completa (`PRIVACY.md`)](https://github.com/808andrex/SoundChord/blob/main/PRIVACY.md) para más detalles.
 
