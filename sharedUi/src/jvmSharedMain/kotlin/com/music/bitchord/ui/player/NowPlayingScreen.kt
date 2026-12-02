@@ -158,6 +158,7 @@ import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.theme.HideStatusBar
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.theme.rememberScreenOrientation
 import com.music.bitchord.ui.theme.StatusBarIcons
 import com.music.bitchord.ui.theme.stableStatusBarInsets
@@ -922,8 +923,11 @@ fun NowPlayingScreen(
      * rather than a still of it.
      */
     onLiveCanvasChanged: (Boolean) -> Unit = {},
+    onDismiss: () -> Unit = {},
+    onShare: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val density = LocalDensity.current
     val haptics = rememberHaptics()
     val radioPlaying = song.isLiveRadioStream || song.playbackSourceId?.startsWith("radio:") == true
@@ -938,10 +942,6 @@ fun NowPlayingScreen(
     val artTopLuminance = rememberArtworkTopBandLuminance(remoteArt, ART_PX)
     val artworkStatusScrimAlpha = topBandScrimAlpha(artTopLuminance)
 
-    // Media-player convention: the player always owns light status icons. The
-    // top treatment below, rather than a window-flag flip per cover, provides
-    // their contrast and stays visually stable through artwork transitions.
-    StatusBarIcons(dark = false)
     // Composed only while the player is, so closing it brings the bar back.
     // The layout below reads [stableStatusBarInsets] and keeps its place.
     val hideStatusBar by PlayerSettings.hideStatusBar.collectAsStateWithLifecycle()
@@ -1036,6 +1036,9 @@ fun NowPlayingScreen(
     val fullscreenInPlace = videoFullscreenInPlace(windowWidth, windowHeight)
     var videoFullscreenInPlaceRequested by rememberSaveable(song.videoId) { mutableStateOf(false) }
     val videoFullscreen = if (fullscreenInPlace) videoFullscreenInPlaceRequested else sideways && videoMode
+    // Editorial Minimal in Light mode uses a pure #FFFFFF surface at the top, so status bar icons
+    // must be dark unless fullscreen video is active. Liquid Glass / Dark AMOLED stay light.
+    StatusBarIcons(dark = visualConfig.isEditorialMinimal && !visualConfig.darkTheme && !videoFullscreen)
     val enterFullscreen = {
         if (fullscreenInPlace) {
             videoFullscreenInPlaceRequested = true
@@ -2150,19 +2153,20 @@ fun NowPlayingScreen(
     // beside it. None under "reduce dynamic blur": the panels go opaque, and a
     // recording nothing reads is the cost that setting exists to remove.
     val reportLiveCanvas by rememberUpdatedState(onLiveCanvasChanged)
-    LaunchedEffect(spotifyCanvasPresentation) { reportLiveCanvas(spotifyCanvasPresentation) }
+    val liveCanvasActive = spotifyCanvasPresentation && !visualConfig.isEditorialMinimal
+    LaunchedEffect(liveCanvasActive) { reportLiveCanvas(liveCanvasActive) }
     DisposableEffect(Unit) { onDispose { reportLiveCanvas(false) } }
     val frostOff by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val frost = if (frostOff) null else PlayerPlatform.host.rememberPlayerFrost()
+    val frost = if (frostOff || visualConfig.isEditorialMinimal) null else PlayerPlatform.host.rememberPlayerFrost()
     FrostedPlayerFrame(
         modifier = modifier,
         // Off where a music video is the backdrop: it can go bright under the
         // controls. On over a Canvas: the controls only show with its dim and
         // glass deck up, so the glyphs blend into the blurred, darkened clip.
-        // And off everywhere with "Disable blend effects".
-        chrome = !disableBlendEffects && !videoFullscreen,
+        // And off everywhere with "Disable blend effects" or Editorial Minimal.
+        chrome = !disableBlendEffects && !videoFullscreen && !visualConfig.isEditorialMinimal,
         frost = frost,
-        live = spotifyCanvasPresentation,
+        live = liveCanvasActive,
         // Not the host's ⋯ menu: that takes its own still, of everything.
         overlayOpen = { overlayOpen.value && !currentMenuOpen() },
         overlays = playerOverlays,
@@ -2597,6 +2601,155 @@ fun NowPlayingScreen(
                             onAddAllToPlaylist = onQueueAddAllToPlaylist,
                         )
                     },
+                )
+            }
+        } else if (visualConfig.isEditorialMinimal) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { playerBounds = it }
+                    .then(dockHost),
+            ) {
+                EditorialMinimalPlayerLayout(
+                    song = song,
+                    radioTrackTitle = radioTrackTitle,
+                    playedBy = playedBy,
+                    accountName = accountName,
+                    artRequest = art.request,
+                    remoteArtUrl = remoteArt,
+                    onArtState = art::onState,
+                    isPlaying = isPlaying,
+                    isLoading = isLoading || audioVersionSwitching,
+                    mixing = mixing && !scrub.scrubbing,
+                    radioPlaying = radioPlaying,
+                    durationMs = durationMs,
+                    shown = shown,
+                    onScrub = onScrub,
+                    onScrubFinished = onScrubFinished,
+                    likeStatus = likeStatus,
+                    onToggleLike = onToggleLike,
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = repeatMode,
+                    controlsLocked = controlsLocked,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    onToggleShuffle = onToggleShuffle,
+                    onCycleRepeat = onCycleRepeat,
+                    onBlockedControl = onBlockedControl,
+                    onDismiss = onDismiss,
+                    onOpenMenu = onOpenMenu,
+                    onOpenPlaybackOrigin = openPlaybackOrigin,
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = onOpenArtist,
+                    onOpenAudioQualityInfo = { showAudioQualityInfo = true },
+                    onOpenOutput = openAudioOutput,
+                    onShare = onShare,
+                    lyricsOpen = lyricsOpen,
+                    queueOpen = queueOpen,
+                    onToggleLyrics = toggleLyrics,
+                    onToggleQueue = toggleQueue,
+                    onClosePanes = {
+                        closeLyrics()
+                        queueOpen = false
+                    },
+                    lyricsPane = {
+                        LandscapeLyricsPane(
+                            hasLyrics = lyricsTranslation.displayedLyrics.isNotEmpty(),
+                            placeholder = if (lyricsUnavailable) {
+                                stringResource(Res.string.lyrics_not_available)
+                            } else {
+                                lyricsLoadingText
+                            },
+                            status = lyricsTranslation.status,
+                            onStatusClick = { showLyricsProviders = true },
+                            picking = lyricPicker.picking,
+                            pickBar = {
+                                LyricsPickBar(
+                                    shareEnabled = lyricPicker.picks.isNotEmpty() &&
+                                        !lyricPicker.overBudget,
+                                    onCancel = lyricPicker.cancel,
+                                    onShare = lyricPicker.share,
+                                    hazeState = queueHaze,
+                                )
+                            },
+                            romanizationToggle = {
+                                RomanizationToggleButton(
+                                    state = lyricsTranslation.romanizationState,
+                                    showingRomanization = lyricsTranslation.showingRomanization,
+                                    enabled = !lyrics.isNullOrEmpty(),
+                                    onClick = lyricsTranslation.toggleRomanization,
+                                )
+                            },
+                            translationToggle = {
+                                TranslationToggleButton(
+                                    state = lyricsTranslation.translationState,
+                                    showingTranslation = lyricsTranslation.showingTranslation,
+                                    enabled = !lyrics.isNullOrEmpty(),
+                                    onClick = lyricsTranslation.toggleTranslation,
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) { panelModifier ->
+                            LyricsTranslationMotion(
+                                trigger = lyricsTranslation.transition,
+                                reduceMotion = lyricsTranslation.reduceMotion,
+                                modifier = panelModifier,
+                            ) { particleProgress ->
+                                LyricsPanel(
+                                    lines = lyrics.orEmpty(),
+                                    subLines = lyricsTranslation.subLines,
+                                    trackKey = song.videoId,
+                                    playhead = lyricsPlayhead,
+                                    looking = !lyricsUnavailable,
+                                    isPlaying = isPlaying && position.advancing,
+                                    onSeekToLine = seekToLyric,
+                                    controlsOpen = true,
+                                    onRevealControls = {},
+                                    onHideControls = {},
+                                    translationProgress = particleProgress,
+                                    canPick = lyricsShareEnabled,
+                                    picking = lyricPicker.picking,
+                                    picked = lyricPicker.picks,
+                                    onPickLine = lyricPicker.pick,
+                                    onTogglePick = lyricPicker.toggle,
+                                    centerFocus = true,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    },
+                    queuePane = {
+                        InlineQueue(
+                            queue = queue,
+                            currentIndex = queueIndex,
+                            autoplayEnabled = autoplayEnabled,
+                            shuffleEnabled = shuffleEnabled,
+                            repeatMode = repeatMode,
+                            onToggleShuffle = onToggleShuffle,
+                            onCycleRepeat = onCycleRepeat,
+                            onToggleAutoplay = onToggleAutoplay,
+                            controlsLocked = controlsLocked,
+                            hazeState = queueHaze,
+                            onJumpTo = onJumpTo,
+                            onRemove = onRemoveFromQueue,
+                            onMove = onMoveInQueue,
+                            onClear = onClearQueue,
+                            onSongMenu = onQueueSongMenu,
+                            onDragActiveChange = onQueueDragActiveChange,
+                            onSwipeToQueue = onQueueSwipeToQueue,
+                            gesturesEnabled = queueOpen && !lyricsOpen,
+                            undoNotice = queueUndoNotice,
+                            selection = queueSelection,
+                            onBulkAction = onQueueBulkAction,
+                            onRemoveSelected = onQueueRemoveEntries,
+                            modifier = Modifier.fillMaxSize(),
+                            onAddAllToPlaylist = onQueueAddAllToPlaylist,
+                        )
+                    },
+                    skipSwipeGesture = skipSwipeGesture,
                 )
             }
         } else {

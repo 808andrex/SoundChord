@@ -811,7 +811,7 @@ private fun BitChordApp(
     val detail = topDetail?.takeIf { visibleEntry == null }
 
     SystemBarIcons(
-        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && sheetHolder.replayStory == null && !sheetHolder.yearStoryOpen && !onboardingVisible && !sheetHolder.showDiwali,
+        dark = !darkTheme && (!showNowPlaying || visualConfig.isEditorialMinimal) && route != AppRoute.Replay && sheetHolder.replayStory == null && !sheetHolder.yearStoryOpen && !onboardingVisible && !sheetHolder.showDiwali,
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()

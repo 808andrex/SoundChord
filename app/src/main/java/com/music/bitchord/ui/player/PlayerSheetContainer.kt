@@ -45,6 +45,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -568,7 +570,15 @@ internal fun MainPlayerSheet(
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = state.reducePlayerMotion),
     ) {
         BackHandler(enabled = !state.reducePlayerMotion) { playerSheetMotion.close() }
-        val sheetWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val sheetView = LocalView.current
+        val sheetWindow = (sheetView.parent as? DialogWindowProvider)?.window
+        val visualConfig = LocalSoundChordVisualConfig.current
+        SideEffect {
+            if (sheetWindow != null) {
+                WindowCompat.getInsetsController(sheetWindow, sheetView).isAppearanceLightNavigationBars =
+                    visualConfig.isEditorialMinimal && !visualConfig.darkTheme
+            }
+        }
         DacVolumeKeys()
         DisposableEffect(sheetWindow, state.reducePlayerMotion) {
             if (!state.reducePlayerMotion) playerSheetMotion.attachWindow(sheetWindow)
@@ -610,9 +620,10 @@ internal fun MainPlayerSheet(
                 }
             }
 
+            val bypassPlayerBackdrop = state.reduceDynamicBlur || visualConfig.isEditorialMinimal
             LaunchedEffect(addSongsOpen) {
                 if (!addSongsOpen) return@LaunchedEffect
-                if (!state.reduceDynamicBlur && !state.playerLiveCanvas) playerBackdrop.capture()
+                if (!bypassPlayerBackdrop && !state.playerLiveCanvas) playerBackdrop.capture()
                 actions.onSearchQueryChange("")
                 addSongsPreviousFilter = state.filter
                 actions.onFilterChange(SearchFilter.SONGS)
@@ -626,8 +637,8 @@ internal fun MainPlayerSheet(
             }
 
             val playerMenuUp = (state.songActions != null && state.songMenuOrigin == null && state.menuFromPlayer) || addSongsOpen
-            LaunchedEffect(playerMenuUp, state.reduceDynamicBlur) {
-                if (!playerMenuUp || state.reduceDynamicBlur) {
+            LaunchedEffect(playerMenuUp, bypassPlayerBackdrop) {
+                if (!playerMenuUp || bypassPlayerBackdrop) {
                     delay(SNAPSHOT_RELEASE_DELAY_MS)
                     playerBackdrop.release()
                 }
@@ -635,7 +646,7 @@ internal fun MainPlayerSheet(
 
             Box(
                 when {
-                    state.reduceDynamicBlur -> Modifier
+                    bypassPlayerBackdrop -> Modifier
                     state.playerLiveCanvas -> Modifier.layerBackdrop(livePlayerBackdrop)
                     else -> Modifier.snapshotBackdropSource(playerBackdrop)
                 },
@@ -724,6 +735,21 @@ internal fun MainPlayerSheet(
                         windowHeight = state.windowHeight,
                         menuOpen = { state.songActions != null && state.menuFromPlayer && state.songMenuOrigin == null },
                         onLiveCanvasChanged = actions.onLiveCanvasChanged,
+                        onDismiss = actions.onDismissPlayer,
+                        onShare = {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    if (!displayedSong.radioName.isNullOrBlank()) {
+                                        "${displayedSong.radioName}\n${displayedSong.videoId}"
+                                    } else {
+                                        "https://music.youtube.com/watch?v=${displayedSong.videoId}"
+                                    },
+                                )
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, displayedSong.title))
+                        },
                         isPlaying = state.player.isPlaying,
                         isLoading = state.playPauseBusy,
                         position = state.player.position,

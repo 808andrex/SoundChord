@@ -375,4 +375,5 @@
     <string name="playlists_for_you">Playlists para ti</string>
     <string name="shelf_playlists_for_you">Playlists para ti</string>
     <string name="library_category_empty">Todavía no hay contenido en esta sección</string>
+    <string name="minimize_player">Minimizar reproductor</string>
 </resources>
