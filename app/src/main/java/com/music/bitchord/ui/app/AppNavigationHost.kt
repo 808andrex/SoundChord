@@ -1734,67 +1734,80 @@ internal fun AppNavigationHost(
                         replayYear = replayYearBadge,
                     )
                 }
-                TAB_EXPLORE -> states.selectedMoodGenre?.let { category ->
-                    MoodGenrePlaylistsScreen(
-                        title = category.title,
-                        state = states.moodGenreShelves,
-                        listState = lists.moodGenreListState,
-                        onItemClick = { item ->
-                            item.videoId?.let { videoId ->
-                                actions.onPlayRadio(
-                                    Song(
-                                        videoId = videoId,
+                TAB_EXPLORE -> {
+                    val category = states.selectedMoodGenre
+                    if (category != null) {
+                        MoodGenrePlaylistsScreen(
+                            title = category.title,
+                            state = states.moodGenreShelves,
+                            listState = lists.moodGenreListState,
+                            onItemClick = { item ->
+                                item.videoId?.let { videoId ->
+                                    actions.onPlayRadio(
+                                        Song(
+                                            videoId = videoId,
+                                            title = item.title,
+                                            artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                            thumbnailUrl = item.thumbnailUrl,
+                                            isVideo = item.isVideo,
+                                        ),
+                                        QueueSource(
+                                            category.title,
+                                            PlaybackSourceType.EXPLORE,
+                                            category.browseId,
+                                        ),
+                                    )
+                                } ?: item.browseId?.let { browseId ->
+                                    viewModel.openDetail(
+                                        browseId = browseId,
                                         title = item.title,
-                                        artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                        subtitle = item.subtitle,
                                         thumbnailUrl = item.thumbnailUrl,
-                                        isVideo = item.isVideo,
-                                    ),
-                                    QueueSource(
-                                        category.title,
-                                        PlaybackSourceType.EXPLORE,
-                                        category.browseId,
-                                    ),
-                                )
-                            } ?: item.browseId?.let { browseId ->
-                                viewModel.openDetail(
-                                    browseId = browseId,
-                                    title = item.title,
-                                    subtitle = item.subtitle,
-                                    thumbnailUrl = item.thumbnailUrl,
-                                )
-                            }
-                        },
-                        onRetry = { viewModel.openMoodGenre(category) },
-                        contentPadding = states.listPadding,
-                    )
-                } ?: ExploreScreen(
-                    moodState = states.exploreState,
-                    shelves = exploreShelves,
-                    listState = lists.exploreListState,
-                    onCategoryClick = viewModel::openMoodGenre,
-                    onShelfItemClick = onExploreShelfItemClick,
-                    onShelfMore = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
-                    onRetry = viewModel::loadExplore,
-                    refreshing = MainViewModel.Feed.EXPLORE in states.refreshing,
-                    onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
-                    pullState = lists.explorePull,
-                    contentPadding = states.listPadding,
-                    editorialEnabled = !hideHomeEditorial,
-                    onOpenMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
-                    onOpenCharts = { navigator.push(AppRoute.ExploreCharts) },
-                    onPlaySong = { song ->
-                        actions.onPlayRadio(
-                            song,
-                            QueueSource(
-                                if (java.util.Locale.getDefault().language == "es") "Canciones nuevas destacadas" else "Top New Songs",
-                                PlaybackSourceType.EXPLORE,
-                            ),
+                                    )
+                                }
+                            },
+                            onRetry = { viewModel.openMoodGenre(category) },
+                            contentPadding = states.listPadding,
                         )
-                    },
-                    onSongMenu = actions.onOpenSongMenu,
-                    getRowScrollPosition = viewModel::getExploreRowScroll,
-                    onSaveRowScrollPosition = viewModel::saveExploreRowScroll,
-                )
+                    } else {
+                        val isReplay26Active by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
+                        val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
+                        val replay26ActivatedAtMs by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26ActivatedAtMs.collectAsStateWithLifecycle()
+                        val replayYearNumber = states.replayYear?.year ?: replay26Config.year
+                        ExploreScreen(
+                            moodState = states.exploreState,
+                            shelves = exploreShelves,
+                            listState = lists.exploreListState,
+                            onCategoryClick = viewModel::openMoodGenre,
+                            onShelfItemClick = onExploreShelfItemClick,
+                            onShelfMore = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                            onRetry = viewModel::loadExplore,
+                            refreshing = MainViewModel.Feed.EXPLORE in states.refreshing,
+                            onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
+                            pullState = lists.explorePull,
+                            contentPadding = states.listPadding,
+                            editorialEnabled = !hideHomeEditorial,
+                            replay26Active = isReplay26Active,
+                            replayYear = replayYearNumber,
+                            replayActivatedAtMs = replay26ActivatedAtMs,
+                            onOpenReplayYearDetail = { navigator.push(AppRoute.ReplayYearDetail) },
+                            onOpenMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
+                            onOpenCharts = { navigator.push(AppRoute.ExploreCharts) },
+                            onPlaySong = { song ->
+                                actions.onPlayRadio(
+                                    song,
+                                    QueueSource(
+                                        if (java.util.Locale.getDefault().language == "es") "Canciones nuevas destacadas" else "Top New Songs",
+                                        PlaybackSourceType.EXPLORE,
+                                    ),
+                                )
+                            },
+                            onSongMenu = actions.onOpenSongMenu,
+                            getRowScrollPosition = viewModel::getExploreRowScroll,
+                            onSaveRowScrollPosition = viewModel::saveExploreRowScroll,
+                        )
+                    }
+                }
                 TAB_RADIO -> RadioScreen(
                     listState = radioListState,
                     currentSong = states.player.song,

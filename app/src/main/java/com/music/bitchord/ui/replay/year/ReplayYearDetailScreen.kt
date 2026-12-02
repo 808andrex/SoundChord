@@ -106,6 +106,7 @@ import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.components.rememberCoverTap
 import com.music.bitchord.ui.components.thumbnailBorder
+import com.soundchord.features.editorial.data.AppleMusicEditorialRepository
 import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -195,12 +196,29 @@ fun ReplayYearDetailScreen(
     var editorialLoading by remember(displayYear) {
         mutableStateOf(editorialContent.appleCharts.isEmpty() && editorialContent.ytMusicPlaylists.isEmpty())
     }
+    val sharedReplayChartsByYear by AppleMusicEditorialRepository.replayYearChartsFlow.collectAsStateWithLifecycle()
+    val effectiveAppleCharts = remember(displayYear, sharedReplayChartsByYear, editorialContent.appleCharts) {
+        val defaultSf = AppleMusicEditorialRepository.defaultStorefront()
+        val fromSharedRepo = sharedReplayChartsByYear[displayYear]
+            ?.filter { AppleMusicEditorialRepository.isStrictYearEndAppleChart(it, displayYear) }
+            ?.mapNotNull { item ->
+                val art = item.thumbnailUrl?.takeIf { AppleMusicEditorialRepository.isValidArtworkUrl(it) } ?: return@mapNotNull null
+                val sf = item.storefront.ifBlank { defaultSf }
+                ShelfItem(
+                    title = item.title,
+                    subtitle = item.subtitle.ifBlank { "Apple Music" },
+                    thumbnailUrl = art,
+                    videoId = null,
+                    browseId = "apple:playlist:$sf:${item.id}",
+                )
+            }
+            .orEmpty()
+        fromSharedRepo.ifEmpty { editorialContent.appleCharts }
+    }
     LaunchedEffect(displayYear) {
-        editorialLoading = editorialContent.appleCharts.isEmpty() && editorialContent.ytMusicPlaylists.isEmpty()
+        editorialLoading = effectiveAppleCharts.isEmpty() && editorialContent.ytMusicPlaylists.isEmpty()
         val loaded = ReplayYearEditorialLoader.load(context, displayYear)
-        if (loaded.appleCharts.isNotEmpty() || loaded.ytMusicPlaylists.isNotEmpty()) {
-            editorialContent = loaded
-        }
+        editorialContent = loaded
         editorialLoading = false
     }
 
@@ -383,11 +401,11 @@ fun ReplayYearDetailScreen(
                 }
 
                 // 7. Estante editorial "Top canciones de 2026" (Apple Music Charts)
-                if (editorialContent.appleCharts.isNotEmpty()) {
+                if (effectiveAppleCharts.isNotEmpty()) {
                     item(key = "replay-detail-apple-charts") {
                         ReplayEditorialShelfSection(
                             title = stringResource(R.string.replay_detail_apple_charts, yearStr),
-                            items = editorialContent.appleCharts,
+                            items = effectiveAppleCharts,
                             defaultSubtitle = "Apple Music",
                             onItemClick = { item ->
                                 item.browseId?.let { id ->

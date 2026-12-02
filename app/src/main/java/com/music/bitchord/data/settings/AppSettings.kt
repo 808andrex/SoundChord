@@ -808,6 +808,8 @@ object AppSettings {
     val remoteReplay26Enabled = MutableStateFlow(false)
     val remoteReplay26StartDate = MutableStateFlow(RemoteFeatureFlags.DEFAULT_REPLAY26_START_DATE)
     val remoteReplay26Year = MutableStateFlow(RemoteFeatureFlags.DEFAULT_REPLAY26_YEAR)
+    /** Epoch millis when Replay '26 first became active (anchors Explore's 5-day Hero rotation). */
+    val remoteReplay26ActivatedAtMs = MutableStateFlow(0L)
 
     // ── Library ─────────────────────────────────────────────────────────────
 
@@ -1310,6 +1312,7 @@ object AppSettings {
             KEY_REMOTE_REPLAY26_YEAR,
             RemoteFeatureFlags.DEFAULT_REPLAY26_YEAR,
         )
+        remoteReplay26ActivatedAtMs.value = prefs.getLong(KEY_REMOTE_REPLAY26_ACTIVATED_AT_MS, 0L)
         val hasHomeReplayOverride = prefs.getBoolean(KEY_HOME_REPLAY_SHORTCUT_OVERRIDE_SET, false)
         val overrideValue = if (hasHomeReplayOverride) {
             prefs.getBoolean(KEY_SHOW_HOME_REPLAY_SHORTCUT, false)
@@ -2315,6 +2318,14 @@ object AppSettings {
             .apply()
     }
 
+    internal fun setRemoteReplay26ActivatedAtMs(timestampMs: Long) {
+        if (remoteReplay26ActivatedAtMs.value == timestampMs) return
+        remoteReplay26ActivatedAtMs.value = timestampMs
+        prefs.edit()
+            .putLong(KEY_REMOTE_REPLAY26_ACTIVATED_AT_MS, timestampMs)
+            .apply()
+    }
+
     fun setFilterNonMusicAudio(value: Boolean) {
         filterNonMusicAudio.value = value
         prefs.edit().putBoolean(KEY_FILTER_NON_MUSIC_AUDIO, value).apply()
@@ -2717,6 +2728,7 @@ object AppSettings {
     private const val KEY_REMOTE_REPLAY26_ENABLED = "remote_replay26_enabled"
     private const val KEY_REMOTE_REPLAY26_START_DATE = "remote_replay26_start_date"
     private const val KEY_REMOTE_REPLAY26_YEAR = "remote_replay26_year"
+    private const val KEY_REMOTE_REPLAY26_ACTIVATED_AT_MS = "remote_replay26_activated_at_ms"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_SHOW_CACHE_FOLDER = "show_cache_folder"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"

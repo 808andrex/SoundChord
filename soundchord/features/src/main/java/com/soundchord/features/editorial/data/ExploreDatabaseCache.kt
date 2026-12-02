@@ -94,7 +94,7 @@ class ExploreDatabaseCache private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "explore_swr_cache.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         private const val TABLE_EDITORIAL_FEED = "explore_editorial_feed"
         private const val COL_LOCALE_KEY = "locale_key"
@@ -103,6 +103,23 @@ class ExploreDatabaseCache private constructor(context: Context) :
 
         private const val TABLE_YTM_SHELVES = "explore_ytm_shelves"
         private const val COL_SHELF_GROUP = "shelf_group"
+
+        private const val TABLE_REPLAY_CHARTS = "explore_replay_charts"
+        private const val COL_CACHE_KEY = "cache_key"
+        private const val REPLAY_CHARTS_CACHE_VERSION = "v2"
+
+        private val yearTokenRegex = Regex("\\b(19\\d{2}|20\\d{2})\\b")
+
+        private fun isValidYearEndChartItem(item: AppleMusicEditorialItem, year: Int): Boolean {
+            if (item.id.isBlank() || item.title.isBlank()) return false
+            val art = item.thumbnailUrl
+            if (art.isNullOrBlank() || !art.startsWith("https://") || art.contains("{") || art.contains("}")) {
+                return false
+            }
+            val yearStr = year.toString()
+            val yearsFound = yearTokenRegex.findAll(item.title).map { it.value }.toList()
+            return yearsFound.isNotEmpty() && yearsFound.all { it == yearStr }
+        }
 
         const val GROUP_NEW_RELEASES = "new_releases"
         const val GROUP_MUSIC_VIDEOS = "music_videos"
@@ -281,6 +298,124 @@ class ExploreDatabaseCache private constructor(context: Context) :
                 )
             }
         }
+
+        /**
+         * Reads cached Replay year-end Apple Music charts ("Top canciones de 2026") for [year] and
+         * [localeKey] at 0ms without deleting stale rows (SWR). Strictly rejects daily country
+         * Top 100 charts that lack [year] in their title.
+         */
+        fun getReplayYearCharts(
+            year: Int,
+            localeKey: String = localeKey(),
+        ): Pair<Long, List<AppleMusicEditorialItem>>? {
+            val dbHelper = instance ?: return null
+            val key = "$localeKey:$REPLAY_CHARTS_CACHE_VERSION:$year"
+            return runCatching {
+                val db = dbHelper.readableDatabase
+                queryReplayChartsByKey(db, key, year) ?: run {
+                    val langSuffix = localeKey.substringAfter("-", "")
+                    if (langSuffix.isNotBlank()) {
+                        queryLatestReplayChartsByLanguage(db, langSuffix, year)
+                    } else {
+                        null
+                    }
+                }
+            }.getOrNull()
+        }
+
+        private fun queryReplayChartsByKey(
+            db: SQLiteDatabase,
+            key: String,
+            year: Int,
+        ): Pair<Long, List<AppleMusicEditorialItem>>? {
+            val cursor = db.query(
+                TABLE_REPLAY_CHARTS,
+                arrayOf(COL_JSON_DATA, COL_UPDATED_AT),
+                "$COL_CACHE_KEY = ?",
+                arrayOf(key),
+                null,
+                null,
+                null,
+            )
+            return cursor.use { c ->
+                if (c.moveToFirst()) {
+                    val raw = c.getString(c.getColumnIndexOrThrow(COL_JSON_DATA))
+                    val updatedAt = c.getLong(c.getColumnIndexOrThrow(COL_UPDATED_AT))
+                    runCatching {
+                        val payload = json.decodeFromString<ReplayChartsCachePayload>(raw)
+                        val valid = payload.items.filter { isValidYearEndChartItem(it, year) }
+                        if (valid.isEmpty()) null else (payload.timestamp.takeIf { it > 0L } ?: updatedAt) to valid
+                    }.getOrNull()
+                } else {
+                    null
+                }
+            }
+        }
+
+        private fun queryLatestReplayChartsByLanguage(
+            db: SQLiteDatabase,
+            language: String,
+            year: Int,
+        ): Pair<Long, List<AppleMusicEditorialItem>>? {
+            val cursor = db.query(
+                TABLE_REPLAY_CHARTS,
+                arrayOf(COL_JSON_DATA, COL_UPDATED_AT),
+                "$COL_CACHE_KEY LIKE ?",
+                arrayOf("%-$language:$REPLAY_CHARTS_CACHE_VERSION:$year"),
+                null,
+                null,
+                "$COL_UPDATED_AT DESC",
+                "1",
+            )
+            return cursor.use { c ->
+                if (c.moveToFirst()) {
+                    val raw = c.getString(c.getColumnIndexOrThrow(COL_JSON_DATA))
+                    val updatedAt = c.getLong(c.getColumnIndexOrThrow(COL_UPDATED_AT))
+                    runCatching {
+                        val payload = json.decodeFromString<ReplayChartsCachePayload>(raw)
+                        val valid = payload.items.filter { isValidYearEndChartItem(it, year) }
+                        if (valid.isEmpty()) null else (payload.timestamp.takeIf { it > 0L } ?: updatedAt) to valid
+                    }.getOrNull()
+                } else {
+                    null
+                }
+            }
+        }
+
+        /**
+         * Persists Replay year-end Apple Music charts ("Top canciones de 2026") for [year] and
+         * [localeKey]. Strictly persists only year-matching charts (never daily Top 100 by country)
+         * and never overwrites valid cached charts with an empty list.
+         */
+        fun putReplayYearCharts(
+            year: Int,
+            items: List<AppleMusicEditorialItem>,
+            localeKey: String = localeKey(),
+            updatedAt: Long = System.currentTimeMillis(),
+        ) {
+            val dbHelper = instance ?: return
+            val valid = items.filter { isValidYearEndChartItem(it, year) }
+            if (valid.isEmpty()) return
+            runCatching {
+                val payload = ReplayChartsCachePayload(
+                    timestamp = updatedAt,
+                    items = valid,
+                )
+                val encoded = json.encodeToString(ReplayChartsCachePayload.serializer(), payload)
+                val db = dbHelper.writableDatabase
+                val values = ContentValues().apply {
+                    put(COL_CACHE_KEY, "$localeKey:$REPLAY_CHARTS_CACHE_VERSION:$year")
+                    put(COL_JSON_DATA, encoded)
+                    put(COL_UPDATED_AT, updatedAt)
+                }
+                db.insertWithOnConflict(
+                    TABLE_REPLAY_CHARTS,
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+        }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -304,13 +439,30 @@ class ExploreDatabaseCache private constructor(context: Context) :
             )
             """.trimIndent(),
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_REPLAY_CHARTS (
+                $COL_CACHE_KEY TEXT PRIMARY KEY,
+                $COL_JSON_DATA TEXT NOT NULL,
+                $COL_UPDATED_AT INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_explore_feed_ts ON $TABLE_EDITORIAL_FEED($COL_UPDATED_AT)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_EDITORIAL_FEED")
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_YTM_SHELVES")
-        onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_REPLAY_CHARTS (
+                    $COL_CACHE_KEY TEXT PRIMARY KEY,
+                    $COL_JSON_DATA TEXT NOT NULL,
+                    $COL_UPDATED_AT INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+        }
     }
 }
 
@@ -327,4 +479,5 @@ fun AppleMusicEditorialFeed.hasAnyValidContent(): Boolean =
         momentSongs.isNotEmpty() ||
         trendingSongs.isNotEmpty() ||
         topSongs.isNotEmpty() ||
-        topAlbums.isNotEmpty()
+        topAlbums.isNotEmpty() ||
+        replayYearCharts.isNotEmpty()

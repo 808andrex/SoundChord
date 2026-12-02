@@ -73,6 +73,7 @@ object AppleMusicEditorialRepository {
     private var appContext: Context? = null
     private val apiSemaphore = Semaphore(4)
     private val editorialFetchMutex = Mutex()
+    private val replayChartsFetchMutex = Mutex()
     private val networkCountryMutex = Mutex()
 
     @Volatile
@@ -91,6 +92,9 @@ object AppleMusicEditorialRepository {
 
     private val _editorialFeedFlow = MutableStateFlow(AppleMusicEditorialFeed())
     val editorialFeedFlow: StateFlow<AppleMusicEditorialFeed> = _editorialFeedFlow.asStateFlow()
+
+    private val _replayYearChartsFlow = MutableStateFlow<Map<Int, List<AppleMusicEditorialItem>>>(emptyMap())
+    val replayYearChartsFlow: StateFlow<Map<Int, List<AppleMusicEditorialItem>>> = _replayYearChartsFlow.asStateFlow()
 
     fun init(context: Context) {
         if (appContext == null) {
@@ -712,6 +716,12 @@ object AppleMusicEditorialRepository {
             topSongs = mergeSongs(topSongs, previous.topSongs, minHealthy = 12, maxSize = 50),
             topAlbums = mergeItems(topAlbums, previous.topAlbums, minHealthy = 8, maxSize = 30),
             topVideos = mergeItems(topVideos, previous.topVideos, minHealthy = 6, maxSize = 30),
+            replayYearCharts = mergeItems(
+                replayYearCharts.filter { replayYearRegex.containsMatchIn(it.title) },
+                previous.replayYearCharts.filter { replayYearRegex.containsMatchIn(it.title) },
+                minHealthy = 4,
+                maxSize = 20,
+            ),
             timestamp = timestamp,
         )
     }
@@ -2975,31 +2985,200 @@ object AppleMusicEditorialRepository {
         )
     }
 
+    private val replayYearRegex = Regex("\\b(19\\d{2}|20\\d{2})\\b")
+    private val replayDecadeRegex = Regex("'?\\b(60|70|80|90|00|10)s\\b", RegexOption.IGNORE_CASE)
+    private val replaySingWordRegex = Regex("\\bsing\\b", RegexOption.IGNORE_CASE)
+
+    private val replayExcludedTerms = listOf(
+        "video essentials",
+        "videoclips",
+        "track by track",
+        "audio commentary",
+        "comentario de audio",
+        "karaoke",
+        "instrumental",
+        "tribute",
+        "grammy",
+        "nominees",
+        "nominados",
+        "coachella",
+        "oscars",
+    )
+
+    private val replayYearChartKeywords = listOf(
+        "top 100",
+        "top songs",
+        "top canciones",
+        "shazam",
+        "lyrics",
+        "letras",
+        "sing",
+        "spatial audio",
+        "audio espacial",
+        "fitness",
+        "radio",
+        "éxitos",
+        "exitos",
+        "hits",
+        "replay",
+        "best of",
+        "lo mejor",
+        "mejores canciones",
+        "canciones de",
+        "songs of",
+        "most-read",
+        "más leídas",
+        "mas leidas",
+        "más vistas",
+        "mas vistas",
+        "global",
+        "spins",
+        "most played",
+        "más escuchadas",
+        "mas escuchadas",
+    )
+
     /**
-     * Synchronous cache read for Replay year-end editorial charts (0ms, no network).
+     * Strictly validates that [item] belongs to Apple Music's official year-end collection for [year]
+     * (e.g. "Top 100 2026: Global", "Top 100 2026: Most-Read Lyrics", "Top 100 2026: Sing",
+     * "Top 100 2026: Spatial Audio", "Top 100 2026: Fitness", "Éxitos de la radio 2026").
+     *
+     * Explicitly rejects daily country charts ("Top 100: Global", "Top 100: Ecuador") which do not
+     * belong to a specific year-end collection, as well as playlists from other years/decades.
+     */
+    fun isStrictYearEndAppleChart(item: AppleMusicEditorialItem, year: Int): Boolean {
+        if (!isValidItem(item)) return false
+        val curatorLower = item.subtitle.lowercase(Locale.ROOT)
+        val isOfficialCurator = curatorLower.contains("apple music") ||
+            curatorLower == "apple" ||
+            curatorLower.contains("apple fitness") ||
+            curatorLower.contains("shazam")
+        if (!isOfficialCurator) return false
+
+        val title = item.title.trim()
+        if (replayDecadeRegex.containsMatchIn(title)) return false
+        val yearStr = year.toString()
+        val yearsFound = replayYearRegex.findAll(title).map { it.value }.toList()
+        if (yearsFound.isEmpty() || !yearsFound.all { it == yearStr }) return false
+
+        val titleLower = title.lowercase(Locale.ROOT)
+        if (replayExcludedTerms.any { titleLower.contains(it) }) return false
+        return replayYearChartKeywords.any { titleLower.contains(it) }
+    }
+
+    private fun replayYearChartPriority(item: AppleMusicEditorialItem): Int {
+        val t = item.title.lowercase(Locale.ROOT)
+        return when {
+            (t.contains("top 100") || t.contains("top songs") || t.contains("top canciones")) &&
+                t.contains("global") &&
+                !t.contains("radio") &&
+                !t.contains("shazam") -> 100
+            t.contains("most-read") || t.contains("lyrics") || t.contains("letras más") || t.contains("letras mas") -> 95
+            replaySingWordRegex.containsMatchIn(t) -> 90
+            t.contains("spatial audio") || t.contains("audio espacial") -> 85
+            t.contains("fitness") -> 80
+            t.contains("shazam") && !t.contains("radio") -> 78
+            t.contains("radio") || t.contains("spins") -> 75
+            t.contains("top 100") || t.contains("top songs") || t.contains("top canciones") -> 65
+            t.contains("replay") -> 55
+            else -> 50
+        }
+    }
+
+    private fun publishReplayYearCharts(year: Int, items: List<AppleMusicEditorialItem>) {
+        val valid = items.filter { isStrictYearEndAppleChart(it, year) }
+        if (valid.isEmpty()) return
+        val current = _replayYearChartsFlow.value
+        if (current[year] != valid) {
+            _replayYearChartsFlow.value = current + (year to valid)
+        }
+    }
+
+    private fun syncReplayChartsIntoFeed(
+        year: Int,
+        items: List<AppleMusicEditorialItem>,
+        localeKey: String,
+    ) {
+        val valid = items.filter { isStrictYearEndAppleChart(it, year) }
+        if (valid.isEmpty()) return
+        val baseFeed = _editorialFeedFlow.value.takeIf { it.hasAnyValidContent() }
+            ?: inMemoryCache?.takeIf { it.hasAnyValidContent() }
+            ?: ExploreDatabaseCache.getFeed(localeKey)
+            ?: AppleMusicEditorialFeed()
+        if (baseFeed.replayYearCharts != valid) {
+            val updated = baseFeed.copy(replayYearCharts = valid)
+            inMemoryCache = updated
+            _editorialFeedFlow.value = updated
+            ExploreDatabaseCache.putFeed(localeKey, updated)
+        }
+    }
+
+    /**
+     * Synchronous SWR cache read for Replay year-end editorial charts (0ms, no network).
+     * Reads in-memory cache first, then persistent [ExploreDatabaseCache], then [AppleMusicEditorialFeed.replayYearCharts],
+     * then versioned disk JSON — always strictly rejecting daily country Top 100 charts.
      */
     fun getCachedReplayYearCharts(
         year: Int,
         storefront: String = defaultStorefront(),
     ): List<AppleMusicEditorialItem> {
         val lang = Locale.getDefault().language
-        val key = "editorial:$storefront:replay_charts_${year}_$lang"
-        val now = System.currentTimeMillis()
-        inMemoryReplayChartsCache[key]?.let { (ts, items) ->
-            if (now - ts < CACHE_TTL_MS && items.isNotEmpty()) return items
+        val key = "editorial:$storefront:replay_charts_v2_${year}_$lang"
+        inMemoryReplayChartsCache[key]?.let { (_, items) ->
+            val strict = items.filter { isStrictYearEndAppleChart(it, year) }
+            if (strict.isNotEmpty()) {
+                publishReplayYearCharts(year, strict)
+                return strict
+            }
+        }
+        val localeKey = ExploreDatabaseCache.localeKey(storefront, lang)
+        val dbCached = ExploreDatabaseCache.getReplayYearCharts(year, localeKey)
+        if (dbCached != null) {
+            val strict = dbCached.second.filter { isStrictYearEndAppleChart(it, year) }
+            if (strict.isNotEmpty()) {
+                inMemoryReplayChartsCache[key] = dbCached.first to strict
+                publishReplayYearCharts(year, strict)
+                return strict
+            }
+        }
+        val feedCached = _editorialFeedFlow.value.replayYearCharts
+            .filter { isStrictYearEndAppleChart(it, year) }
+            .ifEmpty {
+                ExploreDatabaseCache.getFeed(localeKey)?.replayYearCharts
+                    ?.filter { isStrictYearEndAppleChart(it, year) }
+                    .orEmpty()
+            }
+        if (feedCached.isNotEmpty()) {
+            inMemoryReplayChartsCache[key] = System.currentTimeMillis() to feedCached
+            publishReplayYearCharts(year, feedCached)
+            return feedCached
         }
         val disk = readReplayChartsDiskCache(storefront, year, lang)
-        if (disk != null && now - disk.first < CACHE_TTL_MS && disk.second.isNotEmpty()) {
-            inMemoryReplayChartsCache[key] = disk
-            return disk.second
+        if (disk != null) {
+            val strict = disk.second.filter { isStrictYearEndAppleChart(it, year) }
+            if (strict.isNotEmpty()) {
+                inMemoryReplayChartsCache[key] = disk.first to strict
+                ExploreDatabaseCache.putReplayYearCharts(
+                    year = year,
+                    items = strict,
+                    localeKey = localeKey,
+                    updatedAt = disk.first,
+                )
+                publishReplayYearCharts(year, strict)
+                return strict
+            }
         }
         return emptyList()
     }
 
     /**
-     * Fetches official Apple Music year-end / Top 100 editorial charts for [year]
-     * (e.g., "Top 100 de 2026: Fitness", "Éxitos de la radio 2026", "Top Songs of 2026: Global"),
-     * cached in memory and on disk for 2 hours, with strict artwork validation.
+     * Fetches official Apple Music year-end special charts for [year] ONLY
+     * ("Top 100 2026: Global", "Top 100 2026: Most-Read Lyrics", "Top 100 2026: Sing",
+     * "Top 100 2026: Spatial Audio", "Top 100 2026: Fitness", "Éxitos de la radio 2026", etc.).
+     *
+     * Never mixes or falls back to daily country Top 100 charts ("Top 100: Global", "Top 100: Ecuador").
+     * Deduplicated across callers (Explore & ReplayYearDetailScreen), persisted in both
+     * [AppleMusicEditorialFeed.replayYearCharts] and [ExploreDatabaseCache] with a 2-hour freshness window.
      */
     suspend fun getReplayYearEditorialPlaylists(
         year: Int,
@@ -3007,133 +3186,170 @@ object AppleMusicEditorialRepository {
         limit: Int = 20,
         forceRefresh: Boolean = false,
     ): List<AppleMusicEditorialItem> = withContext(Dispatchers.IO) {
-        val lang = Locale.getDefault().language
-        val key = "editorial:$storefront:replay_charts_${year}_$lang"
-        val now = System.currentTimeMillis()
+        // 0ms SWR hydration before acquiring the fetch lock
+        val initialCached = getCachedReplayYearCharts(year, storefront)
 
-        if (!forceRefresh) {
-            inMemoryReplayChartsCache[key]?.let { (ts, items) ->
-                if (now - ts < CACHE_TTL_MS && items.isNotEmpty()) {
-                    return@withContext items.take(limit)
-                }
-            }
-            readReplayChartsDiskCache(storefront, year, lang)?.let { (ts, items) ->
-                if (now - ts < CACHE_TTL_MS && items.isNotEmpty()) {
-                    inMemoryReplayChartsCache[key] = ts to items
-                    return@withContext items.take(limit)
-                }
-            }
-        }
+        replayChartsFetchMutex.withLock {
+            val lang = Locale.getDefault().language
+            val key = "editorial:$storefront:replay_charts_v2_${year}_$lang"
+            val localeKey = ExploreDatabaseCache.localeKey(storefront, lang)
+            val now = System.currentTimeMillis()
 
-        val initialBearer = AppleMusicTokenProvider.token()
-        val yearStr = year.toString()
-        val isSpanish = lang == "es"
-        val queries = if (isSpanish) {
-            listOf(
-                "Top 100 de $yearStr",
-                "Top 100 $yearStr",
-                "Éxitos de la radio $yearStr",
-                "Top canciones de $yearStr",
-                "Shazam $yearStr",
-                "Replay $yearStr",
-            )
-        } else {
-            listOf(
-                "Top Songs of $yearStr",
-                "Top 100 $yearStr",
-                "Radio Hits $yearStr",
-                "Shazam $yearStr",
-                "Replay $yearStr",
-                "Best of $yearStr",
-            )
-        }
-
-        val collected = ArrayList<AppleMusicEditorialItem>()
-        val seenIds = HashSet<String>()
-        val seenTitles = HashSet<String>()
-        val storefronts = listOf(storefront, if (isSpanish) "mx" else "us", "us").distinct()
-
-        fun acceptItem(item: AppleMusicEditorialItem): Boolean {
-            if (!isValidItem(item)) return false
-            val curatorLower = item.subtitle.lowercase(Locale.ROOT)
-            if (!curatorLower.contains("apple music") && curatorLower != "apple") return false
-            val titleLower = item.title.lowercase(Locale.ROOT)
-            if (titleLower.contains("video essentials") ||
-                titleLower.contains("videoclips") ||
-                titleLower.contains("track by track") ||
-                titleLower.contains("audio commentary") ||
-                titleLower.contains("comentario de audio")
-            ) return false
-            val normTitle = titleLower.replace(Regex("[^a-z0-9]"), "")
-            if (!seenIds.add(item.id) || !seenTitles.add(normTitle)) return false
-            collected.add(item.copy(subtitle = item.subtitle.ifBlank { "Apple Music" }))
-            return true
-        }
-
-        if (initialBearer != null) {
-            var activeBearer: String = initialBearer
-            for (sf in storefronts) {
-                for (q in queries) {
-                    if (collected.size >= limit + 8) break
-                    val encoded = runCatching { URLEncoder.encode(q, "UTF-8") }.getOrNull() ?: continue
-                    val url = "$API_BASE/$sf/search?term=$encoded&types=playlists&limit=15&extend=editorialArtwork"
-                    var body = executeGet(url, activeBearer)
-                    if (body == null) {
-                        AppleMusicTokenProvider.invalidateToken(activeBearer)
-                        activeBearer = AppleMusicTokenProvider.token() ?: break
-                        body = executeGet(url, activeBearer)
+            if (!forceRefresh) {
+                inMemoryReplayChartsCache[key]?.let { (ts, items) ->
+                    val strict = items.filter { isStrictYearEndAppleChart(it, year) }
+                    if (now - ts < CACHE_TTL_MS && strict.isNotEmpty()) {
+                        publishReplayYearCharts(year, strict)
+                        syncReplayChartsIntoFeed(year, strict, localeKey)
+                        return@withLock strict.take(limit)
                     }
-                    if (!body.isNullOrBlank()) {
-                        val parsed = parsePlaylistSearchResults(body, sf)
-                        for (item in parsed) {
-                            if (yearStr in item.title || item.title.contains("Top 100", ignoreCase = true)) {
-                                acceptItem(item)
-                            }
+                }
+                ExploreDatabaseCache.getReplayYearCharts(year, localeKey)?.let { (ts, items) ->
+                    val strict = items.filter { isStrictYearEndAppleChart(it, year) }
+                    if (now - ts < CACHE_TTL_MS && strict.isNotEmpty()) {
+                        inMemoryReplayChartsCache[key] = ts to strict
+                        publishReplayYearCharts(year, strict)
+                        syncReplayChartsIntoFeed(year, strict, localeKey)
+                        return@withLock strict.take(limit)
+                    }
+                }
+                readReplayChartsDiskCache(storefront, year, lang)?.let { (ts, items) ->
+                    val strict = items.filter { isStrictYearEndAppleChart(it, year) }
+                    if (now - ts < CACHE_TTL_MS && strict.isNotEmpty()) {
+                        inMemoryReplayChartsCache[key] = ts to strict
+                        ExploreDatabaseCache.putReplayYearCharts(year, strict, localeKey, ts)
+                        publishReplayYearCharts(year, strict)
+                        syncReplayChartsIntoFeed(year, strict, localeKey)
+                        return@withLock strict.take(limit)
+                    }
+                }
+            }
+
+            val initialBearer = AppleMusicTokenProvider.token()
+            val yearStr = year.toString()
+            val isSpanish = lang == "es"
+            val queries = if (isSpanish) {
+                listOf(
+                    "Top 100 de $yearStr: Global",
+                    "Top canciones de $yearStr: global",
+                    "Top 100 de $yearStr: letras más vistas",
+                    "Top 100 de $yearStr: Letras más leídas",
+                    "Top 100 de $yearStr: Sing",
+                    "Top 100 de $yearStr: Audio espacial",
+                    "Top 100 de $yearStr: Fitness",
+                    "Top 100 de $yearStr: Shazam",
+                    "Éxitos de la radio $yearStr",
+                    "Top 100 $yearStr: Most-Read Lyrics",
+                    "Top 100 $yearStr: Spatial Audio",
+                    "Top Songs of $yearStr: Global",
+                    "Las mejores canciones de $yearStr",
+                    "Lo mejor de $yearStr",
+                    "Replay $yearStr",
+                )
+            } else {
+                listOf(
+                    "Top Songs of $yearStr: Global",
+                    "Top 100 $yearStr: Global",
+                    "Top 100 $yearStr: Most-Read Lyrics",
+                    "Top 100 $yearStr: Sing",
+                    "Top 100 $yearStr: Spatial Audio",
+                    "Top 100 $yearStr: Fitness",
+                    "Top 100 $yearStr: Shazam",
+                    "Shazam Global Radio Spins $yearStr",
+                    "Radio Hits $yearStr",
+                    "Best Songs of $yearStr",
+                    "Best of $yearStr",
+                    "Replay $yearStr",
+                )
+            }
+
+            val storefronts = listOf(storefront, if (isSpanish) "mx" else "us", "us").distinct()
+            val collected = ArrayList<AppleMusicEditorialItem>()
+            val seenIds = HashSet<String>()
+            val seenTitles = HashSet<String>()
+
+            if (initialBearer != null) {
+                // Run primary storefront queries in parallel (bounded by apiSemaphore inside executeGetWithRetry)
+                val primarySf = storefronts.first()
+                val primaryResults = coroutineScope {
+                    queries.map { q ->
+                        async(Dispatchers.IO) {
+                            val encoded = runCatching { URLEncoder.encode(q, "UTF-8") }.getOrNull() ?: return@async emptyList()
+                            val url = "$API_BASE/$primarySf/search?term=$encoded&types=playlists&limit=15&extend=editorialArtwork"
+                            val (body, _) = executeGetWithRetry(url, initialBearer)
+                            if (body.isNullOrBlank()) emptyList() else parsePlaylistSearchResults(body, primarySf)
+                        }
+                    }.awaitAll().flatten()
+                }
+
+                fun acceptItem(item: AppleMusicEditorialItem): Boolean {
+                    if (!isStrictYearEndAppleChart(item, year)) return false
+                    val normTitle = item.title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                    if (!seenIds.add(item.id) || !seenTitles.add(normTitle)) return false
+                    collected.add(item.copy(subtitle = item.subtitle.ifBlank { "Apple Music" }))
+                    return true
+                }
+
+                for (item in primaryResults) {
+                    acceptItem(item)
+                }
+
+                // Supplement from fallback storefronts (e.g. "mx" / "us") if fewer than 10 official year-end playlists were found
+                if (collected.size < 10 && storefronts.size > 1) {
+                    val fallbackQueries = listOf(
+                        "Top Songs of $yearStr: Global",
+                        "Top 100 $yearStr: Most-Read Lyrics",
+                        "Top 100 $yearStr: Sing",
+                        "Top 100 $yearStr: Spatial Audio",
+                        "Top 100 $yearStr: Fitness",
+                        "Top 100 $yearStr: Shazam",
+                        "Shazam Global Radio Spins $yearStr",
+                        "Best of $yearStr",
+                    )
+                    for (sf in storefronts.drop(1)) {
+                        if (collected.size >= limit) break
+                        val fallbackResults = coroutineScope {
+                            fallbackQueries.map { q ->
+                                async(Dispatchers.IO) {
+                                    val encoded = runCatching { URLEncoder.encode(q, "UTF-8") }.getOrNull() ?: return@async emptyList()
+                                    val url = "$API_BASE/$sf/search?term=$encoded&types=playlists&limit=15&extend=editorialArtwork"
+                                    val (body, _) = executeGetWithRetry(url, initialBearer)
+                                    if (body.isNullOrBlank()) emptyList() else parsePlaylistSearchResults(body, sf)
+                                }
+                            }.awaitAll().flatten()
+                        }
+                        for (item in fallbackResults) {
+                            acceptItem(item)
                         }
                     }
                 }
-                if (collected.size >= limit) break
             }
-        }
 
-        // Prioritize year-matching official Top 100 / year-end charts first
-        val ranked = collected.sortedWith(
-            compareByDescending<AppleMusicEditorialItem> { yearStr in it.title }
-                .thenByDescending {
-                    val t = it.title.lowercase(Locale.ROOT)
-                    t.contains("top 100") || t.contains("top songs") || t.contains("top canciones") ||
-                        t.contains("éxitos") || t.contains("radio") || t.contains("shazam") || t.contains("replay")
-                }
-                .thenByDescending { it.storefront == storefront },
-        ).toMutableList()
+            // Rank flagship Apple Music year-end playlists first, never mixing daily country Top 100 charts
+            val finalItems = collected
+                .sortedWith(
+                    compareByDescending<AppleMusicEditorialItem> { replayYearChartPriority(it) }
+                        .thenByDescending { it.storefront.equals(storefront, ignoreCase = true) },
+                )
+                .take(limit)
 
-        // If fewer than 12 year-specific charts are published yet, supplement with official daily Top 100 charts
-        if (ranked.size < 12) {
-            val feed = runCatching { getEditorialFeed(storefront) }.getOrNull() ?: getCachedFeedOrSeed(storefront)
-            for (chart in feed.dailyTop100) {
-                if (ranked.size >= limit) break
-                if (isValidItem(chart) && seenIds.add(chart.id)) {
-                    val normTitle = chart.title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-                    if (seenTitles.add(normTitle)) {
-                        ranked.add(chart.copy(subtitle = chart.subtitle.ifBlank { "Apple Music" }))
-                    }
-                }
+            if (finalItems.isNotEmpty()) {
+                inMemoryReplayChartsCache[key] = now to finalItems
+                ExploreDatabaseCache.putReplayYearCharts(year, finalItems, localeKey, now)
+                writeReplayChartsDiskCache(storefront, year, lang, now, finalItems)
+                publishReplayYearCharts(year, finalItems)
+                syncReplayChartsIntoFeed(year, finalItems, localeKey)
+                return@withLock finalItems
             }
-        }
 
-        val finalItems = ranked.take(limit)
-        if (finalItems.isNotEmpty()) {
-            inMemoryReplayChartsCache[key] = now to finalItems
-            writeReplayChartsDiskCache(storefront, year, lang, now, finalItems)
-            return@withContext finalItems
+            // SWR fallback: preserve valid year-end cached snapshot on network failure (never daily Top 100)
+            initialCached.filter { isStrictYearEndAppleChart(it, year) }.take(limit)
         }
-
-        readReplayChartsDiskCache(storefront, year, lang)?.second?.take(limit).orEmpty()
     }
 
     private fun replayChartsDiskFile(storefront: String, year: Int, lang: String): File? {
         val dir = cacheDir ?: return null
-        return File(dir, "apple_music_replay_charts_${storefront}_${year}_$lang.json")
+        return File(dir, "apple_music_replay_charts_v2_${storefront}_${year}_$lang.json")
     }
 
     private fun readReplayChartsDiskCache(
@@ -3145,7 +3361,8 @@ object AppleMusicEditorialRepository {
         if (!file.exists() || !file.canRead()) return null
         return runCatching {
             val wrapper = json.decodeFromString<ReplayChartsCachePayload>(file.readText())
-            wrapper.timestamp to wrapper.items.filter { isValidItem(it) }
+            val strict = wrapper.items.filter { isStrictYearEndAppleChart(it, year) }
+            if (strict.isEmpty()) null else wrapper.timestamp to strict
         }.getOrNull()
     }
 

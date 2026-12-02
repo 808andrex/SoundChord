@@ -146,6 +146,7 @@ object ReplayYearEditorialLoader {
         val storefront = AppleMusicEditorialRepository.defaultStorefront()
         val apple = AppleMusicEditorialRepository
             .getCachedReplayYearCharts(year, storefront)
+            .filter { AppleMusicEditorialRepository.isStrictYearEndAppleChart(it, year) }
             .mapNotNull { it.toShelfItem(storefront) }
             .take(MAX_ITEMS)
 
@@ -166,6 +167,7 @@ object ReplayYearEditorialLoader {
             runCatching {
                 AppleMusicEditorialRepository
                     .getReplayYearEditorialPlaylists(year = year, storefront = storefront, limit = MAX_ITEMS)
+                    .filter { AppleMusicEditorialRepository.isStrictYearEndAppleChart(it, year) }
                     .mapNotNull { it.toShelfItem(storefront) }
                     .take(MAX_ITEMS)
             }.getOrElse { emptyList() }

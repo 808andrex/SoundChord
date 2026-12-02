@@ -71,10 +71,18 @@ object RemoteFeatureFlags {
     private val _isReplay26Active = MutableStateFlow(false)
 
     /**
-     * Effective activation state for Replay '26 across both the Home header pill
-     * (`REPLAY'26 ►`) and the "Top Picks for You" Hero card.
+     * Effective activation state for Replay '26 across Home (`REPLAY'26 ►` pill + Hero card)
+     * and Explore (Replay '26 Hero card + "Top Songs of 2026" shelf).
      */
     val isReplay26Active: StateFlow<Boolean> = _isReplay26Active.asStateFlow()
+
+    private val _replay26ActivatedAtMs = MutableStateFlow(0L)
+
+    /**
+     * Timestamp (epoch millis) when [isReplay26Active] became active, persisted via [AppSettings].
+     * Anchors Explore's 5-day Hero rotation so Day 1 (first 24 hours) always appears at index 0.
+     */
+    val replay26ActivatedAtMs: StateFlow<Long> = _replay26ActivatedAtMs.asStateFlow()
 
     /** Loads cached remote flags from [AppSettings] and computes initial activation state. */
     fun init() {
@@ -83,6 +91,7 @@ object RemoteFeatureFlags {
             startDate = AppSettings.remoteReplay26StartDate.value,
             year = AppSettings.remoteReplay26Year.value,
         )
+        _replay26ActivatedAtMs.value = AppSettings.remoteReplay26ActivatedAtMs.value
         recompute()
     }
 
@@ -97,6 +106,18 @@ object RemoteFeatureFlags {
         val userOverride = AppSettings.homeReplayShortcutOverride.value
         val effective = remoteActive && (userOverride ?: true)
         _isReplay26Active.value = effective
+        if (effective) {
+            val existing = AppSettings.remoteReplay26ActivatedAtMs.value
+            val activatedAt = if (existing > 0L) existing else System.currentTimeMillis().also {
+                AppSettings.setRemoteReplay26ActivatedAtMs(it)
+            }
+            _replay26ActivatedAtMs.value = activatedAt
+        } else {
+            if (AppSettings.remoteReplay26ActivatedAtMs.value != 0L) {
+                AppSettings.setRemoteReplay26ActivatedAtMs(0L)
+            }
+            _replay26ActivatedAtMs.value = 0L
+        }
         if (userOverride == null && AppSettings.showHomeReplayShortcut.value != effective) {
             AppSettings.syncEffectiveHomeReplayShortcut(effective)
         }
