@@ -146,7 +146,9 @@ fun ReplayYearStories(
     // order the cards are told, so the first ones are ready first. The story
     // waits for the opening card's (or [BUILD_MAX_MS], whichever is sooner)
     // behind a short "building" screen; the rest arrive while it plays.
-    LaunchedEffect(year) {
+    // Keyed on [year.year] rather than the [ReplayYear] instance so reactive
+    // artist avatar refreshes never re-prime slide 0 mid-story.
+    LaunchedEffect(year.year) {
         val songs = slides.mapNotNull { year.clips[it] }.distinctBy { it.videoId }
         val gate = Semaphore(LOOKUPS_AT_ONCE)
         songs.forEach { song ->

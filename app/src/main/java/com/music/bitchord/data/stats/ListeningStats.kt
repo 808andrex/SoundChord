@@ -738,10 +738,11 @@ object ListeningStats {
                     }
             }
 
-            // The artist's own picture and page where one has been found, and
-            // the track's sleeve where one hasn't -- see [ArtistFacts]. Resolved
-            // here rather than stored in the bucket because it is a fact about
-            // the artist, not about the evening they were played on.
+            // Exclusively the artist's own official profile portrait from [ArtistFacts],
+            // never falling back to a song/album sleeve. Any cached URL matching one of
+            // the artist's listened track covers is treated as contaminated (null) so the
+            // parallel resolver replaces it with the real portrait and the UI falls back
+            // to a clean typographic initials avatar in the meantime.
             //
             // Derived from rankedSongs so that excluded streams (radio stations,
             // videos) never bleed ghost artists or codecs into the charts.
@@ -757,10 +758,16 @@ object ListeningStats {
                 val leadName = primaryArtist(leadSong.song.artist) ?: leadSong.song.artist
                 val totalMs = songsForArtist.sumOf { it.ms }
                 val totalPlays = songsForArtist.sumOf { it.plays }
-                val browseId = songsForArtist.firstNotNullOfOrNull { it.song.artistId }
+                val browseId = songsForArtist.firstNotNullOfOrNull {
+                    it.song.artistId?.takeIf(ArtistFacts::isValidArtistBrowseId)
+                }
+                    ?: ArtistFacts.browseIdFor(leadName)?.takeIf(ArtistFacts::isValidArtistBrowseId)
+                    ?: songsForArtist.firstNotNullOfOrNull { it.song.artistId }
                     ?: ArtistFacts.browseIdFor(leadName)
-                val artworkUrl = ArtistFacts.imageFor(leadName)
-                    ?: songsForArtist.firstNotNullOfOrNull { it.song.thumbnailUrl }
+                val trackArtKeys = songsForArtist.mapNotNullTo(HashSet()) { ranked ->
+                    ArtistFacts.canonicalArtworkKey(ranked.song.thumbnailUrl)
+                }
+                val artworkUrl = ArtistFacts.validArtistImageFor(leadName, trackArtKeys)
 
                 RankedEntry(
                     title = leadName,
@@ -1014,7 +1021,7 @@ object ListeningStats {
     private const val DIRECTORY = "listening"
 
     /** How far down the artist chart a page opening will send lookups for. */
-    private const val ARTISTS_TO_RESOLVE = 15
+    private const val ARTISTS_TO_RESOLVE = 20
 
     /** Three years, which is longer than "all time" means to most people. */
     private const val KEEP_MONTHS = 36

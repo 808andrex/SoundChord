@@ -34,10 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -487,11 +488,18 @@ private fun ReplayChartRow(row: ReplayRow, circular: Boolean, dark: Boolean, onC
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RankBadge(row.rank, AccentRed)
-        if (row.artworkUrl != null) {
+        val artUrl = remember(row.artworkUrl, circular) {
+            if (row.artworkUrl.isNullOrBlank()) null
+            else if (circular) ArtistFacts.formatArtistPortraitUrl(row.artworkUrl, ROW_ART_PX, ROW_ART_PX)
+            else row.artworkUrl.artworkAt(ROW_ART_PX)
+        }
+        var imageFailed by remember(artUrl) { mutableStateOf(false) }
+        if (artUrl != null && !imageFailed) {
             AsyncImage(
-                model = row.artworkUrl.artworkAt(ROW_ART_PX),
+                model = artUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                onError = { imageFailed = true },
                 modifier = Modifier.size(48.dp).clip(shape),
             )
         } else {

@@ -72,6 +72,7 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ReplaySummary
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MeshPalette
@@ -811,13 +812,28 @@ internal fun Cover(
         .size(size)
         .let { if (elevated) it.shadow(18.dp, shape, clip = false) else it }
         .clip(shape)
+    val modelUrl = remember(url, px, shape) {
+        if (url.isNullOrBlank()) null
+        else if (shape == CircleShape) ArtistFacts.formatArtistPortraitUrl(url, px, px)
+        else url.artworkAt(px)
+    }
+    var loaded by remember(modelUrl) { mutableStateOf(false) }
+    var failed by remember(modelUrl) { mutableStateOf(false) }
+
     when {
-        url != null -> AsyncImage(
-            model = url.artworkAt(px),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = base,
-        )
+        modelUrl != null && !failed -> Box(base) {
+            if (!loaded && fallbackText.isNotBlank() && shape == CircleShape) {
+                InitialTile(fallbackText, size, shape)
+            }
+            AsyncImage(
+                model = modelUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         fallbackText.isNotBlank() -> Box(base) { InitialTile(fallbackText, size, shape) }
         else -> Box(base.background(Color.White.copy(alpha = 0.10f)))
     }

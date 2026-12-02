@@ -4,20 +4,33 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.music.bitchord.BuildConfig
+import com.music.bitchord.data.AppleArtistPhotos
+import com.music.bitchord.data.AppleCatalogue
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.model.isExactArtistMatch
+import com.music.bitchord.data.model.normalizedArtistName
 import com.music.bitchord.data.settings.AppSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -84,11 +97,38 @@ object ArtistFacts {
     /** Names already queued this session, so a track on repeat asks once. */
     private val queued = ConcurrentHashMap.newKeySet<String>()
 
+    /** Names currently being resolved by [resolveTopArtistsBatch]. */
+    private val batchInFlight = ConcurrentHashMap.newKeySet<String>()
+
+    /** Names already checked in this session via [resolveTopArtistsBatch]. */
+    private val batchAttempted = ConcurrentHashMap.newKeySet<String>()
+
     private val requests = Channel<String>(Channel.UNLIMITED)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val saveLock = Any()
+
+    private val loaded = CompletableDeferred<Unit>()
+
+    @Volatile
     private var dirty = false
+
+    /**
+     * Request to resolve and cache an artist's official profile portrait.
+     *
+     * @property name Display name of the artist.
+     * @property browseId Known YouTube Music channel id (`UC...`) if available.
+     * @property catalogueTitles Song/album titles by this artist used to verify identity on Apple Music.
+     * @property disallowedArtworkKeys Canonical URL keys of this artist's track/album covers so a
+     *   contaminated or album-cover image is rejected and replaced with a real artist portrait.
+     */
+    data class ArtistResolveRequest(
+        val name: String,
+        val browseId: String? = null,
+        val catalogueTitles: Collection<String> = emptyList(),
+        val disallowedArtworkKeys: Set<String> = emptySet(),
+    )
 
     /**
      * Bumped whenever a lookup lands.
@@ -105,6 +145,7 @@ object ArtistFacts {
         file = File(context.filesDir, FILE_NAME)
         scope.launch {
             load()
+            loaded.complete(Unit)
             worker()
         }
         // Writes are on a timer rather than one per answer. The cache holds
@@ -125,23 +166,138 @@ object ArtistFacts {
     val genresAvailable: Boolean
         get() = AppSettings.replayGenres.value && BuildConfig.LASTFM_API_KEY.isNotBlank()
 
-    // ── Reading ─────────────────────────────────────────────────────────────
+    // ── Reading & Validation ────────────────────────────────────────────────
     //
     // None of these reach the network. The Replay is drawn from what is already
-    // known, and an artist that isn't yet simply keeps the track's sleeve and no
-    // genre this time round. Asking here would put a round trip per artist
-    // behind a page that opens with fifty of them on it.
+    // known, and missing or contaminated artist portraits stay null so the UI
+    // renders a clean initials avatar while [resolveTopArtistsBatch] fetches
+    // the official profile photo in parallel.
 
     fun genresFor(artist: String): List<String> {
         if (!genresAvailable) return emptyList()
         return known[key(artist)]?.genres.orEmpty()
     }
 
-    /** A picture of the artist, or null to fall back to whatever the row has. */
+    /** A picture of the artist, or null if none is cached. */
     fun imageFor(artist: String): String? = known[key(artist)]?.image
+
+    /**
+     * Returns the cached official portrait for [artist], or null if missing,
+     * obviously not an artist avatar (e.g. YouTube video thumbnail or Apple Music
+     * album bucket), or contaminated with any cover in [disallowedArtworkKeys].
+     */
+    fun validArtistImageFor(
+        artist: String,
+        disallowedArtworkKeys: Set<String> = emptySet(),
+    ): String? {
+        val cached = known[key(artist)]?.image ?: return null
+        return cached.takeIf { isValidOfficialArtistImage(it, disallowedArtworkKeys) }
+    }
 
     /** The artist's page, so a chart row opens it without searching first. */
     fun browseIdFor(artist: String): String? = known[key(artist)]?.browseId
+
+    /** Whether [browseId] is a real YouTube Music artist channel id (`UC...`). */
+    fun isValidArtistBrowseId(browseId: String?): Boolean =
+        !browseId.isNullOrBlank() && browseId.startsWith("UC") && browseId.length >= 10
+
+    /**
+     * Normalises an artwork URL down to its underlying asset identity, stripping
+     * query parameters and provider resize suffixes so two renditions of the same
+     * song/album cover (e.g. `=w120-h120` vs `=w544-h544`) compare equal.
+     */
+    fun canonicalArtworkKey(url: String?): String? {
+        val raw = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val noQuery = raw.substringBefore('?').substringBefore('#')
+        val lower = noQuery.lowercase(Locale.ROOT)
+        return when {
+            "googleusercontent.com" in lower || "ggpht.com" in lower -> noQuery.substringBefore('=')
+            "mzstatic.com/image/thumb/" in lower -> noQuery.substringBeforeLast('/')
+            "ytimg.com/vi/" in lower -> noQuery.substringBeforeLast('/')
+            else -> noQuery
+        }
+    }
+
+    /**
+     * Rejects URLs that structurally cannot be an official artist profile photo:
+     * unresolved templates, YouTube video thumbnails, and Apple Music album-cover
+     * buckets (`Music...` instead of `Features...` / `AMCArtistImages...`).
+     */
+    fun isObviouslyNotArtistAvatar(url: String?): Boolean {
+        val raw = url?.trim().orEmpty()
+        if (raw.isEmpty()) return true
+        val lower = raw.lowercase(Locale.ROOT)
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) return true
+        if ("{w}" in lower || "{h}" in lower) return true
+        if ("i.ytimg.com" in lower || "img.youtube.com" in lower || ".ytimg.com/vi/" in lower) return true
+        if ("mzstatic.com/image/thumb/" in lower) {
+            val bucket = raw.substringAfter("mzstatic.com/image/thumb/", "").substringBefore('/')
+            if (!bucket.startsWith("Features") && !bucket.startsWith("AMCArtistImages")) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /** True only when [url] looks like a real artist portrait and does not match any track/album cover. */
+    fun isValidOfficialArtistImage(
+        url: String?,
+        disallowedArtworkKeys: Set<String> = emptySet(),
+    ): Boolean {
+        if (isObviouslyNotArtistAvatar(url)) return false
+        val key = canonicalArtworkKey(url) ?: return false
+        return key !in disallowedArtworkKeys
+    }
+
+    /**
+     * Cleans a resolved artist avatar URL for storage and display:
+     * - Apple Music artist `og:image` URLs are normalised to `/720x720cc.jpg`
+     *   (smart subject crop, dropping social-card `1200x630cw.png` framing).
+     * - Google/YouTube channel avatar URLs have white border/padding flags stripped.
+     */
+    fun sanitizeArtistAvatarUrl(url: String?): String? {
+        val raw = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if ("mzstatic.com/image/thumb/" in raw) {
+            val bucket = raw.substringAfter("mzstatic.com/image/thumb/", "").substringBefore('/')
+            if (bucket.startsWith("Features") || bucket.startsWith("AMCArtistImages")) {
+                return raw.substringBeforeLast('/') + "/720x720cc.jpg"
+            }
+            return null
+        }
+        if ("ggpht.com" in raw || "googleusercontent.com" in raw) {
+            return raw
+                .replace("-k-c0x00ffffff", "")
+                .replace("-c0x00ffffff", "")
+                .replace("-c0xffffffff", "")
+                .replace("-k-no-rj", "-no-rj")
+                .replace("-k-no", "-no")
+        }
+        return raw
+    }
+
+    /**
+     * Formats an artist portrait URL for a target frame of [width] × [height] px:
+     * - Apple Music artist photos use `/${side}x${side}cc.jpg` (smart crop).
+     * - Google/YouTube banner/avatar URLs use `-p` smart face-centred crop when `=w...`
+     *   or clean `=s{side}-c-rp-mo` when `=s...`.
+     */
+    fun formatArtistPortraitUrl(url: String?, width: Int, height: Int = width): String? {
+        val clean = sanitizeArtistAvatarUrl(url) ?: return null
+        val side = maxOf(width, height)
+        if ("mzstatic.com/image/thumb/" in clean) {
+            return clean.substringBeforeLast('/') + "/${side}x${side}cc.jpg"
+        }
+        if ("ggpht.com" in clean || "googleusercontent.com" in clean) {
+            return when {
+                GOOGLE_SIZE_SUFFIX.containsMatchIn(clean) ->
+                    clean.replace(GOOGLE_SIZE_SUFFIX, "=w$width-h$height-p-l90-rj")
+                GOOGLE_S_SUFFIX.containsMatchIn(clean) ->
+                    clean.replace(GOOGLE_S_SUFFIX, "=s$side-c-rp-mo")
+                else -> clean.artworkAt(side)
+            }
+        }
+        return clean.artworkAt(side)
+    }
 
     /**
      * An artist was played. Looks them up if anything about them is missing.
@@ -160,15 +316,114 @@ object ArtistFacts {
         requests.trySend(artist.trim())
     }
 
+    /**
+     * Resolves missing or contaminated official artist portraits in parallel
+     * (e.g. for the Top 20 artists of Replay '26) and persists them to the local
+     * cache so Replay screens and stories update reactively without refetching on
+     * subsequent opens.
+     *
+     * @return true if any cached artist entry was created, scrubbed, or updated.
+     */
+    suspend fun resolveTopArtistsBatch(
+        requests: List<ArtistResolveRequest>,
+        maxConcurrency: Int = BATCH_CONCURRENCY,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (ready && !loaded.isCompleted) {
+            runCatching { loaded.await() }
+        }
+        if (requests.isEmpty()) return@withContext false
+
+        val now = System.currentTimeMillis()
+        var scrubbedAny = false
+        val pending = ArrayList<ArtistResolveRequest>()
+
+        requests.forEach { req ->
+            val trimmed = req.name.trim()
+            val k = key(trimmed)
+            if (k.isEmpty() || k.length > MAX_NAME_LENGTH) return@forEach
+
+            val existing = known[k]
+            val existingImage = existing?.image
+            val hasValidImage = isValidOfficialArtistImage(existingImage, req.disallowedArtworkKeys)
+
+            // If the cache was contaminated with a song/album cover, clear it immediately.
+            if (existing != null && existingImage != null && !hasValidImage) {
+                known[k] = existing.copy(image = null, avatarResolvedAt = 0L)
+                dirty = true
+                scrubbedAny = true
+            }
+
+            if (hasValidImage) {
+                // Keep valid image; fill in missing browseId if the request brought a valid one.
+                if (existing != null && !isValidArtistBrowseId(existing.browseId) && isValidArtistBrowseId(req.browseId)) {
+                    known[k] = existing.copy(browseId = req.browseId)
+                    dirty = true
+                }
+                return@forEach
+            }
+
+            // Skip if already checked recently (e.g. independent artist with no photo online)
+            // unless we just detected & scrubbed a contaminated cover.
+            val wasContaminated = existingImage != null && !hasValidImage
+            val checkedRecently = existing != null &&
+                existing.avatarResolvedAt > 0L &&
+                now - existing.avatarResolvedAt <= TimeUnit.DAYS.toMillis(RETRY_DAYS)
+            if (!wasContaminated && (checkedRecently || k in batchAttempted)) {
+                return@forEach
+            }
+
+            if (batchInFlight.add(k)) {
+                pending.add(req.copy(name = trimmed))
+            }
+        }
+
+        if (scrubbedAny) {
+            _revision.value++
+        }
+        if (pending.isEmpty()) {
+            if (scrubbedAny) save()
+            return@withContext scrubbedAny
+        }
+
+        val gate = Semaphore(maxConcurrency.coerceIn(1, 8))
+        val updatedCount = coroutineScope {
+            pending.map { req ->
+                async(Dispatchers.IO) {
+                    val k = key(req.name)
+                    try {
+                        gate.withPermit {
+                            val outcome = resolveAndStoreArtist(req)
+                            if (outcome.settled) batchAttempted.add(k)
+                            outcome.changed
+                        }
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        Log.w(TAG, "Parallel artist avatar lookup failed for ${req.name}", t)
+                        false
+                    } finally {
+                        batchInFlight.remove(k)
+                    }
+                }
+            }.awaitAll().count { it }
+        }
+
+        if (updatedCount > 0 || scrubbedAny) {
+            save()
+        }
+        updatedCount > 0 || scrubbedAny
+    }
+
     /** What is still worth asking about for this artist. */
     private fun StoredArtist.wants(): Boolean {
         // A miss is remembered too, or an artist neither service has heard of is
         // asked about on every play forever. It expires, because the reason for
         // a miss is as often a dropped connection as an unknown artist.
-        val wantsCard = browseId == null &&
-            System.currentTimeMillis() - cardAt > TimeUnit.DAYS.toMillis(RETRY_DAYS)
+        val now = System.currentTimeMillis()
+        val missingOrInvalidImage = image.isNullOrBlank() || isObviouslyNotArtistAvatar(image)
+        val wantsCard = (!isValidArtistBrowseId(browseId) || missingOrInvalidImage) &&
+            now - maxOf(cardAt, avatarResolvedAt) > TimeUnit.DAYS.toMillis(RETRY_DAYS)
         val wantsGenres = genresAvailable && genres.isEmpty() &&
-            System.currentTimeMillis() - genresAt > TimeUnit.DAYS.toMillis(RETRY_DAYS)
+            now - genresAt > TimeUnit.DAYS.toMillis(RETRY_DAYS)
         return wantsCard || wantsGenres
     }
 
@@ -185,7 +440,11 @@ object ArtistFacts {
     private suspend fun worker() {
         for (name in requests) {
             val existing = known[key(name)]
-            if (existing?.browseId == null) {
+            val needsCard = existing == null ||
+                !isValidArtistBrowseId(existing.browseId) ||
+                existing.image.isNullOrBlank() ||
+                isObviouslyNotArtistAvatar(existing.image)
+            if (needsCard) {
                 runCatching { fetchCard(name) }
                     .onFailure { Log.w(TAG, "Artist lookup failed for $name", it) }
             }
@@ -201,31 +460,174 @@ object ArtistFacts {
     }
 
     /**
-     * The artist's picture and page, off a YouTube Music artist search.
-     *
-     * A search rather than a browse, because a browse needs the id and the id is
-     * half of what this is for. The top artist hit for a name is the artist:
-     * that is the same lookup the app already makes to find a video's catalogue
-     * release, and the same one a person would make.
+     * The artist's official portrait and page, combining YouTube Music (landing
+     * page via channel id or filtered artist search) and Apple Music editorial
+     * artist photos.
      */
     private suspend fun fetchCard(name: String) {
-        val hit = YtMusicRepository.search(name, SearchFilter.ARTISTS).getOrNull()
-            ?.filterIsInstance<SearchResult.Browse>()
-            ?.firstOrNull()
-            ?.item
-        val entry = known[key(name)] ?: StoredArtist(key = key(name))
-        known[key(name)] = entry.copy(
-            // Only when the hit is actually this artist. A search for a name
-            // nobody has heard of still returns *something*, and filing a
-            // stranger's photograph under someone else's name is worse than
-            // keeping the sleeve.
-            image = hit?.thumbnailUrl?.takeIf { hit.title.equals(name, ignoreCase = true) }
-                ?: entry.image,
-            browseId = hit?.browseId?.takeIf { hit.title.equals(name, ignoreCase = true) }
-                ?: entry.browseId,
-            cardAt = System.currentTimeMillis(),
+        val existing = known[key(name)]
+        resolveAndStoreArtist(
+            ArtistResolveRequest(
+                name = name,
+                browseId = existing?.browseId,
+            ),
         )
-        dirty = true
+    }
+
+    private data class YouTubeArtistLookup(
+        val browseId: String?,
+        val imageUrl: String?,
+        val catalogueTitles: List<String>,
+        val anyNetworkSuccess: Boolean = false,
+    )
+
+    private data class ResolveOutcome(
+        val changed: Boolean,
+        val settled: Boolean,
+    )
+
+    private suspend fun resolveAndStoreArtist(req: ArtistResolveRequest): ResolveOutcome {
+        val k = key(req.name)
+        val existing = known[k]
+        val initialBrowseId = req.browseId?.takeIf(::isValidArtistBrowseId)
+            ?: existing?.browseId?.takeIf(::isValidArtistBrowseId)
+
+        var applePhoto: String? = null
+        var ytLookup = YouTubeArtistLookup(browseId = initialBrowseId, imageUrl = null, catalogueTitles = emptyList())
+
+        coroutineScope {
+            val ytDeferred = async(Dispatchers.IO) {
+                resolveYouTubeArtist(req.name, initialBrowseId, req.disallowedArtworkKeys)
+            }
+            val appleDeferred = async(Dispatchers.IO) {
+                if (req.catalogueTitles.isNotEmpty()) {
+                    runCatching {
+                        AppleArtistPhotos.photoFor(req.name) { req.catalogueTitles }
+                    }.getOrNull()
+                } else {
+                    null
+                }
+            }
+            ytLookup = ytDeferred.await()
+            applePhoto = appleDeferred.await()
+        }
+
+        // If we had no listened catalogue titles (or Apple missed on them) and YouTube
+        // Music gave us the artist's official songs/releases, try Apple Music once with those.
+        if (applePhoto == null && ytLookup.catalogueTitles.isNotEmpty()) {
+            val combinedTitles = (req.catalogueTitles + ytLookup.catalogueTitles).distinct()
+            if (combinedTitles.size > req.catalogueTitles.size) {
+                applePhoto = runCatching {
+                    AppleArtistPhotos.photoFor(req.name) { combinedTitles }
+                }.getOrNull()
+            }
+        }
+
+        val validApple = sanitizeArtistAvatarUrl(applePhoto)
+            ?.takeIf { isValidOfficialArtistImage(it, req.disallowedArtworkKeys) }
+        val validYt = sanitizeArtistAvatarUrl(ytLookup.imageUrl)
+            ?.takeIf { isValidOfficialArtistImage(it, req.disallowedArtworkKeys) }
+
+        val resolvedImage = validApple ?: validYt
+        val resolvedBrowseId = ytLookup.browseId?.takeIf(::isValidArtistBrowseId)
+            ?: initialBrowseId
+            ?: existing?.browseId
+
+        val settled = resolvedImage != null || ytLookup.anyNetworkSuccess
+        val now = System.currentTimeMillis()
+        val entry = known[k] ?: StoredArtist(key = k)
+        val preservedValidImage = entry.image?.takeIf { isValidOfficialArtistImage(it, req.disallowedArtworkKeys) }
+        val finalImage = resolvedImage ?: preservedValidImage
+        val changed = finalImage != entry.image || resolvedBrowseId != entry.browseId
+
+        if (settled || changed) {
+            known[k] = entry.copy(
+                image = finalImage,
+                browseId = resolvedBrowseId,
+                cardAt = if (settled) now else entry.cardAt,
+                avatarResolvedAt = if (settled) now else entry.avatarResolvedAt,
+            )
+            dirty = true
+        }
+        if (changed) {
+            _revision.value++
+        }
+        return ResolveOutcome(changed = changed, settled = settled)
+    }
+
+    private suspend fun resolveYouTubeArtist(
+        name: String,
+        knownBrowseId: String?,
+        disallowedArtworkKeys: Set<String>,
+    ): YouTubeArtistLookup {
+        var resolvedBrowseId = knownBrowseId?.takeIf(::isValidArtistBrowseId)
+        var imageUrl: String? = null
+        var catalogueTitles: List<String> = emptyList()
+        var anyNetworkSuccess = false
+
+        // 1. Direct artist landing page lookup via known channel browseId (`UC...`).
+        if (resolvedBrowseId != null) {
+            val landingResult = YtMusicRepository.artistLanding(resolvedBrowseId)
+            if (landingResult.isSuccess) anyNetworkSuccess = true
+            val page = landingResult.getOrNull()
+            if (page != null) {
+                catalogueTitles = AppleCatalogue.titlesOf(page)
+                imageUrl = sanitizeArtistAvatarUrl(page.thumbnailUrl)
+                    ?.takeIf { isValidOfficialArtistImage(it, disallowedArtworkKeys) }
+            }
+        }
+
+        // 2. If no valid browseId or landing page had no valid portrait, run filtered
+        //    YouTube Music Artist search (`SearchFilter.ARTISTS`) matching the exact artist name.
+        if (resolvedBrowseId == null || imageUrl == null) {
+            val searchResult = YtMusicRepository.search(name, SearchFilter.ARTISTS)
+            if (searchResult.isSuccess) anyNetworkSuccess = true
+            val candidates = searchResult
+                .getOrNull()
+                ?.filterIsInstance<SearchResult.Browse>()
+                ?.map { it.item }
+                ?.filter { it.type == BrowseType.ARTIST && isValidArtistBrowseId(it.browseId) }
+                .orEmpty()
+
+            val wantedMatchKey = AppleCatalogue.matchKey(name)
+            val hit = candidates.firstOrNull { isExactArtistMatch(it.title, name) }
+                ?: candidates.firstOrNull {
+                    wantedMatchKey.length >= 2 && AppleCatalogue.matchKey(it.title) == wantedMatchKey
+                }
+
+            if (hit != null) {
+                if (resolvedBrowseId == null) {
+                    resolvedBrowseId = hit.browseId
+                }
+                if (imageUrl == null) {
+                    imageUrl = sanitizeArtistAvatarUrl(hit.thumbnailUrl)
+                        ?.takeIf { isValidOfficialArtistImage(it, disallowedArtworkKeys) }
+                }
+                // If search gave us a new channel id without a valid portrait (or we still
+                // want official catalogue titles for Apple Music verification), load landing.
+                if (catalogueTitles.isEmpty() && isValidArtistBrowseId(hit.browseId) &&
+                    (imageUrl == null || knownBrowseId == null)
+                ) {
+                    val landingResult = YtMusicRepository.artistLanding(hit.browseId)
+                    if (landingResult.isSuccess) anyNetworkSuccess = true
+                    val page = landingResult.getOrNull()
+                    if (page != null) {
+                        catalogueTitles = AppleCatalogue.titlesOf(page)
+                        if (imageUrl == null) {
+                            imageUrl = sanitizeArtistAvatarUrl(page.thumbnailUrl)
+                                ?.takeIf { isValidOfficialArtistImage(it, disallowedArtworkKeys) }
+                        }
+                    }
+                }
+            }
+        }
+
+        return YouTubeArtistLookup(
+            browseId = resolvedBrowseId,
+            imageUrl = imageUrl,
+            catalogueTitles = catalogueTitles,
+            anyNetworkSuccess = anyNetworkSuccess,
+        )
     }
 
     private fun fetchGenres(name: String) {
@@ -275,7 +677,7 @@ object ArtistFacts {
         return VOCABULARY[cleaned] ?: VOCABULARY[ALIASES[cleaned] ?: return null]
     }
 
-    private fun key(artist: String): String = artist.trim().lowercase(Locale.ROOT)
+    private fun key(artist: String): String = normalizedArtistName(artist)
 
     // ── Persistence ─────────────────────────────────────────────────────────
 
@@ -284,7 +686,26 @@ object ArtistFacts {
         runCatching {
             json.decodeFromString(Stored.serializer(), file.readText())
         }.onSuccess { stored ->
-            stored.artists.forEach { known[it.key] = it }
+            stored.artists.forEach { artist ->
+                val normalizedKey = key(artist.key)
+                if (normalizedKey.isEmpty()) return@forEach
+                val cleanImage = artist.image
+                    ?.takeUnless(::isObviouslyNotArtistAvatar)
+                    ?.let(::sanitizeArtistAvatarUrl)
+                val normalized = if (cleanImage != artist.image || normalizedKey != artist.key) {
+                    dirty = true
+                    artist.copy(key = normalizedKey, image = cleanImage)
+                } else {
+                    artist
+                }
+                val existing = known[normalizedKey]
+                if (existing == null || (existing.image == null && normalized.image != null)) {
+                    known[normalizedKey] = normalized
+                }
+            }
+            if (stored.artists.isNotEmpty()) {
+                _revision.value++
+            }
         }.onFailure {
             Log.w(TAG, "Discarding unreadable artist cache", it)
             file.delete()
@@ -292,20 +713,27 @@ object ArtistFacts {
     }
 
     private fun save() {
-        if (!ready || !dirty) return
-        dirty = false
-        runCatching {
-            val stored = Stored(
-                artists = known.values
-                    .sortedByDescending { maxOf(it.cardAt, it.genresAt) }
-                    .take(MAX_ARTISTS),
-            )
-            file.writeText(json.encodeToString(Stored.serializer(), stored))
-        }.onFailure { Log.w(TAG, "Could not write artist cache", it) }
+        if (!ready) return
+        synchronized(saveLock) {
+            if (!dirty) return
+            dirty = false
+            runCatching {
+                val stored = Stored(
+                    artists = known.values
+                        .sortedByDescending { maxOf(it.cardAt, it.genresAt, it.avatarResolvedAt) }
+                        .take(MAX_ARTISTS),
+                )
+                val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+                tmp.writeText(json.encodeToString(Stored.serializer(), stored))
+                if (!tmp.renameTo(file)) {
+                    if (file.delete() && tmp.renameTo(file)) Unit else tmp.delete()
+                }
+            }.onFailure { Log.w(TAG, "Could not write artist cache", it) }
+        }
     }
 
     @Serializable
-    private data class Stored(val version: Int = 2, val artists: List<StoredArtist> = emptyList())
+    private data class Stored(val version: Int = 3, val artists: List<StoredArtist> = emptyList())
 
     @Serializable
     data class StoredArtist(
@@ -315,6 +743,7 @@ object ArtistFacts {
         val image: String? = null,
         val browseId: String? = null,
         val cardAt: Long = 0L,
+        val avatarResolvedAt: Long = 0L,
     )
 
     private const val TAG = "BitChordArtists"
@@ -323,9 +752,12 @@ object ArtistFacts {
     private const val MAX_NAME_LENGTH = 120
     private const val MAX_GENRES_PER_ARTIST = 2
     private const val MAX_ARTISTS = 4_000
+    private const val BATCH_CONCURRENCY = 5
     private const val REQUEST_SPACING_MS = 1_500L
     private const val SAVE_INTERVAL_MS = 5_000L
     private const val RETRY_DAYS = 14L
+    private val GOOGLE_SIZE_SUFFIX = Regex("""=w\d+-h\d+[^/?]*$""")
+    private val GOOGLE_S_SUFFIX = Regex("""=s\d+[^/?]*$""")
 
     /**
      * Genres whose display name isn't just their words capitalised.

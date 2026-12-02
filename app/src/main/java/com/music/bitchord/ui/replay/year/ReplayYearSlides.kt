@@ -1147,8 +1147,8 @@ private fun ColumnScope.Summary(year: ReplayYear, accent: Color) {
     val artist = summary.artists.firstOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Cover(
-            url = artist?.artworkUrl ?: summary.songs.firstOrNull()?.song?.thumbnailUrl,
-            fallbackText = artist?.title.orEmpty(),
+            url = if (artist != null) artist.artworkUrl else summary.songs.firstOrNull()?.song?.thumbnailUrl,
+            fallbackText = artist?.title ?: summary.songs.firstOrNull()?.song?.title.orEmpty(),
             size = 112.dp,
             shape = if (artist != null) CircleShape else RoundedCornerShape(8.dp),
             px = CARD_ART_PX,

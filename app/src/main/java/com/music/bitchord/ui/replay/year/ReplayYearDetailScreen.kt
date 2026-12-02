@@ -93,6 +93,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.LocalPlaylistStore
+import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.RankedEntry
 import com.music.bitchord.data.stats.RankedSong
@@ -114,10 +115,14 @@ import com.music.bitchord.ui.replay.ReplayHabitsSection
 import com.music.bitchord.ui.replay.formatHour
 import com.music.bitchord.ui.replay.formatListening
 import com.music.bitchord.ui.replay.grouped
+import com.music.bitchord.ui.replay.replayInitials
 import com.music.bitchord.ui.screens.LocalArtworkMotion
 import com.music.bitchord.ui.screens.LocalArtworkScrolling
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -189,6 +194,36 @@ fun ReplayYearDetailScreen(
     val yearStr = displayYear.toString()
     val summary = effectiveYear?.data?.summary
 
+    val topArtists = remember(summary) {
+        val all = summary?.artists.orEmpty()
+        val cap = if (all.size >= 15) 20 else 10
+        all.take(cap)
+    }
+
+    // Resolve missing or contaminated official portraits for the split Top 20 individual artists
+    // in parallel, and keep the year model synced reactively as cached avatars arrive.
+    val topArtistSignature = remember(topArtists) {
+        topArtists.joinToString("|") { it.title }
+    }
+    LaunchedEffect(targetYear, topArtistSignature) {
+        val currentSummary = localYear?.data?.summary ?: return@LaunchedEffect
+        val resolveRequests = buildReplayArtistResolveRequests(currentSummary)
+        if (resolveRequests.isNotEmpty()) {
+            ArtistFacts.resolveTopArtistsBatch(resolveRequests)
+        }
+    }
+    val hasLocalYear = localYear != null
+    LaunchedEffect(targetYear, hasLocalYear) {
+        if (!hasLocalYear) return@LaunchedEffect
+        ArtistFacts.revision.drop(1).collectLatest {
+            delay(200L)
+            val refreshed = ListeningStats.year(targetYear)
+            if (!refreshed.summary.isEmpty) {
+                localYear = ReplayYear(refreshed)
+            }
+        }
+    }
+
     // Instant cached read + background refresh for Apple Music & YouTube Music 2026 playlists
     var editorialContent by remember(displayYear) {
         mutableStateOf(ReplayYearEditorialLoader.getCached(context, displayYear))
@@ -222,11 +257,6 @@ fun ReplayYearDetailScreen(
         editorialLoading = false
     }
 
-    val topArtists = remember(summary) {
-        val all = summary?.artists.orEmpty()
-        val cap = if (all.size >= 15) 20 else 10
-        all.take(cap)
-    }
     val topSongs = remember(summary) {
         summary?.songs.orEmpty().take(TOP_SONGS_LIMIT)
     }
@@ -621,7 +651,7 @@ private fun ReplayTopArtistsSection(
         ) {
             itemsIndexed(
                 items = artists,
-                key = { idx, artist -> "artist-$idx-${artist.title}" },
+                key = { _, artist -> "artist-${artist.title}" },
             ) { index, artist ->
                 ReplayTopArtistCard(
                     rank = index + 1,
@@ -648,6 +678,16 @@ private fun ReplayTopArtistCard(
         grouped(mins),
     )
 
+    val portraitUrl = remember(artist.artworkUrl) {
+        ArtistFacts.formatArtistPortraitUrl(
+            url = artist.artworkUrl,
+            width = HEADER_ART_PX * 3 / 4,
+            height = HEADER_ART_PX,
+        )
+    }
+    var imageLoaded by remember(portraitUrl) { mutableStateOf(false) }
+    var imageFailed by remember(portraitUrl) { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .width(ARTIST_CARD_WIDTH)
@@ -662,30 +702,21 @@ private fun ReplayTopArtistCard(
             )
             .clickable(onClick = openCard),
     ) {
-        if (!artist.artworkUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = artist.artworkUrl.artworkAt(HEADER_ART_PX),
-                contentDescription = artist.title,
-                contentScale = ContentScale.Crop,
+        if (portraitUrl == null || imageFailed || !imageLoaded) {
+            ReplayArtistInitialsAvatar(
+                name = artist.title,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF4E2A1E), Color(0xFF201518)),
-                        ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = artist.title.firstOrNull()?.uppercaseChar()?.toString().orEmpty(),
-                    style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.W800),
-                    color = Color.White.copy(alpha = 0.25f),
-                )
-            }
+        }
+        if (portraitUrl != null && !imageFailed) {
+            AsyncImage(
+                model = portraitUrl,
+                contentDescription = artist.title,
+                contentScale = ContentScale.Crop,
+                onSuccess = { imageLoaded = true },
+                onError = { imageFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         // Top-left & bottom legibility scrims (keeps portraits crisp even on light backgrounds)
@@ -752,6 +783,77 @@ private fun ReplayTopArtistCard(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private val ARTIST_INITIALS_GRADIENTS = listOf(
+    Color(0xFF9C4221) to Color(0xFF3A1A14), // Warm terracotta amber
+    Color(0xFF6B2D5C) to Color(0xFF261326), // Deep editorial plum
+    Color(0xFF284B7A) to Color(0xFF132038), // Midnight cobalt
+    Color(0xFF2B6258) to Color(0xFF122B28), // Deep oceanic teal
+    Color(0xFF7B2D3B) to Color(0xFF2C1219), // Burgundy crimson
+    Color(0xFF4A3D7C) to Color(0xFF1D1836), // Indigo dusk
+    Color(0xFF7C5A28) to Color(0xFF2E2212), // Warm bronze gold
+    Color(0xFF3C5A6B) to Color(0xFF182630), // Slate steel blue
+)
+
+@Composable
+private fun ReplayArtistInitialsAvatar(
+    name: String,
+    modifier: Modifier = Modifier,
+) {
+    val initials = remember(name) { replayInitials(name) }
+    val paletteIndex = remember(name) {
+        val hash = name.trim().lowercase(Locale.ROOT).hashCode()
+        ((hash % ARTIST_INITIALS_GRADIENTS.size) + ARTIST_INITIALS_GRADIENTS.size) % ARTIST_INITIALS_GRADIENTS.size
+    }
+    val (topColor, bottomColor) = ARTIST_INITIALS_GRADIENTS[paletteIndex]
+
+    Box(
+        modifier = modifier
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(topColor, bottomColor),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Subtle radial highlight behind the monogram for liquid-glass depth
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        0.0f to Color.White.copy(alpha = 0.16f),
+                        0.65f to Color.Transparent,
+                    ),
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .padding(bottom = 26.dp)
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.13f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontSize = if (initials.length > 1) 34.sp else 40.sp,
+                    fontWeight = FontWeight.W800,
+                    letterSpacing = (-0.8).sp,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.35f),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 8f,
+                    ),
+                ),
+                color = Color.White.copy(alpha = 0.94f),
+                maxLines = 1,
             )
         }
     }
