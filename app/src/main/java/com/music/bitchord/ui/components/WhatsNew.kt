@@ -170,13 +170,13 @@ fun extractLocalizedReleaseNotes(rawMarkdown: String, locale: Locale): String =
 
 /**
  * Provides structured release note catalog data, parsing GitHub release markdown
- * with seamless fallback to localized built-in highlights for v1.3.1.
+ * with seamless fallback to localized built-in highlights for v1.3.2.
  */
 object WhatsNewCatalog {
 
     /** Returns structured local fallback notes for the current release. */
     fun getFallbackData(context: Context, version: String): WhatsNewData {
-        val fallbackVersion = version.ifBlank { "1.3.1" }
+        val fallbackVersion = version.ifBlank { "1.3.2" }
         val locale = getActiveLocale(context)
         val assetMarkdown = loadLocalWhatsNewMarkdown(context, locale)
         if (!assetMarkdown.isNullOrBlank()) {

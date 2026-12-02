@@ -123,6 +123,8 @@ fun AddSongsDialog(
     title: String? = null,
     /** Dipakai di luar player, saat tidak ada [backdrop] untuk blur. */
     hazeState: HazeState? = null,
+    /** Restricts both suggestions and search strictly to songs (excluding music videos). */
+    songsOnly: Boolean = true,
 ) {
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     // Back: kalau keyboard sedang tampil, hanya keyboard yang ditutup, popup tetap.
@@ -140,6 +142,12 @@ fun AddSongsDialog(
             }
         },
     )
+    // Enforce strict songs-only InnerTube filter while open in songsOnly mode.
+    LaunchedEffect(open, songsOnly, filter) {
+        if (open && songsOnly && filter != SearchFilter.SONGS) {
+            onFilterChange(SearchFilter.SONGS)
+        }
+    }
     // Cari otomatis saat mengetik (jeda singkat), tanpa menunggu tombol cari.
     LaunchedEffect(open, query) {
         if (!open || query.isBlank()) return@LaunchedEffect
@@ -152,8 +160,8 @@ fun AddSongsDialog(
     val scrim = Color.Black.copy(alpha = if (colors.dark) 0.34f else 0.16f)
 
     val searching = query.isNotBlank()
-    val rows: List<Song> = remember(searching, results, typeahead, suggestions) {
-        if (!searching) {
+    val rows: List<Song> = remember(searching, results, typeahead, suggestions, songsOnly) {
+        val raw = if (!searching) {
             suggestions.orEmpty()
         } else {
             val source = (results as? UiState.Success)?.data ?: typeahead
@@ -165,6 +173,7 @@ fun AddSongsDialog(
                 }
             }.distinctBy { it.videoId }
         }
+        if (songsOnly) raw.filterNot { it.isMusicVideoCandidate() } else raw
     }
     val loading = if (searching) results is UiState.Loading else suggestions == null
 
@@ -287,7 +296,7 @@ fun AddSongsDialog(
                     }
                 }
                 AnimatedVisibility(
-                    visible = searching,
+                    visible = searching && !songsOnly,
                     enter = fadeIn(tween(if (reduceMotion) 90 else 220)) +
                         (if (reduceMotion) EnterTransition.None else expandVertically(tween(260))),
                     exit = fadeOut(tween(if (reduceMotion) 90 else 160)) +
@@ -344,6 +353,59 @@ fun AddSongsDialog(
 }
 
 private val ADD_SONGS_FILTERS = listOf(SearchFilter.ALL, SearchFilter.SONGS, SearchFilter.VIDEOS)
+
+private val VIDEO_METADATA_REGEX = Regex(
+    """\b(views|vistas|visualizaciones|visualizações|vues|aufrufe|visualizzazioni)\b""",
+    RegexOption.IGNORE_CASE,
+)
+private val VIDEO_TITLE_TAG_REGEX = Regex(
+    """[\(\[\{]\s*(official\s+(music\s+)?video|video\s+oficial|music\s+video|lyric\s+video|video\s+lyric|visualizer|official\s+visualizer|live\s+video)\s*[\)\]\}]""",
+    RegexOption.IGNORE_CASE,
+)
+private val URL_DIM_REGEX = Regex("""=w(\d+)-h(\d+)\b""", RegexOption.IGNORE_CASE)
+private val URL_SQUARE_CROP_REGEX = Regex("""(=s\d+-c\b|-p-)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Identifies music-video uploads so song-only pickers ("Add songs") exclude them
+ * in both "Suggested for you" and search results while keeping catalogue songs intact.
+ */
+internal fun Song.isMusicVideoCandidate(): Boolean {
+    if (isVideo || isVideoOrigin) return true
+    if (thumbnailUrl.isWidescreenVideoThumb()) return true
+    if (artist.hasVideoViewMetadata()) return true
+    if (albumName.isNullOrBlank() && VIDEO_TITLE_TAG_REGEX.containsMatchIn(title)) return true
+    return false
+}
+
+private fun String?.isWidescreenVideoThumb(): Boolean {
+    val raw = this?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val lower = raw.lowercase()
+    val dimMatch = URL_DIM_REGEX.find(lower)
+    if (dimMatch != null) {
+        val w = dimMatch.groupValues[1].toDoubleOrNull()
+        val h = dimMatch.groupValues[2].toDoubleOrNull()
+        if (w != null && h != null && w > 0 && h > 0) {
+            return (w / h) !in 0.85..1.15
+        }
+    }
+    val isRawYtVideoThumb = lower.contains("i.ytimg.com/") ||
+        lower.contains("hqdefault") ||
+        lower.contains("mqdefault") ||
+        lower.contains("sddefault") ||
+        lower.contains("maxresdefault") ||
+        lower.contains("hq720")
+    if (isRawYtVideoThumb && !URL_SQUARE_CROP_REGEX.containsMatchIn(lower)) {
+        return true
+    }
+    return false
+}
+
+private fun String.hasVideoViewMetadata(): Boolean {
+    if (isBlank()) return false
+    if (VIDEO_METADATA_REGEX.containsMatchIn(this)) return true
+    val segments = split("•", "·").map { it.trim().lowercase() }
+    return segments.any { it == "video" || it == "vídeo" }
+}
 
 @Composable
 private fun AddSongRow(song: Song, added: Boolean, colors: IosMenuColors, onClick: () -> Unit) {

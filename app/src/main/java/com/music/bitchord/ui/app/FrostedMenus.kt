@@ -25,9 +25,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +62,8 @@ import com.music.bitchord.ui.screens.localizedLabel
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import android.content.Context
 import android.content.Intent
@@ -116,6 +120,7 @@ import com.music.bitchord.sharedui.resources.Res as SharedRes
 import com.music.bitchord.sharedui.resources.search_addons_hint
 import com.music.bitchord.sharedui.resources.search_hint
 import com.music.bitchord.sharedui.resources.search_library_hint
+import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.BottomFadeScrim
 import com.music.bitchord.ui.player.BottomPlayerBar
@@ -123,7 +128,10 @@ import com.music.bitchord.ui.components.BottomTab
 import com.music.bitchord.ui.components.FloatingBarsTapGuard
 import com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
+import com.music.bitchord.ui.components.TopBarGlassCircleButton
+import com.music.bitchord.ui.icons.SfIcons
 import com.soundchord.features.recognition.RecognitionFab
+import org.jetbrains.compose.resources.painterResource
 import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.TopBarAccountButton
 import com.music.bitchord.ui.components.TopBarDownloadButton
@@ -268,6 +276,170 @@ internal fun FrostedFolderMenu(
                 checked = option == sort,
                 onClick = { onSort(option) },
             )
+        }
+    }
+}
+
+/** Compact frosted Liquid Glass import menu for the Apple Music Library header. */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+internal fun FrostedLibraryImportMenu(
+    hazeState: HazeState,
+    onImportSpotify: () -> Unit,
+    onImportAppleMusic: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val shape = RoundedCornerShape(24.dp)
+    val surface = MaterialTheme.colorScheme.surface
+    val scrimColor = MaterialTheme.colorScheme.scrim
+    val dark = surface.luminance() < 0.5f
+    val material = HazeMaterials.thin(surface)
+    val style = remember(material, dark) {
+        HazeStyle(
+            backgroundColor = material.backgroundColor,
+            tints = material.tints + HazeTint(
+                if (dark) Color.Black.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.45f),
+            ),
+            blurRadius = material.blurRadius,
+            noiseFactor = material.noiseFactor,
+            fallbackTint = material.fallbackTint,
+        )
+    }
+
+    val pop = remember { Animatable(if (reduceMotion) 1f else 0.35f) }
+    val fade = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (reduceMotion) {
+            fade.animateTo(1f, tween(120))
+            pop.snapTo(1f)
+        } else {
+            launch { fade.animateTo(1f, tween(160, easing = FastOutSlowInEasing)) }
+            launch { pop.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 380f)) }
+        }
+    }
+
+    val closeWith: (() -> Unit) -> Unit = { after ->
+        if (!closing) {
+            closing = true
+            scope.launch {
+                if (reduceMotion) {
+                    fade.animateTo(0f, tween(100))
+                } else {
+                    launch { fade.animateTo(0f, tween(160, easing = FastOutLinearInEasing)) }
+                    pop.animateTo(0.6f, tween(180, easing = FastOutSlowInEasing))
+                }
+                after()
+            }
+        }
+    }
+
+    BackHandler(enabled = !closing) { closeWith(onDismiss) }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .drawBehind { drawRect(scrimColor.copy(alpha = 0.36f * fade.value.coerceIn(0f, 1f))) }
+            .clickable(onClick = { closeWith(onDismiss) }),
+        contentAlignment = Alignment.TopEnd,
+    ) {
+        Surface(
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = shape,
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(top = 56.dp, end = 20.dp)
+                .width(IntrinsicSize.Max)
+                .graphicsLayer {
+                    val s = if (reduceMotion) 1f else pop.value.coerceAtLeast(0f)
+                    scaleX = s
+                    scaleY = s
+                    alpha = fade.value.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0.85f, 0f)
+                }
+                .clip(shape)
+                .then(
+                    if (reduceDynamicBlur) {
+                        Modifier.background(MaterialTheme.colorScheme.surface)
+                    } else {
+                        Modifier.optimizedHazeEffect(
+                            state = hazeState,
+                            style = style,
+                        )
+                    },
+                )
+                .border(
+                    width = 0.5.dp,
+                    color = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
+                    shape = shape,
+                )
+                .clickable(onClick = {}),
+        ) {
+            Column(Modifier.padding(vertical = 6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) {
+                            closeWith {
+                                onDismiss()
+                                onImportSpotify()
+                            }
+                        }
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(SharedRes.drawable.spotify_logo),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.library_import_from_spotify),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) {
+                            closeWith {
+                                onDismiss()
+                                onImportAppleMusic()
+                            }
+                        }
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = SfIcons.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.library_import_from_apple_music),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }
@@ -500,6 +672,8 @@ internal data class BitChordChromeActions(
     val onExpandPlayer: () -> Unit,
     val onShowHostOnlyNotice: () -> Unit,
     val onActiveTabTap: () -> Unit = {},
+    val onNewPlaylist: () -> Unit = {},
+    val onShowSpotifyImport: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -510,6 +684,16 @@ internal fun BitChordChrome(
     modifier: Modifier = Modifier,
 ) {
     var librarySortMenuOpen by remember { mutableStateOf(false) }
+    var libraryImportMenuOpen by remember { mutableStateOf(false) }
+    val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
+    val showAppleMusicLibraryActions = appleMusicLibraryLayout &&
+        !state.recognitionOpen &&
+        state.route == null &&
+        state.detail == null &&
+        state.selectedTab == TAB_LIBRARY
+    LaunchedEffect(showAppleMusicLibraryActions) {
+        if (!showAppleMusicLibraryActions) libraryImportMenuOpen = false
+    }
     val searchFieldFocus = remember { FocusRequester() }
 
     val isDetailVisible = state.detail != null &&
@@ -572,7 +756,13 @@ internal fun BitChordChrome(
                 AppRoute.RecognitionHistory -> stringResource(R.string.recognition_history_title)
                 AppRoute.RadioHistory -> stringResource(com.soundchord.features.R.string.radio_history_title)
                 AppRoute.RadioFavorites -> stringResource(com.soundchord.features.R.string.radio_favourites)
-                is AppRoute.LibraryShowAll -> r.shelf.title
+                is AppRoute.LibraryShowAll -> when (r.shelf.title) {
+                    com.music.bitchord.data.YtMusicRepository.PLAYLISTS_SHELF -> stringResource(R.string.library_category_playlists)
+                    com.music.bitchord.data.YtMusicRepository.ARTISTS_SHELF -> stringResource(R.string.library_category_artists)
+                    com.music.bitchord.data.YtMusicRepository.ALBUMS_SHELF -> stringResource(R.string.library_category_albums)
+                    com.music.bitchord.data.YtMusicRepository.PODCASTS_SHELF -> stringResource(R.string.library_category_podcasts)
+                    else -> r.shelf.title
+                }
                 is AppRoute.ArtistShelf -> r.shelf.title
                 AppRoute.Moods -> stringResource(R.string.find_your_mood)
                 AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
@@ -654,6 +844,32 @@ internal fun BitChordChrome(
                             },
                         ),
                     )
+                }
+            } else null,
+            leadingActions = if (showAppleMusicLibraryActions) {
+                {
+                    TopBarGlassCircleButton(
+                        onClick = actions.onNewPlaylist,
+                        hazeState = state.hazeState,
+                    ) { contentColor ->
+                        Icon(
+                            imageVector = SfIcons.AddToPlaylist,
+                            contentDescription = stringResource(R.string.new_playlist),
+                            tint = contentColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    TopBarGlassCircleButton(
+                        onClick = { libraryImportMenuOpen = !libraryImportMenuOpen },
+                        hazeState = state.hazeState,
+                    ) { contentColor ->
+                        Icon(
+                            imageVector = Icons.Outlined.CloudDownload,
+                            contentDescription = stringResource(R.string.library_import_music),
+                            tint = contentColor,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
             } else null,
             actions = {
@@ -984,6 +1200,16 @@ internal fun BitChordChrome(
             hazeState = state.hazeState,
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f),
         )
+
+        if (libraryImportMenuOpen && showAppleMusicLibraryActions) {
+            FrostedLibraryImportMenu(
+                hazeState = state.hazeState,
+                onImportSpotify = actions.onShowSpotifyImport,
+                onImportAppleMusic = { AppleMusicImportController.showDialog = true },
+                onDismiss = { libraryImportMenuOpen = false },
+                modifier = Modifier.zIndex(5f),
+            )
+        }
     }
 }
 

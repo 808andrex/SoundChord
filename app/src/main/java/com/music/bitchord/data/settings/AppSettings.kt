@@ -231,6 +231,7 @@ object AppSettings {
     const val FEATURE_ALBUM_GAPLESS_PLAYBACK = "album_gapless_playback"
     const val FEATURE_HOME_EDITORIAL = "home_editorial"
     const val FEATURE_HOME_REPLAY_SHORTCUT = "show_home_replay_shortcut"
+    const val FEATURE_APPLE_MUSIC_LIBRARY_LAYOUT = "apple_music_library_layout"
 
     private lateinit var prefs: SharedPreferences
 
@@ -585,6 +586,9 @@ object AppSettings {
 
     /** Whether Apple Music editorial sections are enabled on Home (Ticket #66). Default: true. */
     val homeEditorialEnabled = MutableStateFlow(true)
+
+    /** Alternative Apple Music style Library layout with vertical category list and Recently Added grid. Default: true. */
+    val appleMusicLibraryLayout = MutableStateFlow(true)
 
     /** Music videos are square wherever they show — see [com.music.bitchord.ui.components.VideoThumbnails]. */
     val squareVideoThumbnails = MutableStateFlow(false)
@@ -1240,6 +1244,7 @@ object AppSettings {
         hideHomeMoods.value = prefs.getBoolean(KEY_HIDE_HOME_MOODS, false)
         hideHomeEditorial.value = prefs.getBoolean(KEY_HIDE_HOME_EDITORIAL, false)
         homeEditorialEnabled.value = !hideHomeEditorial.value
+        appleMusicLibraryLayout.value = prefs.getBoolean(KEY_APPLE_MUSIC_LIBRARY_LAYOUT, true)
         squareVideoThumbnails.value = prefs.getBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, false)
         VideoThumbnails.square = squareVideoThumbnails.value
         autoUpdateCheck.value = prefs.getBoolean(KEY_AUTO_UPDATE_CHECK, true)
@@ -1807,6 +1812,11 @@ object AppSettings {
 
     fun setHomeEditorialEnabled(enabled: Boolean) {
         setHideHomeEditorial(!enabled)
+    }
+
+    fun setAppleMusicLibraryLayout(enabled: Boolean) {
+        appleMusicLibraryLayout.value = enabled
+        prefs.edit().putBoolean(KEY_APPLE_MUSIC_LIBRARY_LAYOUT, enabled).apply()
     }
 
     fun setSquareVideoThumbnails(value: Boolean) {
@@ -2691,6 +2701,7 @@ object AppSettings {
     private const val KEY_HIDE_TOP_PICKS = "hide_top_picks"
     private const val KEY_HIDE_HOME_MOODS = "hide_home_moods"
     private const val KEY_HIDE_HOME_EDITORIAL = "hide_home_editorial"
+    private const val KEY_APPLE_MUSIC_LIBRARY_LAYOUT = "apple_music_library_layout"
     private const val KEY_SQUARE_VIDEO_THUMBNAILS = "square_video_thumbnails"
     private const val KEY_AUTO_UPDATE_CHECK = "auto_update_check"
     private const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"

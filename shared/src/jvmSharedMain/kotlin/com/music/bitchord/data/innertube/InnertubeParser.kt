@@ -1349,21 +1349,28 @@ object InnertubeParser {
         // Those same runs link out to the artist and album pages, which is
         // how a track started from the queue knows where it came from.
         val credits = creditsOf(bylineRuns)
+        val thumbnails = renderer.o("thumbnail").a("thumbnails")
         return Song(
             videoId = videoId,
             title = title,
             artist = artist,
-            thumbnailUrl = renderer.o("thumbnail").a("thumbnails").best(),
+            thumbnailUrl = thumbnails.best(),
             durationText = renderer.o("lengthText").runs().takeIf { it.isNotBlank() },
             artistId = credits.artistId,
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),
             albumId = credits.albumId,
             albumName = credits.albumName,
-            // A catalogue track is credited "Artist • Album • Year"; the
-            // matching music video is "Artist • 417M views • 2.4M likes".
-            isVideo = byline.any { it.contains("views", ignoreCase = true) },
+            // A catalogue track is credited "Artist • Album • Year" with square art;
+            // a music video carries a view count (localized) and/or 16:9 thumbnail.
+            isVideo = thumbnails.isNotSquare() || byline.any { run -> run.isVideoViewCountRun() },
             isExplicit = renderer.hasExplicitBadge(),
         )
+    }
+
+    private fun String.isVideoViewCountRun(): Boolean {
+        val lower = trim().lowercase()
+        if (lower.isEmpty()) return false
+        return VIDEO_VIEW_MARKERS.any { lower.contains(it) }
     }
 
     /**
@@ -1838,6 +1845,16 @@ private fun JsonArray?.best(): String? = this?.lastOrNull().s("url")
  * widescreen. Missing dimensions default to "square" so a row is never
  * dropped just because the field wasn't present.
  */
+private val VIDEO_VIEW_MARKERS = listOf(
+    "views",
+    "vistas",
+    "visualizaciones",
+    "visualizações",
+    "vues",
+    "aufrufe",
+    "visualizzazioni",
+)
+
 private fun JsonArray?.isNotSquare(): Boolean {
     val last = this?.lastOrNull()
     val width = last.s("width")?.toDoubleOrNull() ?: return false

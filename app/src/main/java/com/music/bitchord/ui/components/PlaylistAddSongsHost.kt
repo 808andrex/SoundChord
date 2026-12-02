@@ -15,6 +15,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.MainViewModel
@@ -55,14 +56,22 @@ internal fun PlaylistAddSongsHost(
         val likedSongs = (library as? UiState.Success)?.data?.likedSongs.orEmpty()
         val recentSongs = (history as? UiState.Success)?.data.orEmpty()
         val homeTracks = (home as? UiState.Success)?.data.orEmpty()
+            .filterNot { it.layout == ShelfLayout.VIDEO }
             .flatMap { it.items }
             .mapNotNull { item ->
+                if (item.isVideo) return@mapNotNull null
                 item.videoId?.takeIf(String::isNotBlank)?.let { id ->
-                    Song(id, item.title, item.subtitle, item.thumbnailUrl)
+                    Song(
+                        videoId = id,
+                        title = item.title,
+                        artist = item.subtitle,
+                        thumbnailUrl = item.thumbnailUrl,
+                        isVideo = item.isVideo,
+                    )
                 }
             }
         (recentSongs + likedSongs + homeTracks)
-            .filterNot { it.videoId in existingIds || (likedMusic && it.videoId in likedIds) }
+            .filterNot { it.isMusicVideoCandidate() || it.videoId in existingIds || (likedMusic && it.videoId in likedIds) }
             .distinctBy { it.videoId }
             .take(30)
     }
@@ -79,7 +88,7 @@ internal fun PlaylistAddSongsHost(
         if (!open) return@LaunchedEffect
         viewModel.onQueryChange("")
         previousFilter = filter
-        viewModel.onFilterChange(SearchFilter.ALL)
+        viewModel.onFilterChange(SearchFilter.SONGS)
         suggestions = null
 
         // Show useful rows while the playlist lookup/recommendation request runs.
@@ -100,7 +109,7 @@ internal fun PlaylistAddSongsHost(
             excludedVideoIds = excludedIds,
         )
         suggestions = (recommended + fallbackCandidates)
-            .filterNot { it.videoId in excludedIds }
+            .filterNot { it.isMusicVideoCandidate() || it.videoId in excludedIds }
             .distinctBy { it.videoId }
             .take(30)
     }

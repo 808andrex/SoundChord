@@ -391,4 +391,5 @@
     <string name="radio_station_subtitle">Radio Station</string>
     <string name="playlists_for_you">Playlists for You</string>
     <string name="shelf_playlists_for_you">Playlists for You</string>
+    <string name="library_category_empty">Nothing in this section yet</string>
 </resources>

@@ -18,8 +18,10 @@ import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.CuratedPlaylistClassifier
 import com.music.bitchord.data.FeaturedLibraryPlaylistResolver
 import com.music.bitchord.data.LibraryFeaturedSnapshot
+import com.music.bitchord.data.LibraryRecentsStore
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
+import com.music.bitchord.data.PlaylistCovers
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
@@ -92,6 +94,7 @@ import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.EntityType
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.SavedCollection
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -112,9 +115,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -130,7 +136,10 @@ import com.music.bitchord.playback.BoundedContextRequests
 import com.music.bitchord.playback.DirectSourceGate
 import com.music.bitchord.playback.contextEntryKey
 import com.music.bitchord.playback.StreamChoice
+import com.music.bitchord.ui.screens.AppleMusicLibraryUiState
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
+import com.music.bitchord.ui.screens.buildAppleMusicLibraryUiState
+import com.soundchord.features.radio.data.PreferencesRadioFavoritesStore
 import com.music.bitchord.data.LocalGroup
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
@@ -679,6 +688,156 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _library = MutableStateFlow<UiState<LibraryPage>>(UiState.Loading)
     val library: StateFlow<UiState<LibraryPage>> = _library.asStateFlow()
 
+    private val radioFavoritesStore = PreferencesRadioFavoritesStore(app)
+
+    private data class AppleMusicCategoryConfig(
+        val spotifyConnected: Boolean,
+        val showCacheFolder: Boolean,
+        val hasRadioFavorites: Boolean,
+        val webdavConfigured: Boolean,
+        val smbConfigured: Boolean,
+        val pinnedPlaylists: List<String>,
+    )
+
+    private data class AppleMusicLocalCollections(
+        val downloadedReleases: List<SavedCollection>,
+        val savedReplayPlaylistItems: List<ShelfItem>,
+        val deviceItems: List<ShelfItem>,
+    )
+
+    private val appleMusicVisibilityFlow = combine(
+        AppSettings.spotifySpdcToken.map { it.isNotBlank() }.distinctUntilChanged(),
+        AppSettings.showCacheFolder,
+        radioFavoritesStore.stations
+            .map { it.isNotEmpty() }
+            .onStart { emit(false) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO),
+        combine(
+            AppSettings.webdavUrl.map { it.isNotBlank() }.distinctUntilChanged(),
+            AppSettings.smbHost,
+            AppSettings.smbShare,
+        ) { webdavConfigured, smbHost, smbShare ->
+            webdavConfigured to (smbHost.isNotBlank() && smbShare.isNotBlank())
+        }.distinctUntilChanged(),
+        AppSettings.pinnedPlaylists,
+    ) { spotifyConnected, showCacheFolder, hasRadioFavorites, (webdavConfigured, smbConfigured), pinnedPlaylists ->
+        AppleMusicCategoryConfig(
+            spotifyConnected = spotifyConnected,
+            showCacheFolder = showCacheFolder,
+            hasRadioFavorites = hasRadioFavorites,
+            webdavConfigured = webdavConfigured,
+            smbConfigured = smbConfigured,
+            pinnedPlaylists = pinnedPlaylists,
+        )
+    }.distinctUntilChanged()
+
+    private val appleMusicLocalCollectionsFlow = combine(
+        _signedIn,
+        Downloads.collections,
+        Downloads.saved,
+        LocalPlaylistStore.playlists,
+        DriveBackup.settings,
+    ) { signedIn, _, savedOnDisk, localPlaylists, driveSettings ->
+        val application = getApplication<Application>()
+        val downloadedReleases = Downloads.savedReleases(savedOnDisk)
+        val downloadedPlaylistLabel = application.getString(R.string.downloaded_playlist)
+        val downloadedDeviceItems = downloadedReleases.map { release ->
+            ShelfItem(
+                title = release.title,
+                subtitle = release.subtitle.ifBlank { if (release.playlist) downloadedPlaylistLabel else "" },
+                thumbnailUrl = release.thumbnailUrl,
+                videoId = null,
+                browseId = Downloads.pageIdFor(release.id),
+            )
+        }
+        val replayInMainPlaylists = signedIn ||
+            (driveSettings.account != null && !driveSettings.needsSignIn)
+        val savedReplayPlaylistItems = if (replayInMainPlaylists) {
+            localPlaylists.mapNotNull { playlist ->
+                if (LocalPlaylistStore.replayYearOf(playlist) == null) return@mapNotNull null
+                ShelfItem(
+                    title = playlist.title,
+                    subtitle = application.getString(R.string.replay_playlist_card_subtitle, playlist.songs.size),
+                    thumbnailUrl = playlist.customCoverUri
+                        ?: playlist.coverUrl
+                        ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                    videoId = null,
+                    browseId = playlist.browseId,
+                )
+            }
+        } else {
+            emptyList()
+        }
+        val replayBrowseIds = savedReplayPlaylistItems.mapNotNullTo(HashSet()) { it.browseId }
+        val localPlaylistItems = localPlaylists.map { playlist ->
+            ShelfItem(
+                title = playlist.title,
+                subtitle = application.getString(R.string.local_playlist_subtitle, playlist.songs.size),
+                thumbnailUrl = playlist.customCoverUri
+                    ?: playlist.coverUrl
+                    ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                videoId = null,
+                browseId = playlist.browseId,
+            )
+        }
+        val allDeviceItems = downloadedDeviceItems + localPlaylistItems
+        val filteredDeviceItems = (if (replayBrowseIds.isNotEmpty()) {
+            allDeviceItems.filterNot { it.browseId in replayBrowseIds }
+        } else {
+            allDeviceItems
+        }).distinctBy { it.browseId ?: it.title }
+
+        AppleMusicLocalCollections(
+            downloadedReleases = downloadedReleases,
+            savedReplayPlaylistItems = savedReplayPlaylistItems,
+            deviceItems = filteredDeviceItems,
+        )
+    }.distinctUntilChanged()
+
+    /**
+     * Reactive Apple Music Library screen state assembled off the main thread
+     * ([Dispatchers.Default] / [Dispatchers.IO]) so composition never runs
+     * disk I/O, DataStore decoding, collection merging, or chronological sorting.
+     */
+    val appleMusicLibraryUiState: StateFlow<AppleMusicLibraryUiState> = combine(
+        _signedIn,
+        _library,
+        appleMusicLocalCollectionsFlow,
+        appleMusicVisibilityFlow,
+        combine(LibraryRecentsStore.timestamps, PlaylistCovers.covers) { timestamps, covers ->
+            timestamps to covers
+        },
+    ) { signedIn, libraryState, localCollections, config, (recentTimestamps, playlistCovers) ->
+        buildAppleMusicLibraryUiState(
+            signedIn = signedIn,
+            libraryState = libraryState,
+            savedPlaylistItems = localCollections.savedReplayPlaylistItems,
+            deviceItems = localCollections.deviceItems,
+            downloadedReleases = localCollections.downloadedReleases,
+            hasRadioFavorites = config.hasRadioFavorites,
+            spotifyConnected = config.spotifyConnected,
+            showCacheFolder = config.showCacheFolder,
+            pinnedPlaylists = config.pinnedPlaylists,
+            webdavConfigured = config.webdavConfigured,
+            smbConfigured = config.smbConfigured,
+            recentTimestamps = recentTimestamps,
+            playlistCovers = playlistCovers,
+            likedMusicTitle = text(R.string.library_liked_music),
+            likedMusicSubtitle = text(R.string.library_liked_music_subtitle),
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AppleMusicLibraryUiState.initial(
+                signedIn = _signedIn.value,
+                likedMusicTitle = text(R.string.library_liked_music),
+                likedMusicSubtitle = text(R.string.library_liked_music_subtitle),
+            ),
+        )
+
     /** In-memory cache is partitioned by account and profile; it is never shared. */
     private data class ListenerSnapshot(
         val account: Account?, val library: UiState<LibraryPage>,
@@ -740,6 +899,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _releaseLibrary.value += (browseId to current.copy(saved = target))
             if (YtMusicRepository.setSaved(current.playlistId, target).isSuccess) {
                 libraryStale = true
+                if (target) {
+                    com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                        ids = listOf(browseId, current.playlistId),
+                    )
+                } else {
+                    com.music.bitchord.data.LibraryRecentsStore.remove(
+                        ids = listOf(browseId, current.playlistId),
+                    )
+                }
             } else {
                 _releaseLibrary.value += (browseId to current)
             }
@@ -1000,6 +1168,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 author = curator,
             ) { createdBrowseId, _, _ ->
                 createdBrowseId?.let { cId ->
+                    com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                        ids = listOf(browseId, appleId, cId),
+                        title = page.title,
+                    )
                     PlaylistMotionStore.setEntry(
                         playlistIdOrBrowseId = cId,
                         motionVideoUrl = motionUrl,
@@ -1034,6 +1206,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 PlaylistMotionStore.getApplePlaylistId(it.browseId) == appleId ||
                 PlaylistMotionStore.getApplePlaylistId(it.playlistId) == appleId
             }
+            com.music.bitchord.data.LibraryRecentsStore.remove(
+                ids = listOfNotNull(browseId, appleId, local?.browseId, local?.id, remote?.browseId, remote?.playlistId),
+                title = page.title,
+            )
             if (remote != null) {
                 deletePlaylist(remote)
             }
@@ -1076,13 +1252,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (current == null) return
 
         val target = !current.saved
+        val previousLibrary = _library.value
+        val previousTimestamp = com.music.bitchord.data.LibraryRecentsStore.timestampFor(
+            com.music.bitchord.data.LibraryRecentsStore.timestamps.value,
+            browseId,
+            page?.title,
+        )
         setSavedOnPage(browseId, target)
         if (target) {
+            val nowMs = System.currentTimeMillis()
+            com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                ids = listOf(browseId, current.playlistId),
+                title = page?.title,
+                atMs = nowMs,
+            )
             val originalAuthor = page?.subtitle?.substringBeforeLast(" • ")?.takeIf(String::isNotBlank)
                 ?: page?.subtitle?.takeIf { !it.contains("song", ignoreCase = true) && !it.contains("cancion", ignoreCase = true) && !it.contains("pista", ignoreCase = true) }
             if (!originalAuthor.isNullOrBlank()) {
                 PlaylistMotionStore.setAuthor(browseId, originalAuthor)
                 PlaylistMotionStore.setAuthor(normalizedPlaylistId(browseId), originalAuthor)
+            }
+            if (page != null) {
+                val shelfItem = ShelfItem(
+                    title = page.title,
+                    subtitle = page.subtitle,
+                    thumbnailUrl = page.thumbnailUrl,
+                    videoId = null,
+                    browseId = browseId,
+                )
+                val targetIds = setOf(
+                    normalizedPlaylistId(browseId),
+                    normalizedPlaylistId(current.playlistId),
+                )
+                when (page.type) {
+                    BrowseType.ALBUM -> editAlbumsShelf { items ->
+                        listOf(shelfItem) + items.filterNot {
+                            it.browseId?.let(::normalizedPlaylistId) in targetIds
+                        }
+                    }
+                    BrowseType.PLAYLIST -> editPlaylistShelf { items ->
+                        listOf(shelfItem) + items.filterNot {
+                            it.browseId?.let(::normalizedPlaylistId) in targetIds
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        } else {
+            com.music.bitchord.data.LibraryRecentsStore.remove(
+                ids = listOf(browseId, current.playlistId),
+                title = page?.title,
+            )
+            val targetIds = setOf(
+                normalizedPlaylistId(browseId),
+                normalizedPlaylistId(current.playlistId),
+            )
+            when (page?.type) {
+                BrowseType.ALBUM -> editAlbumsShelf { items ->
+                    items.filterNot { it.browseId?.let(::normalizedPlaylistId) in targetIds }
+                }
+                BrowseType.PLAYLIST -> editPlaylistShelf { items ->
+                    items.filterNot { it.browseId?.let(::normalizedPlaylistId) in targetIds }
+                }
+                else -> Unit
             }
         }
         viewModelScope.launch {
@@ -1109,6 +1341,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } else {
                 setSavedOnPage(browseId, current.saved)
+                _library.value = previousLibrary
+                if (previousTimestamp > 0L) {
+                    com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                        ids = listOf(browseId, current.playlistId),
+                        title = page?.title,
+                        atMs = previousTimestamp,
+                    )
+                } else {
+                    com.music.bitchord.data.LibraryRecentsStore.remove(
+                        ids = listOf(browseId, current.playlistId),
+                        title = page?.title,
+                    )
+                }
                 withContext(Dispatchers.Main) {
                     android.widget.Toast.makeText(getApplication(), R.string.failed, android.widget.Toast.LENGTH_SHORT).show()
                 }
@@ -1304,11 +1549,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Custom artwork is local-only and restored by playlist id after every API refresh. */
     private fun withPlaylistCoverModels(playlists: List<UserPlaylist>): List<UserPlaylist> {
-        val context = getApplication<Application>()
         return playlists.map { playlist ->
             val normalizedId = normalizedPlaylistId(playlist.playlistId)
-            val cover = com.music.bitchord.data.PlaylistCovers.getCoverUri(context, normalizedId)?.toString()
-                ?: com.music.bitchord.data.PlaylistCovers.getCoverUri(context, playlist.browseId)?.toString()
+            val cover = PlaylistCovers.cachedCoverUri(normalizedId)?.toString()
+                ?: PlaylistCovers.cachedCoverUri(playlist.browseId)?.toString()
                 ?: com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(normalizedId)
                 ?: com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(playlist.browseId)
             val normalized = if (playlist.playlistId == normalizedId) playlist
@@ -1320,7 +1564,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun withPlaylistCovers(page: LibraryPage): LibraryPage {
-        val context = getApplication<Application>()
         val existingShelf = page.shelves.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
         val existingItems = existingShelf?.items.orEmpty().filterNot { item ->
             item.browseId?.let(::normalizedPlaylistId) in pendingDeletedPlaylistIds
@@ -1364,7 +1607,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 updated.copy(subtitle = playlistSubtitle(model, count))
             }
-            val cover = id?.let { com.music.bitchord.data.PlaylistCovers.getCoverUri(context, it) }
+            val cover = id?.let { PlaylistCovers.cachedCoverUri(it) }
             if (cover == null) withCount else withCount.copy(thumbnailUrl = cover.toString())
         }
         fun ShelfItem.isLikedMusic() = browseId?.let(::normalizedPlaylistId) ==
@@ -1398,12 +1641,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun withPlaylistCovers(shelves: List<HomeShelf>): List<HomeShelf> {
-        val context = getApplication<Application>()
         return shelves.map { shelf ->
             shelf.copy(items = shelf.items.map { item ->
                 val id = item.browseId
                 val cover = id?.let {
-                    com.music.bitchord.data.PlaylistCovers.getCoverUri(context, it)?.toString()
+                    PlaylistCovers.cachedCoverUri(it)?.toString()
                         ?: com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(it)
                 }
                 if (cover == null) item else item.copy(thumbnailUrl = cover)
@@ -1484,6 +1726,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 listOf(HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, items)) + page.shelves
             // Emptied by deleting the last playlist. Dropped rather than left as
             // a heading over nothing; the create tile is drawn either way.
+            items.isEmpty() -> page.shelves.filterNot { it === existing }
+            else -> page.shelves.map { if (it === existing) existing.copy(items = items) else it }
+        }
+        _library.value = UiState.Success(withPlaylistCovers(page.copy(shelves = shelves)))
+    }
+
+    private fun editAlbumsShelf(edit: (List<ShelfItem>) -> List<ShelfItem>) {
+        val page = (_library.value as? UiState.Success)?.data ?: return
+        val existing = page.shelves.firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
+        val items = edit(existing?.items.orEmpty())
+        if (items == existing?.items) return
+        val shelves = when {
+            existing == null && items.isEmpty() -> return
+            existing == null -> page.shelves + HomeShelf(YtMusicRepository.ALBUMS_SHELF, items)
             items.isEmpty() -> page.shelves.filterNot { it === existing }
             else -> page.shelves.map { if (it === existing) existing.copy(items = items) else it }
         }
@@ -1711,6 +1967,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     pendingCreatedPlaylists[normalizedId] = created
                     recentlyCreatedPlaylistIds.remove(normalizedId)
                     recentlyCreatedPlaylistIds.add(0, normalizedId)
+                    com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                        ids = listOf(created.browseId, normalizedId),
+                        title = created.title,
+                    )
                     _playlists.value = listOf(created) +
                         _playlists.value.filterNot { normalizedPlaylistId(it.playlistId) == normalizedId }
                     editPlaylistShelf { items ->
@@ -1808,6 +2068,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         pendingCreatedPlaylists[normalizedId] = created
                         recentlyCreatedPlaylistIds.remove(normalizedId)
                         recentlyCreatedPlaylistIds.add(0, normalizedId)
+                        com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                            ids = listOfNotNull(created.browseId, normalizedId, applePlaylistId),
+                            title = created.title,
+                        )
                         _playlists.value = listOf(created) +
                             _playlists.value.filterNot { normalizedPlaylistId(it.playlistId) == normalizedId }
                         editPlaylistShelf { items ->
@@ -2070,9 +2334,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * see [YtMusicRepository.playlistEntries] for why not the open page's list.
      */
     fun loadPlaylistEntries(playlist: UserPlaylist, onResult: (Result<List<Song>>) -> Unit) {
+        val browseId = playlist.browseId
+        if (OfflinePlaylists.isOfflinePlaylist(browseId)) {
+            viewModelScope.launch {
+                when (val state = localPageState(browseId)) {
+                    is UiState.Success -> onResult(Result.success(state.data))
+                    is UiState.Error -> onResult(Result.failure(IllegalStateException(state.message)))
+                    else -> onResult(Result.failure(IllegalStateException("offline playlist unavailable")))
+                }
+            }
+            return
+        }
+        LocalPlaylistStore.getPlaylist(browseId)?.let { local ->
+            onResult(Result.success(local.songs))
+            return
+        }
         if (!requireSignIn()) return onResult(Result.failure(IllegalStateException("signed out")))
         viewModelScope.launch {
-            onResult(YtMusicRepository.playlistEntries(playlist.browseId))
+            onResult(YtMusicRepository.playlistEntries(browseId))
         }
     }
 
@@ -2088,6 +2367,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reordered: List<Song>,
         onResult: (Boolean) -> Unit = {},
     ) {
+        val browseId = playlist.browseId
+        fun applyReorderedLocally() {
+            val currentSort = AppSettings.detailSongSorts.value[browseId]
+            if (currentSort != null && currentSort != com.music.bitchord.data.settings.SongSort.DEFAULT) {
+                AppSettings.setDetailSongSort(browseId, com.music.bitchord.data.settings.SongSort.DEFAULT)
+            }
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId != browseId) {
+                    page
+                } else {
+                    page.copy(songs = UiState.Success(reordered.withArtwork(page.thumbnailUrl)))
+                }
+            }
+        }
+        if (OfflinePlaylists.isOfflinePlaylist(browseId)) {
+            val saved = OfflinePlaylists.reorder(browseId, reordered)
+            if (saved) applyReorderedLocally()
+            onResult(saved)
+            return
+        }
+        if (LocalPlaylistStore.getPlaylist(browseId) != null) {
+            val saved = LocalPlaylistStore.reorderSongs(browseId, reordered)
+            if (saved) {
+                applyReorderedLocally()
+                DriveBackup.syncSilently(getApplication())
+            }
+            onResult(saved)
+            return
+        }
         if (!requireSignIn()) return onResult(false)
         viewModelScope.launch {
             YtMusicRepository.reorderPlaylist(
@@ -2097,13 +2405,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ).fold(
                 onSuccess = {
                     libraryStale = true
-                    _detailStack.value = _detailStack.value.map { page ->
-                        if (page.browseId != playlist.browseId || page.songs !is UiState.Success) {
-                            page
-                        } else {
-                            page.copy(songs = UiState.Success(reordered.withArtwork(page.thumbnailUrl)))
-                        }
-                    }
+                    applyReorderedLocally()
                     onResult(true)
                 },
                 onFailure = { onResult(false) },
@@ -2121,6 +2423,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         pendingCreatedPlaylists.remove(normalizedId)
         optimisticPlaylistCounts.remove(normalizedId)
         recentlyCreatedPlaylistIds.remove(normalizedId)
+        com.music.bitchord.data.LibraryRecentsStore.remove(
+            ids = listOf(playlist.browseId, normalizedId),
+            title = playlist.title,
+        )
         pendingDeletedPlaylistIds += normalizedId
         remotePlaylistsLoaded = true
         _playlists.value = originalPlaylists.filterNot { normalizedPlaylistId(it.playlistId) == normalizedId }
@@ -4272,6 +4578,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openLibrarySongs(
+        title: String,
+        subtitle: String = "",
+        thumbnailUrl: String? = null,
+    ) {
+        if (_signedIn.value) {
+            openDetail(
+                browseId = YtMusicRepository.LIBRARY_SONGS,
+                title = title,
+                subtitle = subtitle,
+                thumbnailUrl = thumbnailUrl,
+                type = BrowseType.PLAYLIST,
+            )
+        } else {
+            openDetail(
+                browseId = "local:all",
+                title = title,
+                subtitle = subtitle,
+                thumbnailUrl = null,
+            )
+        }
+    }
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -4448,8 +4777,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             description = page.description
                             if (page.songs.isEmpty()) {
                                 val fallback = pendingPlaylistSongs[browseId] ?: pendingPlaylistSongs[browseId.removePrefix("VL")]
+                                val librarySongsFallback = if (browseId == YtMusicRepository.LIBRARY_SONGS) {
+                                    (_library.value as? UiState.Success)?.data?.let { lib ->
+                                        (lib.librarySongs + lib.likedSongs).distinctBy { it.videoId }
+                                    }
+                                } else null
                                 if (!fallback.isNullOrEmpty()) {
                                     UiState.Success(fallback.withArtwork(thumbnailUrl ?: artwork))
+                                } else if (!librarySongsFallback.isNullOrEmpty()) {
+                                    UiState.Success(librarySongsFallback.withArtwork(thumbnailUrl ?: artwork))
                                 } else {
                                     UiState.Error(text(R.string.no_tracks_here))
                                 }

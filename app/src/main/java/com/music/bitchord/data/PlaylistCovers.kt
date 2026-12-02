@@ -57,13 +57,25 @@ object PlaylistCovers {
         return normalizePlaylistId(localId)
     }
 
+    private val SAFE_FILENAME_REGEX = Regex("[^A-Za-z0-9_-]")
+
     private fun file(context: Context, playlistId: String) =
-        File(File(context.filesDir, DIR), "${canonicalId(playlistId).replace(Regex("[^A-Za-z0-9_-]"), "_")}.jpg")
+        File(File(context.filesDir, DIR), "${canonicalId(playlistId).replace(SAFE_FILENAME_REGEX, "_")}.jpg")
 
     private fun versionedUri(file: File): Uri = Uri.fromFile(file)
         .buildUpon()
         .appendQueryParameter("v", "${file.lastModified()}-${file.length()}")
         .build()
+
+    /** Pure in-memory lookup against a [covers] snapshot with zero disk I/O. */
+    fun coverUriFrom(covers: Map<String, Uri>, playlistId: String): Uri? {
+        if (covers.isEmpty()) return null
+        val normalizedId = normalizePlaylistId(canonicalId(playlistId))
+        return covers[normalizedId] ?: covers[normalizedId.replace(SAFE_FILENAME_REGEX, "_")]
+    }
+
+    /** Pure in-memory lookup against the current [covers] cache with zero disk I/O. */
+    fun cachedCoverUri(playlistId: String): Uri? = coverUriFrom(_covers.value, playlistId)
 
     fun getCoverUri(context: Context, playlistId: String): Uri? {
         val normalizedId = normalizePlaylistId(canonicalId(playlistId))

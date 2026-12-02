@@ -1849,4 +1849,26 @@
         <item quantity="other">%1$s minutes</item>
     </plurals>
     <string name="replay_detail_empty_stats">Keep listening to unlock your %1$s Replay highlights.</string>
+    <!-- Apple Music style Library layout (Ticket #23) -->
+    <string name="settings_group_library_screen">Library</string>
+    <string name="settings_apple_music_library_layout">Apple Music Library Layout</string>
+    <string name="settings_apple_music_library_layout_subtitle">Organize Library with a vertical category list, quick top actions and a Recently Added grid</string>
+    <string name="library_import_music">Import music</string>
+    <string name="library_import_from_spotify">Import from Spotify</string>
+    <string name="library_import_from_apple_music">Import from Apple Music</string>
+    <string name="library_category_playlists">Playlists</string>
+    <string name="library_category_artists">Artists</string>
+    <string name="library_category_albums">Albums</string>
+    <string name="library_category_songs">Songs</string>
+    <string name="library_category_favorites">Favorites</string>
+    <string name="library_category_downloads">Downloads</string>
+    <string name="library_category_stats">Stats</string>
+    <string name="library_category_podcasts">Podcasts</string>
+    <string name="library_category_local_music">Local Music</string>
+    <string name="library_category_cached">Cached</string>
+    <string name="library_category_favorite_stations">Favorite Stations</string>
+    <string name="library_recently_added">Recently Added</string>
+    <string name="library_liked_music">Liked Music</string>
+    <string name="library_liked_music_subtitle">Auto-generated playlist</string>
+    <string name="library_category_empty">Nothing in this section yet</string>
 </resources>

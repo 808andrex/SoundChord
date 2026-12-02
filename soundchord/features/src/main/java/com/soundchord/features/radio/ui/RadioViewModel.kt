@@ -36,6 +36,13 @@ sealed interface RadioUiState {
     data class Error(val message: String) : RadioUiState
 }
 
+data class RadioSearchUiState(
+    val query: String = "",
+    val stations: List<RadioStation> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+)
+
 enum class NearbyStationsState { PermissionRequired, LocationUnavailable, Loading, Ready, Error }
 
 class RadioViewModel(
@@ -45,8 +52,13 @@ class RadioViewModel(
     private val _uiState = MutableStateFlow<RadioUiState>(RadioUiState.Loading)
     val uiState: StateFlow<RadioUiState> = _uiState.asStateFlow()
 
+    private val _searchUiState = MutableStateFlow(RadioSearchUiState())
+    val searchUiState: StateFlow<RadioSearchUiState> = _searchUiState.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _globalSearchQuery = MutableStateFlow("")
 
     private val _countryCode = MutableStateFlow<String?>(null)
     val countryCode: StateFlow<String?> = _countryCode.asStateFlow()
@@ -85,6 +97,9 @@ class RadioViewModel(
     val nearbyStationsState: StateFlow<NearbyStationsState> = _nearbyStationsState.asStateFlow()
 
     private var requestJob: Job? = null
+    private var searchRequestJob: Job? = null
+    private var lastLoadedFilters: RadioFilters? = null
+    private var lastLoadedSearchQuery: String? = null
     private val favoriteMutation = Mutex()
 
     init {
@@ -94,6 +109,7 @@ class RadioViewModel(
             }
         }
         observeFilters()
+        observeGlobalSearch()
         loadPopularGenres()
     }
 
@@ -180,11 +196,20 @@ class RadioViewModel(
                     })
                     add(launch {
                         if (!_showFavorites.value) {
-                            _uiState.value = RadioUiState.Loading
+                            if (_uiState.value !is RadioUiState.Success) {
+                                _uiState.value = RadioUiState.Loading
+                            }
                             runCatching {
                                 repository.getStations(filters.query, filters.countryCode, filters.genre, filters.language, 60)
-                            }.onSuccess { _uiState.value = RadioUiState.Success(it) }
-                                .onFailure { _uiState.value = RadioUiState.Error(it.localizedMessage ?: "No se pudieron cargar las emisoras") }
+                                    .distinctBy { it.uuid }
+                            }.onSuccess {
+                                lastLoadedFilters = filters
+                                _uiState.value = RadioUiState.Success(it)
+                            }.onFailure {
+                                if (_uiState.value !is RadioUiState.Success) {
+                                    _uiState.value = RadioUiState.Error(it.localizedMessage ?: "No se pudieron cargar las emisoras")
+                                }
+                            }
                         }
                     })
                     if (locationAllowed) add(launch { loadNearbyStationsAndWait(context) })
@@ -256,6 +281,16 @@ class RadioViewModel(
         _searchQuery.value = query
     }
 
+    fun onGlobalSearchQueryChanged(query: String) {
+        val trimmed = query.trim()
+        _globalSearchQuery.value = trimmed
+        if (trimmed.isEmpty()) {
+            searchRequestJob?.cancel()
+            lastLoadedSearchQuery = null
+            _searchUiState.value = RadioSearchUiState()
+        }
+    }
+
     private fun loadPopularGenres() {
         viewModelScope.launch {
             runCatching { repository.getPopularTags(limit = 30) }
@@ -325,6 +360,64 @@ class RadioViewModel(
         }
     }
 
+    @OptIn(FlowPreview::class)
+    private fun observeGlobalSearch() {
+        viewModelScope.launch {
+            _globalSearchQuery
+                .map { it.trim() }
+                .distinctUntilChanged()
+                .debounce(350)
+                .collect { trimmedQuery ->
+                    performGlobalSearch(trimmedQuery)
+                }
+        }
+    }
+
+    private fun performGlobalSearch(trimmedQuery: String) {
+        if (trimmedQuery.isEmpty()) {
+            searchRequestJob?.cancel()
+            lastLoadedSearchQuery = null
+            _searchUiState.value = RadioSearchUiState()
+            return
+        }
+        val current = _searchUiState.value
+        val sameLoadedQuery = trimmedQuery.equals(lastLoadedSearchQuery, ignoreCase = true)
+        if (sameLoadedQuery && current.error == null && !current.isLoading) {
+            return
+        }
+        val sameQuery = sameLoadedQuery || trimmedQuery.equals(current.query, ignoreCase = true)
+        searchRequestJob?.cancel()
+        searchRequestJob = viewModelScope.launch {
+            val preservedStations = if (sameQuery) current.stations else emptyList()
+            _searchUiState.value = RadioSearchUiState(
+                query = trimmedQuery,
+                stations = preservedStations,
+                isLoading = true,
+                error = null,
+            )
+            try {
+                val stations = repository.getStations(trimmedQuery, null, null, null, limit = 60)
+                    .distinctBy { it.uuid }
+                lastLoadedSearchQuery = trimmedQuery
+                _searchUiState.value = RadioSearchUiState(
+                    query = trimmedQuery,
+                    stations = stations,
+                    isLoading = false,
+                    error = null,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                _searchUiState.value = RadioSearchUiState(
+                    query = trimmedQuery,
+                    stations = preservedStations,
+                    isLoading = false,
+                    error = error.localizedMessage ?: "No se pudieron cargar las emisoras",
+                )
+            }
+        }
+    }
+
     private fun loadStations(
         query: String,
         country: String?,
@@ -332,11 +425,16 @@ class RadioViewModel(
         language: String? = _language.value,
     ) {
         if (_showFavorites.value) return
+        val filters = RadioFilters(query, country, genre, language)
+        val hasLoadedSameFilters = lastLoadedFilters == filters && _uiState.value is RadioUiState.Success
+        if (hasLoadedSameFilters) return
         requestJob?.cancel()
         requestJob = viewModelScope.launch {
             _uiState.value = RadioUiState.Loading
             try {
                 val stations = repository.getStations(query, country, genre, language, limit = 60)
+                    .distinctBy { it.uuid }
+                lastLoadedFilters = filters
                 _uiState.value = RadioUiState.Success(stations)
             } catch (cancelled: CancellationException) {
                 throw cancelled

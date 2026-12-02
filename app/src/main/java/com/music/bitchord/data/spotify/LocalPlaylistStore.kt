@@ -307,6 +307,10 @@ object LocalPlaylistStore {
         }
         _playlists.value = updated
         persist(updated)
+        com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+            ids = listOfNotNull(playlist.browseId, playlist.id, applePlaylistId),
+            title = playlist.title,
+        )
         if ((motionVideoUrl != null || coverUrl != null || applePlaylistId != null || description != null || author != null) && this::appContext.isInitialized) {
             com.music.bitchord.data.canvas.PlaylistMotionStore.setEntry(
                 playlistIdOrBrowseId = id,
@@ -335,9 +339,17 @@ object LocalPlaylistStore {
             PlaylistCovers.delete(appContext, id)
             com.music.bitchord.data.canvas.PlaylistMotionStore.removeMotionVideoUrl(id)
         }
-        val updated = _playlists.value.filterNot { it.id == id || it.browseId == id || it.id == id.removePrefix("local:playlist:") }
+        val cleanId = id.removePrefix("local:playlist:")
+        val removed = _playlists.value.filter { it.id == id || it.browseId == id || it.id == cleanId }
+        val updated = _playlists.value.filterNot { it.id == id || it.browseId == id || it.id == cleanId }
         _playlists.value = updated
         persist(updated)
+        removed.forEach { playlist ->
+            com.music.bitchord.data.LibraryRecentsStore.remove(
+                ids = listOfNotNull(playlist.browseId, playlist.id, playlist.applePlaylistId),
+                title = playlist.title,
+            )
+        }
     }
 
     fun renamePlaylist(id: String, newTitle: String) {
@@ -364,6 +376,23 @@ object LocalPlaylistStore {
         }
         _playlists.value = updated
         persist(updated)
+    }
+
+    fun reorderSongs(browseId: String, songs: List<Song>): Boolean {
+        val cleanId = browseId.removePrefix("local:playlist:").removePrefix("VL")
+        var matched = false
+        val updated = _playlists.value.map { playlist ->
+            if (playlist.id == cleanId || playlist.id == browseId || playlist.browseId == browseId) {
+                matched = true
+                playlist.copy(songs = songs)
+            } else {
+                playlist
+            }
+        }
+        if (!matched) return false
+        _playlists.value = updated
+        persist(updated)
+        return true
     }
 
     fun getPlaylist(id: String): LocalPlaylist? {

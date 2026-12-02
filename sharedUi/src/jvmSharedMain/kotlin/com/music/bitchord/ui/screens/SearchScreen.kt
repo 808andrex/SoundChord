@@ -277,14 +277,19 @@ fun SearchScreen(
             }
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
-        ) {
-            when {
-                searchingRadio -> item(key = "radio-search") { radioContent?.invoke() }
-                searchingLibrary || searchingAddons -> librarySearchResults(
+        if (searchingRadio && radioContent != null) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                radioContent()
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            ) {
+                when {
+                    searchingRadio -> Unit
+                    searchingLibrary || searchingAddons -> librarySearchResults(
                     query = query.trim(),
                     results = if (searchingAddons) addonResults else libraryResults,
                     addons = searchingAddons,
@@ -508,6 +513,7 @@ fun SearchScreen(
                     }
                 }
             }
+        }
         }
     }
 }
