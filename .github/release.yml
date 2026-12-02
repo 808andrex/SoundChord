@@ -1,0 +1,29 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+      - wontfix
+    authors:
+      - dependabot
+  categories:
+    - title: ✨ Nuevas funciones
+      labels:
+        - feat
+        - enhancement
+    - title: 🐛 Correcciones
+      labels:
+        - fix
+        - bug
+    - title: ⚡ Rendimiento y Diseño
+      labels:
+        - perf
+        - ui
+    - title: 📚 Documentación y CI
+      labels:
+        - docs
+        - ci
+    - title: 📦 Otros cambios
+      labels:
+        - "*"
