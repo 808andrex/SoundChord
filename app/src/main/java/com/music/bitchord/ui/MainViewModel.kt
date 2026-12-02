@@ -2178,9 +2178,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * see [YtMusicRepository.playlistEntries] for why not the open page's list.
      */
     fun loadPlaylistEntries(playlist: UserPlaylist, onResult: (Result<List<Song>>) -> Unit) {
+        val browseId = playlist.browseId
+        if (OfflinePlaylists.isOfflinePlaylist(browseId)) {
+            viewModelScope.launch {
+                when (val state = localPageState(browseId)) {
+                    is UiState.Success -> onResult(Result.success(state.data))
+                    is UiState.Error -> onResult(Result.failure(IllegalStateException(state.message)))
+                    else -> onResult(Result.failure(IllegalStateException("offline playlist unavailable")))
+                }
+            }
+            return
+        }
+        LocalPlaylistStore.getPlaylist(browseId)?.let { local ->
+            onResult(Result.success(local.songs))
+            return
+        }
         if (!requireSignIn()) return onResult(Result.failure(IllegalStateException("signed out")))
         viewModelScope.launch {
-            onResult(YtMusicRepository.playlistEntries(playlist.browseId))
+            onResult(YtMusicRepository.playlistEntries(browseId))
         }
     }
 
@@ -2196,6 +2211,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reordered: List<Song>,
         onResult: (Boolean) -> Unit = {},
     ) {
+        val browseId = playlist.browseId
+        fun applyReorderedLocally() {
+            val currentSort = AppSettings.detailSongSorts.value[browseId]
+            if (currentSort != null && currentSort != com.music.bitchord.data.settings.SongSort.DEFAULT) {
+                AppSettings.setDetailSongSort(browseId, com.music.bitchord.data.settings.SongSort.DEFAULT)
+            }
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId != browseId) {
+                    page
+                } else {
+                    page.copy(songs = UiState.Success(reordered.withArtwork(page.thumbnailUrl)))
+                }
+            }
+        }
+        if (OfflinePlaylists.isOfflinePlaylist(browseId)) {
+            val saved = OfflinePlaylists.reorder(browseId, reordered)
+            if (saved) applyReorderedLocally()
+            onResult(saved)
+            return
+        }
+        if (LocalPlaylistStore.getPlaylist(browseId) != null) {
+            val saved = LocalPlaylistStore.reorderSongs(browseId, reordered)
+            if (saved) {
+                applyReorderedLocally()
+                DriveBackup.syncSilently(getApplication())
+            }
+            onResult(saved)
+            return
+        }
         if (!requireSignIn()) return onResult(false)
         viewModelScope.launch {
             YtMusicRepository.reorderPlaylist(
@@ -2205,13 +2249,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ).fold(
                 onSuccess = {
                     libraryStale = true
-                    _detailStack.value = _detailStack.value.map { page ->
-                        if (page.browseId != playlist.browseId || page.songs !is UiState.Success) {
-                            page
-                        } else {
-                            page.copy(songs = UiState.Success(reordered.withArtwork(page.thumbnailUrl)))
-                        }
-                    }
+                    applyReorderedLocally()
                     onResult(true)
                 },
                 onFailure = { onResult(false) },

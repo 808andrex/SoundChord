@@ -2188,6 +2188,9 @@ private fun rememberBitChordAppActions(
         onReorderTargetChange = { sheetHolder.reorderTarget = it },
         onReorderEntriesChange = { sheetHolder.reorderEntries = it },
         onReorderSavingChange = { sheetHolder.reorderSaving = it },
+        onStartReorderPlaylist = { playlist ->
+            sheetHolder.startPlaylistReorder(playlist, viewModel, context) { onDetailSearchingChange(false) }
+        },
         onSearchFocusRequestedChange = { sheetHolder.searchFocusRequested = it },
         onOptimisticVersionSongChange = onOptimisticVersionSongChange,
         onConvertedFromVideoChange = onConvertedFromVideoChange,
@@ -3088,6 +3091,7 @@ private fun BitChordAppContent(
                 onWebSessionModeChange = actions.onWebSessionChange,
                 onCreatingPlaylistChange = actions.onCreatingPlaylistChange,
                 onCreatingOfflinePlaylistChange = actions.onCreatingOfflinePlaylistChange,
+                onStartReorderPlaylist = actions.onStartReorderPlaylist,
                 onSongMenuActions = songMenuActions,
             ),
             controller = controller,

@@ -904,6 +904,7 @@ data class GlobalSheetsHostActions(
     val onWebSessionModeChange: (WebSessionMode?) -> Unit,
     val onCreatingPlaylistChange: (Boolean) -> Unit,
     val onCreatingOfflinePlaylistChange: (Boolean) -> Unit,
+    val onStartReorderPlaylist: (UserPlaylist) -> Unit = {},
     val onSongMenuActions: SongMenuActions,
 )
 
@@ -964,6 +965,7 @@ internal fun rememberGlobalSheetsHostActions(
     onWebSessionModeChange: (WebSessionMode?) -> Unit,
     onCreatingPlaylistChange: (Boolean) -> Unit,
     onCreatingOfflinePlaylistChange: (Boolean) -> Unit,
+    onStartReorderPlaylist: (UserPlaylist) -> Unit = {},
     onSongMenuActions: SongMenuActions,
 ): GlobalSheetsHostActions = GlobalSheetsHostActions(
     onDismissSongActions = onDismissSongActions,
@@ -1021,6 +1023,7 @@ internal fun rememberGlobalSheetsHostActions(
     onWebSessionModeChange = onWebSessionModeChange,
     onCreatingPlaylistChange = onCreatingPlaylistChange,
     onCreatingOfflinePlaylistChange = onCreatingOfflinePlaylistChange,
+    onStartReorderPlaylist = onStartReorderPlaylist,
     onSongMenuActions = onSongMenuActions,
 )
 
@@ -1426,9 +1429,12 @@ internal fun GlobalSheetsHost(
 
         val savedRemotePlaylist = target.browseId
             ?.takeIf { state.signedIn }
-            ?.let { id -> state.playlists.firstOrNull { it.browseId == id } }
+            ?.let { id ->
+                val normalized = id.removePrefix("VL")
+                state.playlists.firstOrNull { it.browseId == id || it.playlistId == normalized }
+            }
         val playlist = savedRemotePlaylist?.takeIf {
-            !isCuratedPlaylist && ownedPlaylists[it.browseId] == true
+            !isCuratedPlaylist && (ownedPlaylists[it.browseId] == true || ownedPlaylists[target.browseId] == true)
         }
         val remote = target.browseId?.startsWith("local:") == false
         val downloadable = remote ||
@@ -1619,7 +1625,19 @@ internal fun GlobalSheetsHost(
             onReorder = if (isCuratedPlaylist) {
                 null
             } else {
-                playlist?.let { p ->
+                val reorderable = playlist
+                    ?: offlineEditable?.let {
+                        UserPlaylist(playlistId = it.browseId, title = it.title, subtitle = "", thumbnailUrl = null)
+                    }
+                    ?: importEditable?.let {
+                        UserPlaylist(
+                            playlistId = it.browseId,
+                            title = it.title,
+                            subtitle = "",
+                            thumbnailUrl = it.customCoverUri ?: it.coverUrl,
+                        )
+                    }
+                reorderable?.let { p ->
                     {
                         actions.onDismissBrowseActions()
                         if (state.detail?.browseId != p.browseId) {
@@ -1631,6 +1649,7 @@ internal fun GlobalSheetsHost(
                                 type = BrowseType.PLAYLIST,
                             )
                         }
+                        actions.onStartReorderPlaylist(p)
                     }
                 }
             },

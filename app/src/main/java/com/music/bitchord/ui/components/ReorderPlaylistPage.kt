@@ -78,6 +78,11 @@ import com.music.bitchord.ui.theme.ArtworkPalette
  * [entries] is the playlist as YouTube has it now — loading, failed, or the
  * list to start from. [saving] holds the form while the edit is out.
  */
+private data class ReorderEntry(
+    val key: String,
+    val song: Song,
+)
+
 @Composable
 fun ReorderPlaylistPage(
     playlist: UserPlaylist,
@@ -91,8 +96,16 @@ fun ReorderPlaylistPage(
 ) {
     BackHandler(onBack = onClose)
     val original = (entries as? UiState.Success)?.data.orEmpty()
-    val order = remember(original) { mutableStateListOf<Song>().apply { addAll(original) } }
-    val changed = order.map { it.setVideoId } != original.map { it.setVideoId }
+    val originalItems = remember(original) {
+        original.mapIndexed { index, song ->
+            ReorderEntry(
+                key = song.setVideoId ?: "${song.localUri ?: song.videoId}#$index",
+                song = song,
+            )
+        }
+    }
+    val order = remember(originalItems) { mutableStateListOf<ReorderEntry>().apply { addAll(originalItems) } }
+    val changed = order.map { it.key } != originalItems.map { it.key }
 
     Column(modifier.fillMaxSize().padding(top = topBarContentPadding())) {
         Row(
@@ -124,7 +137,7 @@ fun ReorderPlaylistPage(
             }
             // The page's filled pill — white with dark text, as its Play is.
             Button(
-                onClick = { onSave(order.toList()) },
+                onClick = { onSave(order.map { it.song }) },
                 enabled = changed && !saving,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.White,
@@ -184,7 +197,7 @@ fun ReorderPlaylistPage(
  */
 @Composable
 private fun ReorderableSongList(
-    order: MutableList<Song>,
+    order: MutableList<ReorderEntry>,
     enabled: Boolean,
     palette: ArtworkPalette,
     contentPadding: PaddingValues,
@@ -255,8 +268,12 @@ private fun ReorderableSongList(
     }
 
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        itemsIndexed(order, key = { _, song -> song.setVideoId ?: song.videoId }) { _, song ->
-            val key = song.setVideoId ?: song.videoId
+        itemsIndexed(
+            items = order,
+            key = { _, entry -> entry.key },
+            contentType = { _, _ -> "reorder_song" },
+        ) { _, entry ->
+            val key = entry.key
             val dragging = held == key
             val start: () -> Unit = {
                 held = key
@@ -267,7 +284,8 @@ private fun ReorderableSongList(
                 settle()
             }
             ReorderRow(
-                song = song,
+                song = entry.song,
+                itemKey = key,
                 palette = palette,
                 lifted = dragging,
                 enabled = enabled,
@@ -287,6 +305,7 @@ private fun ReorderableSongList(
 @Composable
 private fun ReorderRow(
     song: Song,
+    itemKey: String,
     palette: ArtworkPalette,
     lifted: Boolean,
     enabled: Boolean,
@@ -298,7 +317,7 @@ private fun ReorderRow(
     // Holding anywhere on the row picks it up too, not only the handle — the
     // handle is a small target, and a long press is what lists elsewhere on
     // the phone teach people to try first.
-    val gestures = Modifier.pointerInput(enabled) {
+    val gestures = Modifier.pointerInput(enabled, itemKey) {
         if (!enabled) return@pointerInput
         detectDragGesturesAfterLongPress(
             onDragStart = { onDragStart() },
@@ -350,7 +369,7 @@ private fun ReorderRow(
             modifier = Modifier
                 .size(48.dp)
                 .padding(12.dp)
-                .pointerInput(enabled) {
+                .pointerInput(enabled, itemKey) {
                     if (!enabled) return@pointerInput
                     detectDragGestures(
                         onDragStart = { onDragStart() },

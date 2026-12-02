@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1583,7 +1584,12 @@ internal fun AppNavigationHost(
                 }
 
                 val isExternal = viewModel.isExternalPlaylist(page.browseId, page.title, page.subtitle)
-                val reordering = states.reorderTarget?.takeIf { !isExternal && it.browseId == page.browseId }
+                val isCurated = com.music.bitchord.data.CuratedPlaylistClassifier.isCuratedNonEditable(
+                    browseId = page.browseId,
+                    title = page.title,
+                    subtitle = page.subtitle,
+                )
+                val reordering = states.reorderTarget?.takeIf { !isCurated && it.browseId == page.browseId }
                 val editablePlaylist = if (states.signedIn && page.type == BrowseType.PLAYLIST && !isExternal) {
                     viewModel.editablePlaylist(page.browseId)
                 } else {
@@ -1669,6 +1675,7 @@ internal fun AppNavigationHost(
                     contentPadding = states.listPadding,
                     reorder = if (reordering != null) {
                         { palette ->
+                            val latestReorderTarget by rememberUpdatedState(states.reorderTarget)
                             ReorderPlaylistPage(
                                 playlist = reordering,
                                 entries = states.reorderEntries,
@@ -1688,7 +1695,7 @@ internal fun AppNavigationHost(
                                                 if (saved) R.string.playlist_reordered else R.string.reorder_failed,
                                             ),
                                         )
-                                        if (saved && states.reorderTarget == reordering) actions.onReorderTargetChange(null)
+                                        if (saved && latestReorderTarget == reordering) actions.onReorderTargetChange(null)
                                     }
                                 },
                             )

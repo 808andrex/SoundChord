@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Dp
+import com.music.bitchord.R
 import com.music.bitchord.auth.GoogleAccountSession
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.data.AppUpdateChecker
@@ -459,6 +460,7 @@ internal class BitChordAppActions(
     val onReorderTargetChange: (UserPlaylist?) -> Unit,
     val onReorderEntriesChange: (UiState<List<Song>>) -> Unit,
     val onReorderSavingChange: (Boolean) -> Unit,
+    val onStartReorderPlaylist: (UserPlaylist) -> Unit = {},
     val onSearchFocusRequestedChange: (Boolean) -> Unit,
     val onOptimisticVersionSongChange: (Song?) -> Unit,
     val onConvertedFromVideoChange: (Song?, String?) -> Unit,
@@ -535,6 +537,25 @@ internal class BitChordSheetStateHolder {
     var activeJamInviteServer by mutableStateOf<String?>(null)
     var activeRadioSeed by mutableStateOf<Pair<String, String>?>(null)
     var searchFocusRequested by mutableStateOf(false)
+
+    fun startPlaylistReorder(
+        playlist: UserPlaylist,
+        viewModel: MainViewModel,
+        context: Context,
+        onClearDetailSearch: () -> Unit,
+    ) {
+        onClearDetailSearch()
+        reorderTarget = playlist
+        reorderEntries = UiState.Loading
+        reorderSaving = false
+        viewModel.loadPlaylistEntries(playlist) { result ->
+            if (reorderTarget != playlist) return@loadPlaylistEntries
+            reorderEntries = result.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(context.getString(R.string.failed)) },
+            )
+        }
+    }
 }
 
 @Composable

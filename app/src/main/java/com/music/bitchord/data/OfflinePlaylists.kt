@@ -168,6 +168,26 @@ object OfflinePlaylists {
         mutate { list -> list.filterNot { it.id == id } }
     }
 
+    fun reorder(browseId: String, songs: List<Song>): Boolean {
+        val id = browseId.removePrefix(PREFIX)
+        if (id == LIKED_ID) return false
+        var matched = false
+        mutate { list ->
+            list.map { playlist ->
+                if (playlist.id == id) {
+                    matched = true
+                    val reorderedUris = songs.mapNotNullTo(HashSet()) { it.localUri }
+                    val reorderedStored = songs.filter { it.localUri != null }.distinctBy { it.localUri }.map { it.stored() }
+                    val untouched = playlist.songs.filter { it.localUri !in reorderedUris }
+                    playlist.copy(songs = reorderedStored + untouched)
+                } else {
+                    playlist
+                }
+            }
+        }
+        return matched
+    }
+
     private inline fun mutate(change: (List<OfflinePlaylist>) -> List<OfflinePlaylist>) {
         synchronized(lock) { publish(change(_playlists.value)) }
     }

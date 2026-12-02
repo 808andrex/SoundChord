@@ -378,6 +378,23 @@ object LocalPlaylistStore {
         persist(updated)
     }
 
+    fun reorderSongs(browseId: String, songs: List<Song>): Boolean {
+        val cleanId = browseId.removePrefix("local:playlist:").removePrefix("VL")
+        var matched = false
+        val updated = _playlists.value.map { playlist ->
+            if (playlist.id == cleanId || playlist.id == browseId || playlist.browseId == browseId) {
+                matched = true
+                playlist.copy(songs = songs)
+            } else {
+                playlist
+            }
+        }
+        if (!matched) return false
+        _playlists.value = updated
+        persist(updated)
+        return true
+    }
+
     fun getPlaylist(id: String): LocalPlaylist? {
         val cleanId = id.removePrefix("local:playlist:").removePrefix("VL")
         val direct = _playlists.value.firstOrNull {
