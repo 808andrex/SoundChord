@@ -74,14 +74,21 @@ jobs:
             exit 1
           fi
 
-          printf '%s' "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > soundchord-release.jks
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > soundchord-release.jks
+
+          CLEAN_STORE_PASS=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          CLEAN_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')
+          CLEAN_KEY_PASS=$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')
 
           {
             printf 'storeFile=%s\n' "soundchord-release.jks"
-            printf 'storePassword=%s\n' "${KEYSTORE_PASSWORD}"
-            printf 'keyAlias=%s\n' "${KEY_ALIAS}"
-            printf 'keyPassword=%s\n' "${KEY_PASSWORD}"
+            printf 'storePassword=%s\n' "$CLEAN_STORE_PASS"
+            printf 'keyAlias=%s\n' "$CLEAN_ALIAS"
+            printf 'keyPassword=%s\n' "$CLEAN_KEY_PASS"
           } > keystore.properties
+
+          keytool -list -keystore soundchord-release.jks -alias "$CLEAN_ALIAS" -storepass "$CLEAN_STORE_PASS" > /dev/null
+          echo "Verified release keystore and alias successfully."
 
       - name: Accept Android SDK licenses
         run: |
