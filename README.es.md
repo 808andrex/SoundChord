@@ -22,7 +22,7 @@
 
 <br/>
 
-[**Descargar APK**](#download) · [**Características**](#features) · [**Novedades v1.3.1**](#whats-new) · [**Arquitectura**](#architecture) · [**Créditos**](#contributing) · [**Privacidad**](#privacy) · [**Aviso Legal**](#disclaimer)
+[**Descargar APK**](#download) · [**Características**](#features) · [**Novedades v1.3.2**](#whats-new) · [**Arquitectura**](#architecture) · [**Créditos**](#contributing) · [**Privacidad**](#privacy) · [**Aviso Legal**](#disclaimer)
 
 </div>
 
@@ -68,7 +68,7 @@
 
 <div align="center">
 
-<h1><a id="whats-new"></a>Novedades en v1.3.1</h1>
+<h1><a id="whats-new"></a>Novedades en v1.3.2</h1>
 
 </div>
 
@@ -99,7 +99,7 @@ SoundChord está construido bajo una arquitectura **Kotlin Multiplatform / Andro
 
 <div align="center">
 
-<h1><a id="download"></a>Descargas (Versión 1.3.1)</h1>
+<h1><a id="download"></a>Descargas (Versión 1.3.2)</h1>
 
 <a href="https://github.com/808andrex/SoundChord/releases/latest" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Descargar SoundChord para Android" height="55"/></a>
 
