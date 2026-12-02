@@ -1,3 +1,10 @@
+---
+layout: default
+title: Política de Privacidad / Privacy Policy — SoundChord
+description: Política de Privacidad de SoundChord / SoundChord Privacy Policy
+permalink: /PRIVACY.html
+---
+
 # Política de Privacidad / Privacy Policy
 
 *Última actualización / Last updated: 24 de noviembre de 2024 / November 24, 2024*
