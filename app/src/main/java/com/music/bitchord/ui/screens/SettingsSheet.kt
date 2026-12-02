@@ -290,6 +290,9 @@ fun SettingsScreen(
     val disableSpotifyCanvasIsNew = AppSettings.FEATURE_DISABLE_SPOTIFY_CANVAS !in seenNewFeatures
     val showPlayerShuffleRepeatButtons by AppSettings.showPlayerShuffleRepeatButtons.collectAsStateWithLifecycle()
     val playerShuffleRepeatIsNew = AppSettings.FEATURE_PLAYER_SHUFFLE_REPEAT !in seenNewFeatures
+    val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
+    val appleMusicLibraryLayoutIsNew = AppSettings.FEATURE_APPLE_MUSIC_LIBRARY_LAYOUT !in seenNewFeatures
+    val libraryContentIsNew = appleMusicLibraryLayoutIsNew
     val playerLyricsIsNew = bestPartIsNew || coverAnimationMenuIsNew || coverAnimSlideIsNew || coverAnimFluidIsNew || coverAnimAutomixIsNew || showTotalDurationIsNew || hideLyricsPreviewIsNew || disableSpotifyCanvasIsNew || playerShuffleRepeatIsNew
     val audioPlaybackIsNew = sleepTimerFadeOutIsNew || crossfadeOnNextIsNew || automixModelIsNew || albumGaplessPlaybackIsNew
     val yourDataIsNew = driveBackupIsNew || homeReplayShortcutIsNew
@@ -583,6 +586,7 @@ fun SettingsScreen(
                 SettingsRow(
                     iconPainter = painterResource(R.drawable.ic_settings_library_content),
                     title = stringResource(R.string.settings_category_library_content),
+                    badge = stringResource(R.string.settings_badge_new).takeIf { libraryContentIsNew },
                     onClick = { onOpenSection(SettingsCategory.LIBRARY_CONTENT) },
                 )
                 RowDivider()
@@ -700,6 +704,8 @@ fun SettingsScreen(
         val libraryContentSearchTerms = remember(context) {
             listOf(
                 R.string.settings_category_library_content,
+                R.string.settings_group_library_screen,
+                R.string.settings_apple_music_library_layout,
                 R.string.prefer_music_only,
                 R.string.hide_home_videos,
                 R.string.square_video_thumbnails,
@@ -719,6 +725,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = SfIcons.LibraryMusic,
                     title = stringResource(R.string.settings_category_library_content),
+                    badge = stringResource(R.string.settings_badge_new).takeIf { libraryContentIsNew },
                     onClick = { onOpenSection(SettingsCategory.LIBRARY_CONTENT) },
                 )
             }
@@ -1709,6 +1716,31 @@ fun SettingsScreen(
         }
 
         if (section == null) SettingsBlockHeader(stringResource(R.string.settings_group_visual_multimedia), searchQuery.isBlank())
+        if (shows(SettingsCategory.CONTENT_PREFERENCES)) SearchableSettingsGroup(search, header = stringResource(R.string.settings_group_library_screen)) {
+            val appleMusicLibraryTitle = stringResource(R.string.settings_apple_music_library_layout)
+            row(appleMusicLibraryTitle, "apple music", "library", "biblioteca", "layout", "diseño", "recents", "categories") {
+                SettingsRow(
+                    icon = SfIcons.LibraryMusic,
+                    title = appleMusicLibraryTitle,
+                    subtitle = stringResource(R.string.settings_apple_music_library_layout_subtitle),
+                    badge = stringResource(R.string.settings_badge_new).takeIf { appleMusicLibraryLayoutIsNew },
+                    trailing = {
+                        IosSwitch(
+                            checked = appleMusicLibraryLayout,
+                            onCheckedChange = { checked ->
+                                AppSettings.markFeatureSeen(AppSettings.FEATURE_APPLE_MUSIC_LIBRARY_LAYOUT)
+                                AppSettings.setAppleMusicLibraryLayout(checked)
+                            },
+                        )
+                    },
+                    onClick = {
+                        AppSettings.markFeatureSeen(AppSettings.FEATURE_APPLE_MUSIC_LIBRARY_LAYOUT)
+                        AppSettings.setAppleMusicLibraryLayout(!appleMusicLibraryLayout)
+                    },
+                )
+            }
+        }
+
         if (shows(SettingsCategory.CONTENT_PREFERENCES)) SearchableSettingsGroup(search, header = stringResource(R.string.settings_group_multimedia_display)) {
             val preferMusicOnlyTitle = stringResource(R.string.prefer_music_only)
             row(preferMusicOnlyTitle, "video", "audio", "music video", "convert", "song") {

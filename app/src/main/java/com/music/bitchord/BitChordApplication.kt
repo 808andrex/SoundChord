@@ -164,6 +164,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // the next connect, which is the only way to be sure they are current.
         ListenTogether.init(this)
         SearchHistory.init(this)
+        com.music.bitchord.data.LibraryRecentsStore.init(this)
         com.soundchord.features.recognition.data.RecognitionHistoryStore.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)

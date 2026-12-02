@@ -9,6 +9,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
+import com.music.bitchord.ui.components.isMusicVideoCandidate
 import kotlinx.coroutines.CancellationException
 
 /** Most AutoPlay-suggested tracks kept queued ahead of the current one at once. */
@@ -159,7 +160,12 @@ suspend fun loadPlaylistRecommendations(
     val picks = linkedMapOf<String, Song>()
     fun collect(rows: List<Song>) {
         rows.forEach { song ->
-            if (song.videoId !in excluded && song.videoId !in picks) picks[song.videoId] = song
+            if (!song.isMusicVideoCandidate() &&
+                song.videoId !in excluded &&
+                song.videoId !in picks
+            ) {
+                picks[song.videoId] = song
+            }
         }
     }
     collect(preferred)

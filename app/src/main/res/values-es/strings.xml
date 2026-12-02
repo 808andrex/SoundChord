@@ -1973,4 +1973,26 @@
         <item quantity="other">%1$s minutos</item>
     </plurals>
     <string name="replay_detail_empty_stats">Sigue escuchando música para desbloquear tus estadísticas de Replay %1$s.</string>
+    <!-- Diseño de Biblioteca estilo Apple Music (Ticket #23) -->
+    <string name="settings_group_library_screen">Biblioteca</string>
+    <string name="settings_apple_music_library_layout">Diseño de Biblioteca estilo Apple Music</string>
+    <string name="settings_apple_music_library_layout_subtitle">Organiza la Biblioteca con una lista vertical de categorías, accesos rápidos superiores y cuadrícula de Agregadas Recientemente</string>
+    <string name="library_import_music">Importar música</string>
+    <string name="library_import_from_spotify">Importar de Spotify</string>
+    <string name="library_import_from_apple_music">Importar de Apple Music</string>
+    <string name="library_category_playlists">Playlist</string>
+    <string name="library_category_artists">Artistas</string>
+    <string name="library_category_albums">Álbumes</string>
+    <string name="library_category_songs">Canciones</string>
+    <string name="library_category_favorites">Favoritos</string>
+    <string name="library_category_downloads">Descargas</string>
+    <string name="library_category_stats">Estadísticas</string>
+    <string name="library_category_podcasts">Podcast</string>
+    <string name="library_category_local_music">Música Local</string>
+    <string name="library_category_cached">Guardado en caché</string>
+    <string name="library_category_favorite_stations">Estaciones Favoritas</string>
+    <string name="library_recently_added">Agregadas Recientemente</string>
+    <string name="library_liked_music">Música que me gusta</string>
+    <string name="library_liked_music_subtitle">Playlist automática</string>
+    <string name="library_category_empty">Todavía no hay contenido en esta sección</string>
 </resources>

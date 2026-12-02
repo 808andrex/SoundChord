@@ -1032,8 +1032,12 @@ private fun BitChordApp(
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val currentFeed = when {
         detail != null -> null
-        route is AppRoute.LibraryShowAll && route.shelf.title == YtMusicRepository.PLAYLISTS_SHELF ->
-            MainViewModel.Feed.LIBRARY
+        route is AppRoute.LibraryShowAll && (
+            route.shelf.title == YtMusicRepository.PLAYLISTS_SHELF ||
+                route.shelf.title == YtMusicRepository.ALBUMS_SHELF ||
+                route.shelf.title == YtMusicRepository.ARTISTS_SHELF ||
+                route.shelf.title == YtMusicRepository.PODCASTS_SHELF
+            ) -> MainViewModel.Feed.LIBRARY
         route != null -> null
         selectedTab == TAB_HOME -> MainViewModel.Feed.HOME
         selectedTab == TAB_EXPLORE -> MainViewModel.Feed.EXPLORE
@@ -2797,6 +2801,8 @@ private fun BitChordAppContent(
                         },
                         onShowHostOnlyNotice = actions.showHostOnlyNotice,
                         onActiveTabTap = actions.onActiveTabTap,
+                        onNewPlaylist = { actions.onCreatingPlaylistChange(true) },
+                        onShowSpotifyImport = { actions.onShowSpotifyImportDialogChange(true) },
                     ),
                     modifier = Modifier.fillMaxSize().zIndex(1f),
                 )

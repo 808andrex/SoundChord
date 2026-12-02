@@ -482,43 +482,56 @@ fun LibraryGridPage(
         state = pullState,
         modifier = modifier,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(grid.columns),
-                state = gridState,
-                contentPadding = contentPadding,
-                horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+        if (uniqueItems.isEmpty() && onNewPlaylist == null) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding),
+                contentAlignment = Alignment.Center,
             ) {
-                if (onNewPlaylist != null) {
-                    item(key = "leading") {
-                        NewShelfCard(
-                            icon = BitChordIcons.Plus,
-                            label = stringResource(Res.string.new_playlist),
-                            subtitle = stringResource(Res.string.saved_to_youtube_music),
-                            onClick = onNewPlaylist,
+                MessageState(
+                    message = stringResource(Res.string.library_category_empty),
+                )
+            }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(grid.columns),
+                    state = gridState,
+                    contentPadding = contentPadding,
+                    horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+                ) {
+                    if (onNewPlaylist != null) {
+                        item(key = "leading") {
+                            NewShelfCard(
+                                icon = BitChordIcons.Plus,
+                                label = stringResource(Res.string.new_playlist),
+                                subtitle = stringResource(Res.string.saved_to_youtube_music),
+                                onClick = onNewPlaylist,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .staggeredEntrance(0),
+                            )
+                        }
+                    }
+                    itemsIndexed(
+                        items = uniqueItems,
+                        key = { _, item -> item.browseId ?: item.title },
+                        contentType = { _, _ -> "library_grid_card" },
+                    ) { index, item ->
+                        ShelfCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongPress = { onItemLongPress(item) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .staggeredEntrance(0),
+                                .staggeredEntrance(if (onNewPlaylist != null) index + 1 else index),
+                            isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
                         )
                     }
-                }
-                itemsIndexed(
-                    items = uniqueItems,
-                    key = { _, item -> item.browseId ?: item.title },
-                    contentType = { _, _ -> "library_grid_card" },
-                ) { index, item ->
-                    ShelfCard(
-                        item = item,
-                        onClick = { onItemClick(item) },
-                        onLongPress = { onItemLongPress(item) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .staggeredEntrance(if (onNewPlaylist != null) index + 1 else index),
-                        isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
-                    )
                 }
             }
         }

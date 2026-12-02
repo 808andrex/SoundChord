@@ -98,6 +98,7 @@ import com.music.bitchord.playback.toggleShuffle
 import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.components.AddSongsDialog
+import com.music.bitchord.ui.components.isMusicVideoCandidate
 import com.music.bitchord.ui.components.BottomTab
 import com.music.bitchord.ui.components.DacVolumeKeys
 import com.music.bitchord.ui.components.FLOATING_BAR_MAX_WIDTH
@@ -605,12 +606,13 @@ internal fun MainPlayerSheet(
                 if (!state.reduceDynamicBlur && !state.playerLiveCanvas) playerBackdrop.capture()
                 actions.onSearchQueryChange("")
                 addSongsPreviousFilter = state.filter
-                actions.onFilterChange(SearchFilter.ALL)
+                actions.onFilterChange(SearchFilter.SONGS)
                 addSongsSuggestions = null
                 val seed = state.player.song
                 addSongsSuggestions = if (seed == null) emptyList() else {
                     loadAutoplayTracks(existing = state.player.queue, seedSong = seed, limit = 8)
                         .getOrElse { emptyList() }
+                        .filterNot { it.isMusicVideoCandidate() }
                 }
             }
 

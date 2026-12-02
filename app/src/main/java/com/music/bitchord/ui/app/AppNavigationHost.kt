@@ -152,10 +152,14 @@ import com.music.bitchord.ui.screens.EqualizerScreen
 import com.soundchord.features.explore.ExploreScreen
 import com.music.bitchord.ui.screens.HistoryScreen
 import com.music.bitchord.ui.screens.HomeScreen
+import com.music.bitchord.ui.screens.AppleMusicLibraryCategory
+import com.music.bitchord.ui.screens.AppleMusicLibraryScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryLink
 import com.music.bitchord.ui.screens.LibraryReplayEntry
 import com.music.bitchord.ui.screens.LibraryScreen
+import com.music.bitchord.ui.screens.isAppleMusicExcludedPlaylistCard
+import com.music.bitchord.ui.screens.rememberAppleMusicLibraryUiState
 import com.music.bitchord.ui.screens.ListenTogetherScreen
 import com.music.bitchord.ui.screens.MoodGenrePlaylistsScreen
 import com.music.bitchord.ui.screens.MoodGridPage
@@ -1110,27 +1114,87 @@ internal fun AppNavigationHost(
                     contentPadding = states.listPadding,
                 )
             } else if (pageRoute is AppRoute.LibraryShowAll) {
-                val shelf = if (pageRoute.shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
-                    val savedReplayItems = rememberSavedReplayPlaylistItems(states.signedIn)
-                    val liveLibrary = (states.libraryState as? UiState.Success)?.data
-                    val baseShelf = if (liveLibrary == null) {
-                        pageRoute.shelf
-                    } else {
-                        liveLibrary.shelves.firstOrNull {
-                            it.title == YtMusicRepository.PLAYLISTS_SHELF
-                        } ?: HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, emptyList())
+                val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
+                val liveLibrary = (states.libraryState as? UiState.Success)?.data
+                val shelf = when (pageRoute.shelf.title) {
+                    YtMusicRepository.PLAYLISTS_SHELF -> {
+                        val savedReplayItems = rememberSavedReplayPlaylistItems(states.signedIn)
+                        val baseShelf = if (liveLibrary == null) {
+                            pageRoute.shelf
+                        } else {
+                            liveLibrary.shelves.firstOrNull {
+                                it.title == YtMusicRepository.PLAYLISTS_SHELF
+                            } ?: HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, emptyList())
+                        }
+                        val mergedItems = (savedReplayItems + baseShelf.items)
+                            .distinctBy { it.browseId ?: it.title }
+                            .let { items ->
+                                if (appleMusicLibraryLayout) {
+                                    items.filterNot { it.isAppleMusicExcludedPlaylistCard() }
+                                } else {
+                                    items
+                                }
+                            }
+                        baseShelf.copy(items = mergedItems)
                     }
-                    val mergedItems = (savedReplayItems + baseShelf.items)
-                        .distinctBy { it.browseId ?: it.title }
-                    baseShelf.copy(items = mergedItems)
-                } else pageRoute.shelf
+                    YtMusicRepository.ARTISTS_SHELF -> {
+                        if (liveLibrary == null) {
+                            pageRoute.shelf
+                        } else {
+                            val artists = liveLibrary.shelves
+                                .firstOrNull { it.title == YtMusicRepository.ARTISTS_SHELF }
+                                ?.items.orEmpty()
+                            val subs = liveLibrary.shelves
+                                .firstOrNull { it.title == YtMusicRepository.SUBSCRIPTIONS_SHELF }
+                                ?.items.orEmpty()
+                            HomeShelf(
+                                title = YtMusicRepository.ARTISTS_SHELF,
+                                items = (artists + subs).distinctBy { it.browseId ?: it.title.lowercase() },
+                            )
+                        }
+                    }
+                    YtMusicRepository.ALBUMS_SHELF -> {
+                        if (liveLibrary == null) {
+                            pageRoute.shelf
+                        } else {
+                            val albums = liveLibrary.shelves
+                                .firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
+                                ?.items.orEmpty()
+                            val downloadedAlbums = states.downloadedReleases
+                                .filter { !it.playlist }
+                                .map { release ->
+                                    ShelfItem(
+                                        title = release.title,
+                                        subtitle = release.subtitle,
+                                        thumbnailUrl = release.thumbnailUrl,
+                                        videoId = null,
+                                        browseId = Downloads.pageIdFor(release.id),
+                                    )
+                                }
+                            HomeShelf(
+                                title = YtMusicRepository.ALBUMS_SHELF,
+                                items = (albums + downloadedAlbums).distinctBy { it.browseId?.removePrefix("VL") ?: it.title.lowercase() },
+                            )
+                        }
+                    }
+                    YtMusicRepository.PODCASTS_SHELF -> {
+                        if (liveLibrary == null) {
+                            pageRoute.shelf
+                        } else {
+                            liveLibrary.shelves.firstOrNull {
+                                it.title == YtMusicRepository.PODCASTS_SHELF
+                            } ?: HomeShelf(YtMusicRepository.PODCASTS_SHELF, emptyList())
+                        }
+                    }
+                    else -> pageRoute.shelf
+                }
                 shelf.let {
                     LibraryGridPage(
                         shelf = it,
                         gridState = lists.libraryShowAllGridState,
                         onItemClick = actions.onLibraryItemClick,
                         onItemLongPress = actions.onBrowseLongPress,
-                        onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                        onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF && !appleMusicLibraryLayout) {
                             { actions.onCreatingPlaylist() }
                         } else {
                             null
@@ -2007,6 +2071,7 @@ internal fun AppNavigationHost(
                     },
                 )
                 else -> {
+                    val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
                     val savedReplayPlaylistItems = rememberSavedReplayPlaylistItems(states.signedIn)
                     val replayBrowseIds = remember(savedReplayPlaylistItems) {
                         savedReplayPlaylistItems.mapNotNullTo(hashSetOf()) { it.browseId }
@@ -2020,38 +2085,152 @@ internal fun AppNavigationHost(
                         }
                         base.distinctBy { it.browseId ?: it.title }
                     }
-                    LibraryScreen(
-                        signedIn = states.signedIn,
-                        state = states.libraryState,
-                        listState = lists.libraryListState,
-                        onShelfItemClick = onLibraryShelfClick,
-                        onShelfItemLongPress = actions.onBrowseLongPress,
-                        onNewPlaylist = actions.onCreatingPlaylist,
-                        onImportSpotifyPlaylist = actions.onShowSpotifyImport,
-                        onImportAppleMusicPlaylist = { AppleMusicImportController.showDialog = true },
-                        onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
-                        replay = {
-                            LibraryReplayEntry(
-                                cards = states.replayCards,
-                                loading = states.replay.loading,
-                                holder = states.account?.name.orEmpty(),
-                                memberSince = states.replay.memberSince,
-                                onOpenReplay = { page ->
-                                    actions.onOpenReplayLandingPage(page)
-                                    navigator.push(AppRoute.Replay)
-                                },
-                            )
-                        },
-                        onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
-                        onRetry = viewModel::loadLibrary,
-                        refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
-                        onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
-                        pullState = lists.libraryPull,
-                        contentPadding = states.listPadding,
-                        links = actions.onLibraryLinks(),
-                        deviceItems = filteredDeviceItems,
-                        savedPlaylistItems = savedReplayPlaylistItems,
-                    )
+                    if (appleMusicLibraryLayout) {
+                        val appleLibraryState = rememberAppleMusicLibraryUiState(
+                            signedIn = states.signedIn,
+                            libraryState = states.libraryState,
+                            savedPlaylistItems = savedReplayPlaylistItems,
+                            deviceItems = filteredDeviceItems,
+                            downloadedReleases = states.downloadedReleases,
+                            hasRadioFavorites = states.radioFavorites.isNotEmpty(),
+                        )
+                        AppleMusicLibraryScreen(
+                            uiState = appleLibraryState,
+                            listState = lists.libraryListState,
+                            onCategoryClick = { category ->
+                                when (category) {
+                                    AppleMusicLibraryCategory.PLAYLISTS ->
+                                        navigator.push(AppRoute.LibraryShowAll(appleLibraryState.playlistsShelf))
+                                    AppleMusicLibraryCategory.ARTISTS ->
+                                        navigator.push(AppRoute.LibraryShowAll(appleLibraryState.artistsShelf))
+                                    AppleMusicLibraryCategory.ALBUMS ->
+                                        navigator.push(AppRoute.LibraryShowAll(appleLibraryState.albumsShelf))
+                                    AppleMusicLibraryCategory.SONGS -> {
+                                        if (states.signedIn) {
+                                            viewModel.openLibrarySongs(
+                                                title = context.getString(R.string.library_category_songs),
+                                                subtitle = context.getString(R.string.library),
+                                                thumbnailUrl = appleLibraryState.songsCoverUrl,
+                                            )
+                                        } else {
+                                            onLibraryShelfClick(
+                                                ShelfItem(
+                                                    title = context.getString(R.string.local_music),
+                                                    subtitle = context.getString(R.string.audio_files_on_device),
+                                                    thumbnailUrl = null,
+                                                    videoId = null,
+                                                    browseId = "local:all",
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    AppleMusicLibraryCategory.FAVORITES ->
+                                        onLibraryShelfClick(appleLibraryState.likedMusicCard)
+                                    AppleMusicLibraryCategory.DOWNLOADS ->
+                                        onLibraryShelfClick(
+                                            ShelfItem(
+                                                title = context.getString(R.string.downloads),
+                                                subtitle = context.getString(R.string.downloaded_songs),
+                                                thumbnailUrl = null,
+                                                videoId = null,
+                                                browseId = "local:downloads",
+                                            ),
+                                        )
+                                    AppleMusicLibraryCategory.STATS -> {
+                                        actions.onOpenReplayLandingPage(ReplayStoryPage.INTRO)
+                                        navigator.push(AppRoute.Replay)
+                                    }
+                                    AppleMusicLibraryCategory.PODCASTS ->
+                                        navigator.push(AppRoute.LibraryShowAll(appleLibraryState.podcastsShelf))
+                                    AppleMusicLibraryCategory.LOCAL_MUSIC ->
+                                        onLibraryShelfClick(
+                                            ShelfItem(
+                                                title = context.getString(R.string.local_music),
+                                                subtitle = context.getString(R.string.audio_files_on_device),
+                                                thumbnailUrl = null,
+                                                videoId = null,
+                                                browseId = "local:all",
+                                            ),
+                                        )
+                                    AppleMusicLibraryCategory.SPOTIFY ->
+                                        navigator.push(AppRoute.Spotify)
+                                    AppleMusicLibraryCategory.CACHED ->
+                                        onLibraryShelfClick(
+                                            ShelfItem(
+                                                title = context.getString(R.string.cached_songs),
+                                                subtitle = context.getString(R.string.cached_songs_subtitle),
+                                                thumbnailUrl = null,
+                                                videoId = null,
+                                                browseId = CACHE_FOLDER_BROWSE_ID,
+                                            ),
+                                        )
+                                    AppleMusicLibraryCategory.FAVORITE_STATIONS ->
+                                        navigator.push(AppRoute.RadioFavorites)
+                                    AppleMusicLibraryCategory.WEBDAV ->
+                                        onLibraryShelfClick(
+                                            ShelfItem(
+                                                title = context.getString(R.string.webdav),
+                                                subtitle = context.getString(R.string.webdav_subtitle),
+                                                thumbnailUrl = null,
+                                                videoId = null,
+                                                browseId = com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID,
+                                            ),
+                                        )
+                                    AppleMusicLibraryCategory.SMB ->
+                                        onLibraryShelfClick(
+                                            ShelfItem(
+                                                title = context.getString(R.string.smb),
+                                                subtitle = context.getString(R.string.smb_subtitle),
+                                                thumbnailUrl = null,
+                                                videoId = null,
+                                                browseId = com.music.bitchord.data.smb.SmbConfig.BROWSE_ID,
+                                            ),
+                                        )
+                                }
+                            },
+                            onShelfItemClick = onLibraryShelfClick,
+                            onShelfItemLongPress = actions.onBrowseLongPress,
+                            onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
+                            onRetry = viewModel::loadLibrary,
+                            refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
+                            onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                            pullState = lists.libraryPull,
+                            contentPadding = states.listPadding,
+                        )
+                    } else {
+                        LibraryScreen(
+                            signedIn = states.signedIn,
+                            state = states.libraryState,
+                            listState = lists.libraryListState,
+                            onShelfItemClick = onLibraryShelfClick,
+                            onShelfItemLongPress = actions.onBrowseLongPress,
+                            onNewPlaylist = actions.onCreatingPlaylist,
+                            onImportSpotifyPlaylist = actions.onShowSpotifyImport,
+                            onImportAppleMusicPlaylist = { AppleMusicImportController.showDialog = true },
+                            onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                            replay = {
+                                LibraryReplayEntry(
+                                    cards = states.replayCards,
+                                    loading = states.replay.loading,
+                                    holder = states.account?.name.orEmpty(),
+                                    memberSince = states.replay.memberSince,
+                                    onOpenReplay = { page ->
+                                        actions.onOpenReplayLandingPage(page)
+                                        navigator.push(AppRoute.Replay)
+                                    },
+                                )
+                            },
+                            onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
+                            onRetry = viewModel::loadLibrary,
+                            refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
+                            onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                            pullState = lists.libraryPull,
+                            contentPadding = states.listPadding,
+                            links = actions.onLibraryLinks(),
+                            deviceItems = filteredDeviceItems,
+                            savedPlaylistItems = savedReplayPlaylistItems,
+                        )
+                    }
                 }
             }
         }
