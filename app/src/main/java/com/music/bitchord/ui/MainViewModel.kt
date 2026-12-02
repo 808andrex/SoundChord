@@ -15,6 +15,9 @@ import com.music.bitchord.auth.profileId
 import com.music.bitchord.auth.sessionId
 import com.music.bitchord.auth.adjacentProfile
 import com.music.bitchord.data.AppUpdateChecker
+import com.music.bitchord.data.CuratedPlaylistClassifier
+import com.music.bitchord.data.FeaturedLibraryPlaylistResolver
+import com.music.bitchord.data.LibraryFeaturedSnapshot
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
@@ -111,6 +114,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -202,6 +206,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _topPicksLoading = MutableStateFlow(false)
     val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
     private var topPicksJob: Job? = null
+    @Volatile
+    private var remotePlaylistsLoaded: Boolean = false
+    private var lastKnownLocalPlaylistIds: Set<String> = emptySet()
 
     private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
     val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
@@ -1085,9 +1092,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (target) {
                     loadPlaylists()
                 } else {
+                    val normId = normalizedPlaylistId(current.playlistId)
+                    remotePlaylistsLoaded = true
                     _playlists.value = _playlists.value.filterNot {
-                        normalizedPlaylistId(it.playlistId) == normalizedPlaylistId(current.playlistId)
+                        normalizedPlaylistId(it.playlistId) == normId
                     }
+                    purgeDeletedPlaylistsFromHomeCache(listOf(normId, current.playlistId, browseId))
+                    reconcileCurrentTopPicksWithLibrary()
                 }
                 withContext(Dispatchers.Main) {
                     android.widget.Toast.makeText(
@@ -1428,10 +1439,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val stillPending = pendingCreatedPlaylists.values.filterNot {
                         normalizedPlaylistId(it.playlistId) in remoteIds
                     }
+                    remotePlaylistsLoaded = true
                     _playlists.value = withPlaylistCoverModels(visibleRemote + stillPending)
                     (_library.value as? UiState.Success)?.let { state ->
                         _library.value = UiState.Success(withPlaylistCovers(state.data))
                     }
+                    reconcileCurrentTopPicksWithLibrary()
                 }
             }
             if (identity == listenerKey()) _playlistsLoading.value = false
@@ -2109,17 +2122,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         optimisticPlaylistCounts.remove(normalizedId)
         recentlyCreatedPlaylistIds.remove(normalizedId)
         pendingDeletedPlaylistIds += normalizedId
+        remotePlaylistsLoaded = true
         _playlists.value = originalPlaylists.filterNot { normalizedPlaylistId(it.playlistId) == normalizedId }
         editPlaylistShelf { items ->
             items.filterNot { it.browseId?.let(::normalizedPlaylistId) == normalizedId }
         }
-        _home.value = (_home.value as? UiState.Success)?.let { state ->
-            UiState.Success(state.data.map { shelf ->
-                shelf.copy(items = shelf.items.filterNot {
-                    it.browseId?.let(::normalizedPlaylistId) == normalizedId
-                })
-            })
-        } ?: _home.value
+        purgeDeletedPlaylistsFromHomeCache(listOf(normalizedId, playlist.browseId))
+        reconcileCurrentTopPicksWithLibrary()
         _detailStack.value = originalDetails.filterNot {
             normalizedPlaylistId(it.browseId) == normalizedId
         }
@@ -2139,11 +2148,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onFailure = {
                     // A rejected request means it still exists remotely; restore its rows,
                     // while leaving the removed local cover cleared as requested.
+                    pendingDeletedPlaylistIds.remove(normalizedId)
                     _playlists.value = originalPlaylists
                     _library.value = originalLibrary
                     _home.value = originalHome
                     _detailStack.value = originalDetails
-                    pendingDeletedPlaylistIds.remove(normalizedId)
+                    reconcileCurrentTopPicksWithLibrary()
                     navigator.onDetailStackShrunk(_detailStack.value.size)
                     libraryStale = true
                     cacheCurrentListener()
@@ -2280,6 +2290,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         val appContext = getApplication<Application>()
         TopPicks.tasteProvider = { localTaste() }
+        TopPicks.libraryPlaylistHeroResolver = { now, excludedCatalogKeys ->
+            resolveLibraryFeaturedHeroPick(now, excludedCatalogKeys)
+        }
         TopPicks.editorialHeroResolver = { now, genres ->
             if (AppSettings.hideHomeEditorial.value) {
                 emptyList()
@@ -2318,6 +2331,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         com.music.bitchord.data.PlaylistCovers.init(appContext)
         AlbumRelatedDatabaseCache.init(appContext)
+        lastKnownLocalPlaylistIds = LocalPlaylistStore.playlists.value
+            .map { CuratedPlaylistClassifier.normalizePlaylistKey(it.id) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        viewModelScope.launch {
+            LocalPlaylistStore.playlists.collect { currentLocal ->
+                val currentIds = currentLocal
+                    .map { CuratedPlaylistClassifier.normalizePlaylistKey(it.id) }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                val removedIds = lastKnownLocalPlaylistIds - currentIds
+                lastKnownLocalPlaylistIds = currentIds
+                if (removedIds.isNotEmpty()) {
+                    purgeDeletedPlaylistsFromHomeCache(removedIds)
+                }
+                reconcileCurrentTopPicksWithLibrary()
+            }
+        }
+        viewModelScope.launch {
+            merge<Any?>(
+                _playlists,
+                com.music.bitchord.data.PlaylistCovers.covers,
+                PlaylistMotionStore.entryMap,
+                _playlistOwned,
+                _selectedChannelName,
+                _account,
+            ).collect {
+                reconcileCurrentTopPicksWithLibrary()
+            }
+        }
         viewModelScope.launch {
             com.music.bitchord.data.PlaylistCovers.covers.collect { covers ->
                 _playlists.value = withPlaylistCoverModels(_playlists.value)
@@ -2762,12 +2805,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             stored?.let { AppleArtistPhotos.seed(it.photos) }
             val editorialActive = !AppSettings.hideHomeEditorial.value
             if (stored != null) {
-                _topPicks.value = if (editorialActive) {
+                val baseStored = if (editorialActive) {
                     stored.picks
                 } else {
                     stored.picks.filter { it.kind != TopPickKind.EDITORIAL_PLAYLIST && it.browseId?.startsWith("apple:") != true }
                 }
+                val reconciledStored = reconcileTopPicksWithLibrary(baseStored)
+                _topPicks.value = reconciledStored
                 topPicksSlotShown = stored.day
+                if (reconciledStored != baseStored) {
+                    persistTopPicksSnapshot(identity, stored.day, reconciledStored)
+                }
             } else if (!rebuild) {
                 _topPicks.value = null
             }
@@ -2784,11 +2832,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (_topPicks.value == null) _topPicks.value = emptyList()
                 return@launch
             }
-            val effectivePicks = if (editorialActive) {
+            val filteredPicks = if (editorialActive) {
                 picks
             } else {
                 picks.filter { it.kind != TopPickKind.EDITORIAL_PLAYLIST && it.browseId?.startsWith("apple:") != true }
             }
+            val effectivePicks = reconcileTopPicksWithLibrary(filteredPicks)
             _topPicks.value = effectivePicks
             topPicksSlotShown = slot
             withContext(Dispatchers.IO) {
@@ -2796,6 +2845,142 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     file.writeText(TopPicks.encode(TopPicks.Stored(identity, slot, effectivePicks, AppleArtistPhotos.snapshot())))
                 }
             }
+        }
+    }
+
+    private fun currentLibraryFeaturedSnapshot(
+        remoteOverride: List<UserPlaylist>? = null,
+        remoteLoadedOverride: Boolean? = null,
+    ): LibraryFeaturedSnapshot {
+        val covers = com.music.bitchord.data.PlaylistCovers.covers.value.mapValues { it.value.toString() }
+        val displayName = _selectedChannelName.value?.takeIf { it.isNotBlank() }
+            ?: _account.value?.name?.takeIf { it.isNotBlank() }
+        return LibraryFeaturedSnapshot(
+            remotePlaylists = remoteOverride ?: _playlists.value,
+            localPlaylists = LocalPlaylistStore.playlists.value,
+            motionEntries = PlaylistMotionStore.entryMap.value,
+            customCovers = covers,
+            ownedPlaylists = _playlistOwned.value,
+            optimisticCounts = optimisticPlaylistCounts.toMap(),
+            pendingDeletedIds = pendingDeletedPlaylistIds.toSet(),
+            remotePlaylistsLoaded = remoteLoadedOverride ?: (!_signedIn.value || remotePlaylistsLoaded),
+            listenerDisplayName = displayName,
+        )
+    }
+
+    private fun formatFeaturedPlaylistTrackCount(count: Int): String =
+        getApplication<Application>().resources.getQuantityString(R.plurals.track_count_plural, count, count)
+
+    private fun resolveReplayCoverSync(year: Int): String? =
+        com.music.bitchord.data.PlaylistCovers.getCoverUri(
+            getApplication<Application>(),
+            LocalPlaylistStore.replayYearId(year),
+        )?.toString()
+
+    private suspend fun resolveLibraryFeaturedHeroPick(
+        now: LocalDateTime,
+        excludedCatalogKeys: Set<String>,
+    ): TopPick? {
+        val app = getApplication<Application>()
+        val localSnapshot = LocalPlaylistStore.playlists.value
+        val replayCovers = mutableMapOf<Int, String>()
+        for (local in localSnapshot) {
+            val year = LocalPlaylistStore.replayYearOf(local) ?: continue
+            val canonicalId = LocalPlaylistStore.replayYearId(year)
+            val existing = com.music.bitchord.data.PlaylistCovers.getCoverUri(app, canonicalId)?.toString()
+                ?: local.customCoverUri?.takeIf(FeaturedLibraryPlaylistResolver::isValidArtworkUrl)
+                ?: local.coverUrl?.takeIf(FeaturedLibraryPlaylistResolver::isValidArtworkUrl)
+            val resolved = existing
+                ?: com.music.bitchord.data.PlaylistCovers.saveDrawable(app, canonicalId, R.drawable.cover_replay_26)?.toString()
+            if (resolved != null) replayCovers[year] = resolved
+        }
+
+        val remoteList = if (_signedIn.value && !remotePlaylistsLoaded && _playlists.value.isEmpty()) {
+            val fetched = runCatching { YtMusicRepository.userPlaylists().getOrNull() }.getOrNull().orEmpty()
+            val normalized = fetched
+                .map { it.copy(playlistId = normalizedPlaylistId(it.playlistId)) }
+                .filterNot { normalizedPlaylistId(it.playlistId) in pendingDeletedPlaylistIds }
+            withPlaylistCoverModels(normalized)
+        } else {
+            _playlists.value
+        }
+
+        val snapshot = currentLibraryFeaturedSnapshot(
+            remoteOverride = remoteList,
+            remoteLoadedOverride = true,
+        )
+        return FeaturedLibraryPlaylistResolver.resolveFeaturedPick(
+            snapshot = snapshot,
+            now = now,
+            excludedCatalogKeys = excludedCatalogKeys,
+            replayCoverProvider = { year -> replayCovers[year] ?: resolveReplayCoverSync(year) },
+            formatTrackCount = ::formatFeaturedPlaylistTrackCount,
+        )
+    }
+
+    private fun reconcileTopPicksWithLibrary(
+        picks: List<TopPick>,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): List<TopPick> = FeaturedLibraryPlaylistResolver.reconcileTopPicks(
+        currentPicks = picks,
+        snapshot = currentLibraryFeaturedSnapshot(),
+        now = now,
+        replayCoverProvider = ::resolveReplayCoverSync,
+        formatTrackCount = ::formatFeaturedPlaylistTrackCount,
+    )
+
+    private fun reconcileCurrentTopPicksWithLibrary() {
+        val current = _topPicks.value ?: return
+        val updated = reconcileTopPicksWithLibrary(current)
+        if (updated == current) return
+        _topPicks.value = updated
+        persistTopPicksSnapshot(
+            identity = listenerKey(),
+            slot = topPicksSlotShown ?: topPicksSlot(),
+            picks = updated,
+        )
+    }
+
+    private fun persistTopPicksSnapshot(identity: String?, slot: String, picks: List<TopPick>) {
+        val file = File(getApplication<Application>().filesDir, TOP_PICKS_FILE)
+        val encoded = TopPicks.encode(TopPicks.Stored(identity, slot, picks, AppleArtistPhotos.snapshot()))
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { file.writeText(encoded) }
+        }
+    }
+
+    private fun purgeDeletedPlaylistsFromHomeCache(deletedIds: Collection<String>) {
+        val normalizedTargets = deletedIds
+            .map { CuratedPlaylistClassifier.normalizePlaylistKey(it).lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (normalizedTargets.isEmpty()) return
+
+        fun ShelfItem.matchesDeleted(): Boolean {
+            val bid = browseId ?: return false
+            return CuratedPlaylistClassifier.normalizePlaylistKey(bid).lowercase(Locale.ROOT) in normalizedTargets
+        }
+
+        fun List<HomeShelf>.stripDeleted(): List<HomeShelf> = mapNotNull { shelf ->
+            val filtered = shelf.items.filterNot { it.matchesDeleted() }
+            if (filtered.isEmpty()) null else shelf.copy(items = filtered)
+        }
+
+        if (homeCachedBaseline.isNotEmpty()) {
+            homeCachedBaseline = homeCachedBaseline.stripDeleted()
+        }
+        if (homeFreshAccumulator.isNotEmpty()) {
+            val cleanedFresh = homeFreshAccumulator.stripDeleted()
+            homeFreshAccumulator.clear()
+            homeFreshAccumulator.addAll(cleanedFresh)
+        }
+        _home.value = (_home.value as? UiState.Success)?.let { state ->
+            UiState.Success(state.data.stripDeleted())
+        } ?: _home.value
+
+        val accountKey = currentHomeCacheKey()
+        viewModelScope.launch(Dispatchers.IO) {
+            HomeHybridDatabaseCache.removePlaylists(accountKey, deletedIds)
         }
     }
 
@@ -6153,6 +6338,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         LikeState.clear()
         pendingLikedAdds.clear()
         _playlistsLoading.value = false
+        remotePlaylistsLoaded = false
         _playlists.value = emptyList()
         pendingCreatedPlaylists.clear()
         pendingDeletedPlaylistIds.clear()
@@ -6168,6 +6354,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _account.value = cached.account
             _library.value = cached.library
             _history.value = cached.history
+            remotePlaylistsLoaded = true
             _playlists.value = cached.playlists
             _playlistOwned.value = cached.owned
         }
@@ -6222,6 +6409,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         likedSyncJob?.cancel()
         LikeState.clear()
         pendingLikedAdds.clear()
+        remotePlaylistsLoaded = false
         _playlists.value = emptyList()
         _playlistOwned.value = emptyMap()
         ownershipInFlight.clear()

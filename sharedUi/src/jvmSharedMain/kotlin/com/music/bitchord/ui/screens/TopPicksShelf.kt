@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -159,15 +160,13 @@ internal fun TopPicksShelf(
     /** Featured Replay 'XX Hero card placed at index 0 when Replay '26 is active. */
     replayYear: ReplayYearBadge? = null,
 ) {
-    // Ticket #75: Strict safety filter ensuring no EDITORIAL_PLAYLIST with missing or invalid artwork is ever rendered in the Hero
+    // Ticket #75 / #98: Strict safety filter ensuring no EDITORIAL_PLAYLIST with missing or invalid
+    // artwork is ever rendered in the Hero, while supporting local file:// / content:// custom covers
+    // (PlaylistCovers / cover_replay_26) for Library-backed featured playlists.
     val safePicks = remember(picks) {
         picks.filter { pick ->
             if (pick.kind == TopPickKind.EDITORIAL_PLAYLIST) {
-                val art = pick.images.firstOrNull()
-                !art.isNullOrBlank() &&
-                    art.startsWith("https://") &&
-                    !art.contains("{") &&
-                    !art.contains("}")
+                pick.images.any(::isValidTopPickPlaylistArtwork)
             } else {
                 true
             }
@@ -325,12 +324,38 @@ private fun formatReleaseSubtitle(rawSubtitle: String, artist: String): String {
     }
 }
 
+private fun isValidTopPickPlaylistArtwork(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val trimmed = url.trim()
+    if (trimmed.contains("{") || trimmed.contains("}")) return false
+    if (trimmed.startsWith("android.resource://", ignoreCase = true)) return false
+    return trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("file://", ignoreCase = true) ||
+        trimmed.startsWith("content://", ignoreCase = true)
+}
+
 @Composable
-private fun formatPlaylistSubtitle(rawSubtitle: String): String {
+private fun formatPlaylistSubtitle(rawSubtitle: String, isLibraryPlaylist: Boolean): String {
     val clean = rawSubtitle.trim()
-    val localized = localizeCardSubtitle(clean)
-    val dotCleaned = localized.replace(" • ", " · ").replace(" •", " ·").replace("• ", "· ")
-    return dotCleaned.ifBlank { "Apple Music" }
+    if (clean.isBlank()) return if (isLibraryPlaylist) "" else "Apple Music"
+    val normalizedBullets = clean
+        .replace(" · ", " • ")
+        .replace(" ·", " •")
+        .replace("· ", "• ")
+    val localized = localizeCardSubtitle(normalizedBullets)
+    val playlistWord = stringResource(Res.string.playlist_label)
+    val segments = localized
+        .split("•", "·")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .dropWhile {
+            it.equals("Playlist", ignoreCase = true) ||
+                it.equals(playlistWord, ignoreCase = true) ||
+                it.equals("Lista de reproducción", ignoreCase = true)
+        }
+    if (segments.isEmpty()) return if (isLibraryPlaylist) "" else "Apple Music"
+    return segments.joinToString(" · ")
 }
 
 private fun formatMonthlyListeners(rawSubtitle: String): String {
@@ -386,11 +411,18 @@ private fun cardText(pick: TopPick, listenerName: String?): CardText {
             title = stringResource(Res.string.top_pick_discovery_station),
             subtitle = stringResource(Res.string.top_pick_discovery_subtitle),
         )
-        TopPickKind.EDITORIAL_PLAYLIST -> CardText(
-            eyebrow = stringResource(Res.string.top_pick_featured_playlist),
-            title = pick.title,
-            subtitle = "${stringResource(Res.string.playlist_label)} · ${formatPlaylistSubtitle(pick.subtitle)}",
-        )
+        TopPickKind.EDITORIAL_PLAYLIST -> {
+            val playlistLabel = stringResource(Res.string.playlist_label)
+            val details = formatPlaylistSubtitle(
+                rawSubtitle = pick.subtitle,
+                isLibraryPlaylist = pick.isLibraryFeaturedPlaylist,
+            )
+            CardText(
+                eyebrow = stringResource(Res.string.top_pick_featured_playlist),
+                title = pick.title,
+                subtitle = if (details.isBlank()) playlistLabel else "$playlistLabel · $details",
+            )
+        }
     }
 }
 
@@ -518,17 +550,26 @@ private fun TopPickCard(
                 Color.White
             }
             TopPickKind.EDITORIAL_PLAYLIST -> {
-                val editorialArt = if (artworkUrl != null && "mzstatic.com/image/thumb/" in artworkUrl) {
-                    artworkUrl
+                if (pick.isLibraryFeaturedPlaylist && pick.images.size >= 4) {
+                    PlaylistFourTileCollage(
+                        urls = pick.images.take(4),
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 } else {
-                    artworkUrl.croppedAt(HEADER_ART_PX)
+                    val editorialArt = when {
+                        artworkUrl == null -> null
+                        artworkUrl.startsWith("file://", ignoreCase = true) ||
+                            artworkUrl.startsWith("content://", ignoreCase = true) -> artworkUrl
+                        "mzstatic.com/image/thumb/" in artworkUrl -> artworkUrl
+                        else -> artworkUrl.croppedAt(HEADER_ART_PX)
+                    }
+                    AsyncImage(
+                        model = editorialArt.whenArtworkReady(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
-                AsyncImage(
-                    model = editorialArt.whenArtworkReady(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1905,8 +1946,49 @@ private val GOOGLE_SIZE_SUFFIX = Regex("""=w\d+-h\d+[^/?]*$""")
  * or a square with `-p`, the server crops it around the subject, which a
  * centre crop of the banner does not. Anything else is sized as usual.
  */
+/**
+ * 2×2 four-song cover collage used ONLY for a user's own local playlist in the Hero row when no
+ * custom or official playlist cover has been assigned (Ticket #98).
+ */
+@Composable
+private fun PlaylistFourTileCollage(urls: List<String>, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            AsyncImage(
+                model = urls.getOrNull(0).croppedAt(CARD_ART_PX).whenArtworkReady(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            AsyncImage(
+                model = urls.getOrNull(1).croppedAt(CARD_ART_PX).whenArtworkReady(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            AsyncImage(
+                model = urls.getOrNull(2).croppedAt(CARD_ART_PX).whenArtworkReady(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            AsyncImage(
+                model = urls.getOrNull(3).croppedAt(CARD_ART_PX).whenArtworkReady(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+    }
+}
+
 internal fun String?.croppedAt(width: Int, height: Int = width): String? {
     if (this == null) return null
+    if (startsWith("file://", ignoreCase = true) || startsWith("content://", ignoreCase = true)) {
+        return this
+    }
     // Apple Music's photos: only artist photos (Features/AMCArtistImages) use /sizeXsizecc.jpg.
     // Editorial playlist and album covers use /sizexsizebb.jpg or already formatted dimensions.
     if ("mzstatic.com/image/thumb/" in this) {

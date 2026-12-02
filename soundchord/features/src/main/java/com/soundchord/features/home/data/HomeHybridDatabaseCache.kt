@@ -221,6 +221,62 @@ class HomeHybridDatabaseCache private constructor(context: Context) :
                 forgottenFavorites = getShelves(accountKey, SLOT_FORGOTTEN_FAVORITES).firstOrNull(),
             )
 
+        /**
+         * Immediately purges deleted Library playlists from every cached Home shelf slot
+         * (`SLOT_NATIVE_SHELVES` and pinned shelves) for [accountKey] so a removed playlist
+         * never reappears on Home cold start or SWR hydration (Ticket #98).
+         */
+        fun removePlaylists(accountKey: String, playlistIdsOrBrowseIds: Collection<String>) {
+            val dbHelper = instance ?: return
+            val normalizedTargets = playlistIdsOrBrowseIds
+                .map(::normalizeBrowseKey)
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (normalizedTargets.isEmpty()) return
+
+            val slotsToClean = listOf(
+                SLOT_NATIVE_SHELVES,
+                SLOT_DISCOVERIES_FAVORITES,
+                SLOT_DAILY_DISCOVERY,
+                SLOT_FORGOTTEN_FAVORITES,
+            )
+            for (slotKey in slotsToClean) {
+                val cached = getShelves(accountKey, slotKey)
+                if (cached.isEmpty()) continue
+                var changed = false
+                val cleaned = cached.mapNotNull { shelf ->
+                    val filteredItems = shelf.items.filterNot { item ->
+                        val itemKey = item.browseId?.let(::normalizeBrowseKey).orEmpty()
+                        itemKey.isNotEmpty() && itemKey in normalizedTargets
+                    }
+                    if (filteredItems.size != shelf.items.size) changed = true
+                    if (filteredItems.isEmpty()) null else shelf.copy(items = filteredItems)
+                }
+                if (!changed) continue
+                if (cleaned.isEmpty()) {
+                    runCatching {
+                        dbHelper.writableDatabase.delete(
+                            TABLE_NAME,
+                            "$COL_ACCOUNT_KEY = ? AND $COL_SLOT_KEY = ?",
+                            arrayOf(accountKey, slotKey),
+                        )
+                    }
+                } else {
+                    putShelves(accountKey, slotKey, cleaned)
+                }
+            }
+        }
+
+        private fun normalizeBrowseKey(id: String): String {
+            var clean = id.trim()
+            if (clean.startsWith("VL")) clean = clean.removePrefix("VL")
+            clean = clean
+                .removePrefix("local:playlist:")
+                .removePrefix("local:offline:")
+            if (clean.startsWith("VL")) clean = clean.removePrefix("VL")
+            return clean.lowercase(Locale.ROOT)
+        }
+
         private fun getShelves(accountKey: String, slotKey: String): List<HomeShelf> {
             val dbHelper = instance ?: return emptyList()
             return runCatching {
