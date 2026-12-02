@@ -61,7 +61,10 @@ class ReplayYearBadge(
     /** The year's top song's artwork, which the pill takes its colour from, as the story does. */
     val artworkUrl: String?,
     val contentDescription: String,
+    /** Triggered by the `REPLAY'26 ►` header pill (opens animated stories). */
     val onOpen: () -> Unit,
+    /** Triggered exclusively by the `Replay’26` Hero card in Top Picks (opens the detail screen). */
+    val onOpenDetail: () -> Unit = onOpen,
 )
 
 /**

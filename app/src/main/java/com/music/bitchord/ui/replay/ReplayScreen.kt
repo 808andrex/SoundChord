@@ -246,7 +246,7 @@ fun ReplayScreen(
                         }
                     }
 
-                    item("habits") { Habits(summary, dark) }
+                    item("habits") { ReplayHabitsSection(summary, dark) }
                     item("share") {
                         ReplayActionRow(
                             Icons.Rounded.IosShare,
@@ -529,30 +529,38 @@ private fun ReplayChartRow(row: ReplayRow, circular: Boolean, dark: Boolean, onC
 // ── Tail ────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun Habits(summary: ReplaySummary, dark: Boolean) {
+internal fun ReplayHabitsSection(
+    summary: ReplaySummary,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.listening_shape),
+    showNotes: Boolean = true,
+) {
     val context = LocalContext.current
-    Column(Modifier.padding(horizontal = PAGE_GUTTER + 4.dp)) {
-        SectionTitleInline(stringResource(R.string.listening_shape), dark)
+    Column(modifier.padding(horizontal = PAGE_GUTTER + 4.dp)) {
+        SectionTitleInline(title, dark)
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile(stringResource(R.string.songs), summary.distinctSongs.toString(), dark, Modifier.weight(1f))
             StatTile(stringResource(R.string.artists), summary.distinctArtists.toString(), dark, Modifier.weight(1f))
             StatTile(stringResource(R.string.albums), summary.distinctAlbums.toString(), dark, Modifier.weight(1f))
         }
-        summary.peakHour?.let {
-            Spacer(Modifier.height(10.dp))
-            Note(stringResource(R.string.listen_most_around, formatHour(context, it)), dark)
-        }
-        summary.busiestDay?.let {
-            Spacer(Modifier.height(6.dp))
-            Note(
-                stringResource(
-                    R.string.biggest_day_note,
-                    formatDay(context, it),
-                    formatListening(context, summary.busiestDayMs),
-                ),
-                dark,
-            )
+        if (showNotes) {
+            summary.peakHour?.let {
+                Spacer(Modifier.height(10.dp))
+                Note(stringResource(R.string.listen_most_around, formatHour(context, it)), dark)
+            }
+            summary.busiestDay?.let {
+                Spacer(Modifier.height(6.dp))
+                Note(
+                    stringResource(
+                        R.string.biggest_day_note,
+                        formatDay(context, it),
+                        formatListening(context, summary.busiestDayMs),
+                    ),
+                    dark,
+                )
+            }
         }
     }
 }

@@ -26,6 +26,8 @@ sealed interface AppRoute {
     data object DriveDevices : AppRoute
     data object Equalizer : AppRoute
     data object Replay : AppRoute
+    /** Dedicated Replay 2026 detail screen opened exclusively from Home's Replay Hero card. */
+    data object ReplayYearDetail : AppRoute
     data object History : AppRoute
     data object RecognitionHistory : AppRoute
     data object RadioHistory : AppRoute

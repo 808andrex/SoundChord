@@ -64,3 +64,9 @@ data class AppleMusicHomeDiscoveryFeed(
     val feelGoodPlaylists: List<AppleMusicEditorialItem> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
 )
+
+@Serializable
+data class ReplayChartsCachePayload(
+    val timestamp: Long = System.currentTimeMillis(),
+    val items: List<AppleMusicEditorialItem> = emptyList(),
+)

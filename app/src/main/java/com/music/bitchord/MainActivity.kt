@@ -1188,7 +1188,7 @@ private fun BitChordApp(
     val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
     val replayYear = rememberReplayYear(
         active = selectedTab == TAB_HOME && detail == null && route == null,
-        open = sheetHolder.yearStoryOpen,
+        open = sheetHolder.yearStoryOpen || route == AppRoute.ReplayYearDetail,
     )
     val replayCards = remember(replay.summary) {
         replay.summary?.takeUnless { it.isEmpty }?.cards(context).orEmpty()

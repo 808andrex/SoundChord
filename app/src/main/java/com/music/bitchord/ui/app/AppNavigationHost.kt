@@ -137,6 +137,7 @@ import com.music.bitchord.ui.replay.ReplayState
 import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.replay.ReplayScreen
 import com.music.bitchord.ui.replay.year.ReplayYear
+import com.music.bitchord.ui.replay.year.ReplayYearDetailScreen
 import com.music.bitchord.ui.screens.ReplayYearBadge
 import com.music.bitchord.ui.screens.AboutScreen
 import com.music.bitchord.ui.screens.AccountAndScrobblingScreen
@@ -1190,6 +1191,50 @@ internal fun AppNavigationHost(
                     listState = lists.replayListState,
                     landingPage = states.replayLandingPage,
                 )
+            } else if (pageRoute == AppRoute.ReplayYearDetail) {
+                val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
+                ReplayYearDetailScreen(
+                    replayYear = states.replayYear,
+                    targetYear = states.replayYear?.year ?: replay26Config.year,
+                    currentSong = states.player.song,
+                    isPlaying = states.player.isPlaying,
+                    artworkMotion = states.artworkMotion,
+                    contentPadding = states.listPadding,
+                    onOpenStories = {
+                        if (states.replayYear != null) {
+                            actions.onOpenReplayYear()
+                        } else {
+                            navigator.push(AppRoute.Replay)
+                        }
+                    },
+                    onPlaySongs = { songs, index, queueTitle ->
+                        actions.onPlayFrom(
+                            songs,
+                            index,
+                            QueueSource(queueTitle, PlaybackSourceType.REPLAY),
+                            false,
+                            null,
+                        )
+                    },
+                    onSongMenu = actions.onOpenSongMenu,
+                    onOpenArtist = { id, name ->
+                        actions.onOpenByName(id, name, null, BrowseType.ARTIST, null)
+                    },
+                    onOpenAlbum = { id, title, artist, art ->
+                        actions.onOpenByName(id, title, artist, BrowseType.ALBUM, art)
+                    },
+                    onOpenPlaylist = { browseId, title, subtitle, thumbnailUrl ->
+                        viewModel.openDetail(
+                            browseId = browseId,
+                            title = title,
+                            subtitle = subtitle,
+                            thumbnailUrl = thumbnailUrl,
+                            type = BrowseType.PLAYLIST,
+                        )
+                    },
+                    onPlaylistLongPress = actions.onBrowseLongPress,
+                    onDriveNoticeNeeded = viewModel::triggerAppleMusicDriveNotice,
+                )
             } else if (pageRoute == AppRoute.Spotify) {
                 SpotifyLibraryScreen(
                     onOpenPlaylist = { playlist ->
@@ -1614,6 +1659,9 @@ internal fun AppNavigationHost(
                                     } else {
                                         navigator.push(AppRoute.Replay)
                                     }
+                                },
+                                onOpenDetail = {
+                                    navigator.push(AppRoute.ReplayYearDetail)
                                 },
                             )
                         }

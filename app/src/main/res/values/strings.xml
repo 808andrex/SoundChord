@@ -1835,4 +1835,18 @@
     <string name="replay_year_playlist_tap_to_open">Tap to open in Library</string>
     <string name="replay_year_playlist_description">Look back at your %1$s with your most played songs on SoundChord.</string>
     <string name="replay_playlist_card_subtitle">SoundChord · %1$d songs</string>
+    <string name="replay_detail_hero_title">Replay your year</string>
+    <string name="replay_detail_hero_subtitle">Your %1$s in music</string>
+    <string name="replay_detail_watch_stories">Watch stories</string>
+    <string name="replay_detail_top_artists">Your Top Artists of %1$s</string>
+    <string name="replay_detail_top_songs">Your Top Songs of %1$s</string>
+    <string name="replay_detail_top_albums">Your Top Albums of %1$s</string>
+    <string name="replay_detail_apple_charts">Top Songs of %1$s</string>
+    <string name="replay_detail_ytm_playlists">YouTube Music Playlists</string>
+    <string name="replay_detail_listening_habits">Your listening habits</string>
+    <plurals name="replay_detail_minutes_listened">
+        <item quantity="one">%1$s minute</item>
+        <item quantity="other">%1$s minutes</item>
+    </plurals>
+    <string name="replay_detail_empty_stats">Keep listening to unlock your %1$s Replay highlights.</string>
 </resources>

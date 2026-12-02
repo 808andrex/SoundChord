@@ -245,7 +245,7 @@ internal fun TopPicksShelf(
                                 eyebrow = stringResource(Res.string.replay_hero_eyebrow),
                                 bottomTitle = stringResource(Res.string.replay_hero_bottom_title, fullYear),
                                 bottomDescription = stringResource(Res.string.replay_hero_bottom_description, fullYear),
-                                onClick = replayYear.onOpen,
+                                onClick = replayYear.onOpenDetail,
                                 modifier = Modifier.width(cardWidth),
                             )
                         }
