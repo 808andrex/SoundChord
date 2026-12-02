@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -368,6 +373,23 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.isEditorialMinimal) {
+        EditorialDockedMiniPlayer(
+            song = song,
+            isPlaying = isPlaying,
+            isLoading = isLoading,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onExpand = onExpand,
+            controlsLocked = controlsLocked,
+            onBlockedControl = onBlockedControl,
+            dock = dock,
+            pull = pull,
+            modifier = modifier,
+        )
+        return
+    }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     // percent rather than a dp figure, so the corner stays exactly half the
@@ -515,6 +537,156 @@ fun MiniPlayer(
                 MiniPlayerNextGlyph(
                     tint = MaterialTheme.colorScheme.onBackground
                         .copy(alpha = if (controlsLocked) 0.3f else 1f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Docked editorial mini player sitting flush above the docked bottom bar in
+ * [com.music.bitchord.ui.theme.AppVisualTheme.EDITORIAL_MINIMAL] (Ticket #104):
+ * pure solid surface (`#FFFFFF` / `#000000`), ultra-thin `0.5.dp` top divider,
+ * `10.dp` rounded square cover art, high-contrast metadata, and clean linear controls.
+ */
+@Composable
+private fun EditorialDockedMiniPlayer(
+    song: Song,
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onExpand: () -> Unit,
+    controlsLocked: Boolean,
+    onBlockedControl: () -> Unit,
+    dock: PlayerDock?,
+    pull: MiniPlayerPull?,
+    modifier: Modifier = Modifier,
+) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val haptics = rememberHaptics()
+    val artCorner = 10.dp
+    val artShape = RoundedCornerShape(artCorner)
+    val dividerColor = visualConfig.editorialDivider
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .miniPlayerGestures(
+                pull = pull,
+                onNext = {
+                    haptics.play(Haptic.SkipNext)
+                    onNext()
+                },
+                onPrevious = {
+                    haptics.play(Haptic.SkipPrevious)
+                    onPrevious()
+                },
+                locked = controlsLocked,
+                onBlocked = onBlockedControl,
+            )
+            .background(visualConfig.editorialBackground)
+            .drawBehind {
+                drawLine(
+                    color = dividerColor,
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 0.5.dp.toPx(),
+                )
+            }
+            .clickable(onClick = onExpand),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val showsPicture = song.isVideo && MusicOnlyPlayback.showsPicture(song.videoId)
+            val artWidth by animateDpAsState(
+                targetValue = if (showsPicture && !VideoThumbnails.square) VIDEO_ART_WIDTH else 42.dp,
+                label = "editorialMiniArtWidth",
+            )
+            Box(
+                modifier = Modifier
+                    .size(width = artWidth, height = 42.dp)
+                    .playerDockArt(dock, artCorner)
+                    .clip(artShape)
+                    .border(0.5.dp, dividerColor, artShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                AsyncImage(
+                    model = rememberRemoteArtworkUrl(song)?.artworkAt(ROW_ART_PX),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (showsPicture) {
+                    AndroidMusicVideo(
+                        videoId = song.videoId,
+                        fit = false,
+                        onRenderedChanged = {},
+                        modifier = Modifier.fillMaxSize(),
+                        priority = 0,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            TrackTextSwitch(song, Modifier.weight(1f)) { currentSong ->
+                Column {
+                    ExplicitSongTitle(
+                        song = currentSong,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = visualConfig.editorialOnBackground,
+                        badgeColor = visualConfig.editorialSecondaryText,
+                        fadeOverflow = true,
+                    )
+                    FadingLine(
+                        text = currentSong.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = visualConfig.editorialSecondaryText,
+                    )
+                }
+            }
+            if (isLoading) {
+                Box(Modifier.size(GLYPH_SLOT), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        color = visualConfig.editorialOnBackground,
+                        strokeWidth = 1.8.dp,
+                        modifier = Modifier.size(SPINNER_SIZE),
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = {
+                        haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                        onPlayPause()
+                    },
+                    modifier = Modifier.size(GLYPH_SLOT),
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                        tint = visualConfig.editorialOnBackground,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = {
+                    haptics.play(Haptic.SkipNext)
+                    onNext()
+                },
+                enabled = !controlsLocked,
+                modifier = Modifier.size(GLYPH_SLOT),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SkipNext,
+                    contentDescription = stringResource(R.string.widget_next),
+                    tint = visualConfig.editorialOnBackground.copy(alpha = if (controlsLocked) 0.3f else 1f),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }

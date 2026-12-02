@@ -50,15 +50,45 @@ data class SoundChordVisualConfig(
         get() = visualTheme == AppVisualTheme.LIQUID_GLASS && glassSupported
 
     /**
+     * Pure Editorial Minimal background (`#FFFFFF` light / `#000000` AMOLED dark).
+     */
+    val editorialBackground: Color
+        get() = if (darkTheme) Color(0xFF000000) else Color(0xFFFFFFFF)
+
+    /**
+     * High-contrast primary foreground for Editorial Minimal (`#0A0A0A` light / `#FFFFFF` dark).
+     */
+    val editorialOnBackground: Color
+        get() = if (darkTheme) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
+
+    /**
+     * Secondary editorial metadata text (`#6E6E73` light / `#8E8E93` dark).
+     */
+    val editorialSecondaryText: Color
+        get() = if (darkTheme) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+
+    /**
+     * Ultra-thin 0.5.dp divider hairline (`#E5E5EA` light / `#1C1C1E` dark).
+     */
+    val editorialDivider: Color
+        get() = if (darkTheme) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
+
+    /**
+     * Default vibrant editorial red accent (`#FF2424`).
+     */
+    val editorialAccent: Color
+        get() = Color(0xFFFF2424)
+
+    /**
      * Solid bar/menu surface color when blur is bypassed:
      * `#000000` AMOLED in dark mode, `#FFFFFF` in light mode.
      */
     val solidBarSurface: Color
-        get() = if (darkTheme) Color.Black else Color.White
+        get() = editorialBackground
 
     /** Crisp hairline border paired with [solidBarSurface]. */
     val solidBarBorder: Color
-        get() = if (darkTheme) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+        get() = editorialDivider
 }
 
 /**

@@ -2,6 +2,7 @@ package com.music.bitchord.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -41,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -49,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -67,6 +71,8 @@ import kotlin.math.roundToInt
 data class BottomTab(
     val label: String,
     val icon: ImageVector,
+    /** Linear outlined icon used for inactive tabs under [com.music.bitchord.ui.theme.AppVisualTheme.EDITORIAL_MINIMAL]. */
+    val linearIcon: ImageVector? = null,
 )
 
 /**
@@ -187,6 +193,16 @@ fun FloatingBottomBar(
     onActiveTabTap: () -> Unit = {},
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.isEditorialMinimal) {
+        EditorialDockedBottomBar(
+            tabs = tabs,
+            selectedIndex = selectedIndex,
+            onTabSelected = onTabSelected,
+            onActiveTabTap = onActiveTabTap,
+            modifier = modifier,
+        )
+        return
+    }
     val pillShape = RoundedCornerShape(percent = 50)
     val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -442,5 +458,92 @@ private fun BottomBarItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Full-width docked bottom navigation bar for [com.music.bitchord.ui.theme.AppVisualTheme.EDITORIAL_MINIMAL] (Ticket #104):
+ * pure solid surface (`#FFFFFF` light / `#000000` AMOLED dark), ultra-thin `0.5.dp` top divider,
+ * clean linear icons with small labels underneath, and filled accent icon for the active tab.
+ */
+@Composable
+private fun EditorialDockedBottomBar(
+    tabs: List<BottomTab>,
+    selectedIndex: Int,
+    onTabSelected: (Int) -> Unit,
+    onActiveTabTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val haptics = rememberHaptics()
+    val accentColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = visualConfig.editorialSecondaryText
+    val dividerColor = visualConfig.editorialDivider
+    val colorAnimSpec = remember(visualConfig.reduceMotion) {
+        if (visualConfig.reduceMotion) snap<Color>() else tween(200, easing = FastOutSlowInEasing)
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(visualConfig.editorialBackground)
+            .drawBehind {
+                drawLine(
+                    color = dividerColor,
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 0.5.dp.toPx(),
+                )
+            }
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { index, tab ->
+            val selected = index == selectedIndex
+            val tint by animateColorAsState(
+                targetValue = if (selected) accentColor else inactiveColor,
+                animationSpec = colorAnimSpec,
+                label = "editorialTabTint",
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            haptics.play(Haptic.Select)
+                            onTabSelected(index)
+                            if (index == selectedIndex) {
+                                onActiveTabTap()
+                            }
+                        },
+                    )
+                    .padding(vertical = 4.dp),
+            ) {
+                Icon(
+                    imageVector = if (selected) tab.icon else (tab.linearIcon ?: tab.icon),
+                    contentDescription = tab.label,
+                    tint = tint,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = tab.label,
+                    style = tabLabelStyle().copy(
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        letterSpacing = 0.2.sp,
+                    ),
+                    color = tint,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

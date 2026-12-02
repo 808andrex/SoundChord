@@ -12,6 +12,7 @@ import com.music.bitchord.playback.removeQueueEntriesWithUndo
 import com.music.bitchord.playback.clearUserQueueWithUndo
 import com.music.bitchord.playback.undoQueueEdit
 import com.music.bitchord.ui.components.QueuePlaylistPicker
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.player.QueueBulkAction
 import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.PLAYER_SCRIM_ALPHA
@@ -238,7 +239,8 @@ internal fun BottomPlayerBar(
     hazeState: HazeState,
     modifier: Modifier = Modifier,
 ) {
-    if (state.glassActive) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    if (state.glassActive && !visualConfig.isEditorialMinimal) {
         Column(
             modifier = modifier
                 .widthIn(max = FLOATING_BAR_MAX_WIDTH)
@@ -269,8 +271,13 @@ internal fun BottomPlayerBar(
     } else {
         Column(
             modifier = modifier
-                .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                .fillMaxWidth()
+                .then(
+                    if (visualConfig.isEditorialMinimal) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.widthIn(max = FLOATING_BAR_MAX_WIDTH).fillMaxWidth()
+                    },
+                )
                 .onSizeChanged { actions.onHeightChanged(it.height) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -291,7 +298,9 @@ internal fun BottomPlayerBar(
                     pull = pull,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
+                if (!visualConfig.isEditorialMinimal) {
+                    Spacer(Modifier.height(8.dp))
+                }
             }
             FloatingBottomBar(
                 tabs = state.tabs,

@@ -26,6 +26,35 @@ import com.music.bitchord.data.settings.AccentColor
 // spots (Replay's rank badge) that want that specific red regardless of theme.
 val AccentRed = Color(0xFFFA2D48)
 
+// Editorial Minimal signature vibrant red accent (Ticket #104).
+val EditorialAccentRed = Color(0xFFFF2424)
+
+private val EditorialDarkColors = darkColorScheme(
+    primary = EditorialAccentRed,
+    onPrimary = Color.White,
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFFFFFFF),
+    surface = Color(0xFF000000),
+    onSurface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF121214),
+    onSurfaceVariant = Color(0xFF8E8E93),
+    outline = Color(0xFF1C1C1E),
+    outlineVariant = Color(0xFF1C1C1E),
+)
+
+private val EditorialLightColors = lightColorScheme(
+    primary = EditorialAccentRed,
+    onPrimary = Color.White,
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF0A0A0A),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0A0A0A),
+    surfaceVariant = Color(0xFFF5F5F7),
+    onSurfaceVariant = Color(0xFF6E6E73),
+    outline = Color(0xFFE5E5EA),
+    outlineVariant = Color(0xFFE5E5EA),
+)
+
 private val DarkColors = darkColorScheme(
     primary = Color.White,
     onPrimary = Color.Black,
@@ -51,20 +80,42 @@ private val LightColors = lightColorScheme(
 )
 
 /** Changes only Material's accent roles; artwork pages keep their own palette. */
-private fun androidx.compose.material3.ColorScheme.withAccent(accent: AccentColor, dark: Boolean) = copy(
-    primary = Color(if (dark) accent.darkColor else accent.lightColor),
-    onPrimary = Color(if (dark) accent.onDarkColor else accent.onLightColor),
-    primaryContainer = if (dark) {
-        lerp(Color.Black, Color(accent.darkColor), 0.28f)
-    } else {
-        lerp(Color.White, Color(accent.lightColor), 0.16f)
-    },
-    onPrimaryContainer = if (dark) {
-        lerp(Color(accent.darkColor), Color.White, 0.8f)
-    } else {
-        lerp(Color(accent.lightColor), Color.Black, 0.65f)
-    },
-)
+private fun androidx.compose.material3.ColorScheme.withAccent(
+    accent: AccentColor,
+    dark: Boolean,
+    editorialDefaultRed: Boolean = false,
+): androidx.compose.material3.ColorScheme {
+    if (editorialDefaultRed && accent == AccentColor.DEFAULT) {
+        return copy(
+            primary = EditorialAccentRed,
+            onPrimary = Color.White,
+            primaryContainer = if (dark) {
+                lerp(Color.Black, EditorialAccentRed, 0.24f)
+            } else {
+                lerp(Color.White, EditorialAccentRed, 0.12f)
+            },
+            onPrimaryContainer = if (dark) {
+                lerp(EditorialAccentRed, Color.White, 0.85f)
+            } else {
+                lerp(EditorialAccentRed, Color.Black, 0.55f)
+            },
+        )
+    }
+    return copy(
+        primary = Color(if (dark) accent.darkColor else accent.lightColor),
+        onPrimary = Color(if (dark) accent.onDarkColor else accent.onLightColor),
+        primaryContainer = if (dark) {
+            lerp(Color.Black, Color(accent.darkColor), 0.28f)
+        } else {
+            lerp(Color.White, Color(accent.lightColor), 0.16f)
+        },
+        onPrimaryContainer = if (dark) {
+            lerp(Color(accent.darkColor), Color.White, 0.8f)
+        } else {
+            lerp(Color(accent.lightColor), Color.Black, 0.65f)
+        },
+    )
+}
 
 /**
  * SF Pro Display, the face Apple Music itself is set in, drawn one weight
@@ -165,11 +216,20 @@ fun BitChordTheme(
     visualConfig: SoundChordVisualConfig = SoundChordVisualConfig(darkTheme = darkTheme),
     content: @Composable () -> Unit,
 ) {
+    val baseScheme = if (visualConfig.isEditorialMinimal) {
+        if (darkTheme) EditorialDarkColors else EditorialLightColors
+    } else {
+        if (darkTheme) DarkColors else LightColors
+    }
     CompositionLocalProvider(
         LocalSoundChordVisualConfig provides visualConfig,
     ) {
         MaterialTheme(
-            colorScheme = (if (darkTheme) DarkColors else LightColors).withAccent(accentColor, darkTheme),
+            colorScheme = baseScheme.withAccent(
+                accent = accentColor,
+                dark = darkTheme,
+                editorialDefaultRed = visualConfig.isEditorialMinimal,
+            ),
             typography = when (font) {
                 AppFont.DEFAULT -> BitChordTypography
                 AppFont.LEGACY -> LegacyTypography

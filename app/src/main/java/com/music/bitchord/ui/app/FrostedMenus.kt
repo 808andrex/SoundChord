@@ -883,9 +883,22 @@ internal fun BitChordChrome(
             } else null,
             actions = {
                 if (state.route == AppRoute.ListenTogether) {
+                    val pillShape = RoundedCornerShape(20.dp)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        modifier = Modifier
+                            .then(
+                                if (visualConfig.isEditorialMinimal) {
+                                    Modifier
+                                        .padding(end = 4.dp)
+                                        .clip(pillShape)
+                                        .background(visualConfig.editorialBackground)
+                                        .border(0.5.dp, visualConfig.editorialDivider, pillShape)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                } else {
+                                    Modifier.padding(horizontal = 8.dp)
+                                },
+                            ),
                     ) {
                         when (val serverState = state.partyServerStatus) {
                             is ServerConnectionState.CustomFallback -> {
@@ -1170,11 +1183,13 @@ internal fun BitChordChrome(
             )
         }
 
-        BottomFadeScrim(
-            withMiniPlayer = state.playerSong != null,
-            pageColor = chromePageColor,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        if (!visualConfig.isEditorialMinimal) {
+            BottomFadeScrim(
+                withMiniPlayer = state.playerSong != null,
+                pageColor = chromePageColor,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
 
         FloatingBarsTapGuard(
             barsHeight = { floatingBarsHeight.intValue },

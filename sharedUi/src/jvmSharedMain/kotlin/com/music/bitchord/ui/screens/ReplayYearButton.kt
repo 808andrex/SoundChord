@@ -1,10 +1,12 @@
 package com.music.bitchord.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,10 +18,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -45,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.rememberArtworkColors
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.max
@@ -88,8 +94,68 @@ class ReplayYearBadge(
  */
 @Composable
 fun ReplayYearButton(badge: ReplayYearBadge, height: Dp, modifier: Modifier = Modifier) {
-    val reduceMotion by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val reduceMotionSetting by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceMotion = reduceMotionSetting || visualConfig.reduceMotion
     val glyphs = remember(badge.year) { "REPLAY'" + (badge.year % 100).toString().padStart(2, '0') }
+
+    if (visualConfig.isEditorialMinimal) {
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val press by animateFloatAsState(
+            targetValue = if (pressed && !reduceMotion) 0.96f else 1f,
+            animationSpec = tween(200, easing = FastOutSlowInEasing),
+            label = "editorial-replay-year-press",
+        )
+        val haptics = LocalHapticFeedback.current
+        val fontSize = with(LocalDensity.current) { (height * 0.46f).toSp() }
+        val pillShape = RoundedCornerShape(20.dp)
+
+        Row(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = press
+                    scaleY = press
+                }
+                .height(height)
+                .clip(pillShape)
+                .background(visualConfig.editorialBackground)
+                .border(0.5.dp, visualConfig.editorialDivider, pillShape)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    badge.onOpen()
+                }
+                .semantics { contentDescription = badge.contentDescription }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Text(
+                text = glyphs,
+                style = TextStyle(
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Bold,
+                    color = visualConfig.editorialOnBackground,
+                    lineHeight = fontSize,
+                ),
+                maxLines = 1,
+            )
+            Icon(
+                imageVector = Icons.Rounded.NorthEast,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(height * 0.48f),
+            )
+        }
+        return
+    }
+
     val fill = pillColor(rememberArtworkColors(badge.artworkUrl).colors)
 
     // Time into the roll-in and the roll-out, in ms.

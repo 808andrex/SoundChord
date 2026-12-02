@@ -4,8 +4,14 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -252,19 +260,59 @@ fun ReplayYearHeroCard(
     cardHeight: androidx.compose.ui.unit.Dp = HERO_CARD_HEIGHT,
     cardShape: RoundedCornerShape = HeroCardShape,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val resolvedShape = if (visualConfig.isEditorialMinimal) RoundedCornerShape(20.dp) else cardShape
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && visualConfig.isEditorialMinimal && !visualConfig.reduceMotion) 0.985f else 1f,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "replayHeroPressScale",
+    )
     Box(
         modifier = modifier
             .height(cardHeight)
-            .clip(cardShape)
-            .thumbnailBorder(cardShape)
-            .background(Color(0xFFFF6B00))
-            .clickable(onClick = onClick),
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(resolvedShape)
+            .then(
+                if (visualConfig.isEditorialMinimal) {
+                    Modifier.border(0.5.dp, visualConfig.editorialDivider, resolvedShape)
+                } else {
+                    Modifier.thumbnailBorder(resolvedShape)
+                },
+            )
+            .background(
+                if (visualConfig.isEditorialMinimal && visualConfig.reduceMotion) {
+                    Color(0xFF141416)
+                } else {
+                    Color(0xFFFF6B00)
+                },
+            )
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
-        OrganicFluidBackground(
-            modifier = Modifier.fillMaxSize(),
-            colors = colors,
-            animationSpeed = animationSpeed,
-        )
+        if (visualConfig.isEditorialMinimal && visualConfig.reduceMotion) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primary,
+                                Color(0xFF161618),
+                            ),
+                        ),
+                    ),
+            )
+        } else {
+            OrganicFluidBackground(
+                modifier = Modifier.fillMaxSize(),
+                colors = colors,
+                animationSpeed = animationSpeed,
+            )
+        }
 
         // Warm-dark bottom contrast scrim so the 3-level editorial block stays crisp
         Box(
