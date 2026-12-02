@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import com.soundchord.features.editorial.data.AppleMusicEditorialItem
 import com.soundchord.features.editorial.data.AppleMusicEditorialRepository
 import com.soundchord.features.editorial.data.AppleMusicEditorialSong
 import com.soundchord.features.editorial.data.EditorialItemKind
+import com.soundchord.features.editorial.data.hasAnyValidContent
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistRepository
 import com.soundchord.features.playlistimport.data.AppleMusicTrack
 import kotlinx.coroutines.launch
@@ -68,16 +70,18 @@ fun ExploreChartsScreen(
     val topInset = contentPadding.calculateTopPadding()
     val bottomInset = contentPadding.calculateBottomPadding()
 
-    var currentFeed by remember(feed) { mutableStateOf(feed) }
+    val flowFeed by AppleMusicEditorialRepository.editorialFeedFlow.collectAsState()
+    val currentFeed = remember(flowFeed, feed) {
+        if (flowFeed.hasAnyValidContent()) flowFeed else feed
+    }
     var resolvingId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        if (currentFeed.topSongs.isEmpty() || currentFeed.topAlbums.isEmpty() || currentFeed.dailyTop100.isEmpty()) {
-            val fresh = AppleMusicEditorialRepository.getEditorialFeed(forceRefresh = currentFeed.topAlbums.isEmpty() || currentFeed.topSongs.isEmpty())
-            if (fresh.heroItems.isNotEmpty() || fresh.topSongs.isNotEmpty() || fresh.topAlbums.isNotEmpty() || fresh.dailyTop100.isNotEmpty()) {
-                currentFeed = fresh
-            }
+        if (currentFeed.topSongs.isEmpty() || currentFeed.topAlbums.isEmpty() || currentFeed.dailyTop100.isEmpty() || currentFeed.cityCharts.isEmpty()) {
+            AppleMusicEditorialRepository.getEditorialFeed(
+                forceRefresh = currentFeed.topAlbums.isEmpty() || currentFeed.topSongs.isEmpty() || currentFeed.dailyTop100.isEmpty(),
+            )
         }
     }
 
@@ -117,6 +121,10 @@ fun ExploreChartsScreen(
                 onSongMenu?.invoke(resolved)
             }
         }
+    }
+
+    val prioritizedDailyTop100 = remember(currentFeed.dailyTop100) {
+        AppleMusicEditorialRepository.prioritizeDailyTop100(currentFeed.dailyTop100)
     }
 
     Column(
@@ -172,7 +180,7 @@ fun ExploreChartsScreen(
             }
 
             // 3. Top 100 de hoy (Carrusel horizontal de hasta 15 playlists Top 100, deduplicado estrictamente)
-            val top100Playlists = currentFeed.dailyTop100
+            val top100Playlists = prioritizedDailyTop100
                 .filter { it.id.isNotBlank() && !it.thumbnailUrl.isNullOrBlank() && it.thumbnailUrl.startsWith("https://") }
                 .distinctBy { it.id }
                 .take(15)

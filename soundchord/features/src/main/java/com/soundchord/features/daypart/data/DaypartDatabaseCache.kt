@@ -199,7 +199,12 @@ class DaypartDatabaseCache private constructor(context: Context) :
             val dbHelper = instance ?: return
             runCatching {
                 val db = dbHelper.writableDatabase
-                db.delete(TABLE_NAME, "$COL_DAYPART_KEY LIKE '%_%' AND $COL_DAYPART_KEY NOT LIKE ?", arrayOf("%_$currentDate"))
+                // Only prune dated daypart entries (e.g. "v3_..._YYYY-MM-DD"), never standalone pinned keys
+                db.delete(
+                    TABLE_NAME,
+                    "$COL_DAYPART_KEY LIKE 'v%_%' AND $COL_DAYPART_KEY NOT LIKE ?",
+                    arrayOf("%_$currentDate"),
+                )
             }
         }
 

@@ -1,6 +1,9 @@
 package com.music.bitchord.ui
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.bitchord.R
@@ -32,11 +35,14 @@ import kotlin.coroutines.cancellation.CancellationException
 import com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX
 import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
+import com.soundchord.features.daypart.data.DaypartRepository
 import com.soundchord.features.editorial.data.AppleMusicEditorialRepository
 import com.soundchord.features.editorial.data.AlbumRelatedDatabaseCache
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
+import com.soundchord.features.home.data.HomeHybridDatabaseCache
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistClient
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistRepository
+import com.music.bitchord.ui.screens.NativeHomeShelvesHolder
 import com.music.bitchord.data.canvas.PlaylistMotionStore
 import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.data.backup.DriveBackup
@@ -61,6 +67,7 @@ import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.model.LibraryPage
@@ -72,6 +79,7 @@ import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
 import com.music.bitchord.data.model.SubscriptionState
@@ -152,8 +160,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var homeContinuation: String? = null
 
-    /** Titles already on screen, so a later page can't repeat a shelf. */
+    /** Titles already on screen from fresh responses in the current Home load. */
     private val homeSeenTitles = mutableSetOf<String>()
+    private var homeCachedBaseline: List<HomeShelf> = emptyList()
+    private val homeFreshAccumulator = mutableListOf<HomeShelf>()
+    private var homeContinuationFailures = 0
+    private var homeEmptyContinuationHops = 0
+    private var networkCountrySyncJob: Job? = null
+    private var networkCountryCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var lastKnownVpnActive: Boolean? = null
+    @Volatile
+    private var lastKnownNetworkHandle: Long? = null
 
     private val _homeLoadingMore = MutableStateFlow(false)
 
@@ -2278,9 +2296,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         AppleMusicEditorialRepository.init(appContext)
+        HomeHybridDatabaseCache.init(appContext)
+        registerNetworkCountryObserver(appContext)
         viewModelScope.launch(Dispatchers.IO) {
             if (!AppSettings.hideHomeEditorial.value) {
-                runCatching { AppleMusicEditorialRepository.getEditorialFeed() }
+                runCatching {
+                    AppleMusicEditorialRepository.detectNetworkCountryFromIp(force = true)
+                    AppleMusicEditorialRepository.getEditorialFeed()
+                }
             }
         }
         com.music.bitchord.data.PlaylistCovers.init(appContext)
@@ -2436,8 +2459,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (feed == Feed.LIBRARY) loadPlaylists()
         viewModelScope.launch {
             when (feed) {
-                Feed.HOME -> refreshHome(identity)
-                Feed.EXPLORE -> fetchExplore()
+                Feed.HOME -> {
+                    launch(Dispatchers.IO) {
+                        if (!AppSettings.hideHomeEditorial.value) {
+                            runCatching { AppleMusicEditorialRepository.syncNetworkCountryAndTop100(forceProbe = true) }
+                        }
+                    }
+                    refreshHome(identity)
+                }
+                Feed.EXPLORE -> coroutineScope {
+                    launch(Dispatchers.IO) {
+                        if (!AppSettings.hideHomeEditorial.value) {
+                            runCatching { AppleMusicEditorialRepository.syncNetworkCountryAndTop100(forceProbe = true) }
+                        }
+                    }
+                    fetchExplore()
+                }
                 Feed.RADIO -> Unit // Radio's feature ViewModels refresh their own repositories.
                 Feed.LIBRARY -> fetchLibrary(identity)
             }
@@ -2456,6 +2493,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Call when the Explore tab becomes visible; loads it the first time. */
     fun onExploreShown() {
         if (!exploreRequested) loadExplore()
+    }
+
+    /**
+     * Watches active network / VPN changes (e.g. connecting or disconnecting Proton VPN)
+     * and triggers a debounced IP geolocation re-check so `Top 100 diario` updates its
+     * second slot (`index 1`) automatically without polling on every tab visit.
+     */
+    private fun registerNetworkCountryObserver(appContext: Application) {
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        val initialNet = cm.activeNetwork
+        lastKnownNetworkHandle = initialNet?.networkHandle
+        lastKnownVpnActive = initialNet?.let { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+
+        fun scheduleCountryRefresh() {
+            if (AppSettings.hideHomeEditorial.value) return
+            AppleMusicEditorialRepository.invalidateNetworkCountry()
+            networkCountrySyncJob?.cancel()
+            networkCountrySyncJob = viewModelScope.launch(Dispatchers.IO) {
+                // Short settle delay so the VPN tunnel / routing table finishes switching
+                delay(1_200L)
+                runCatching { AppleMusicEditorialRepository.syncNetworkCountryAndTop100(forceProbe = true) }
+            }
+        }
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val handle = network.networkHandle
+                val vpn = runCatching {
+                    cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                }.getOrNull()
+                if (handle != lastKnownNetworkHandle || vpn != lastKnownVpnActive) {
+                    lastKnownNetworkHandle = handle
+                    lastKnownVpnActive = vpn
+                    scheduleCountryRefresh()
+                }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                val vpn = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                if (lastKnownVpnActive != null && vpn != lastKnownVpnActive) {
+                    lastKnownVpnActive = vpn
+                    lastKnownNetworkHandle = network.networkHandle
+                    scheduleCountryRefresh()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (network.networkHandle == lastKnownNetworkHandle) {
+                    lastKnownNetworkHandle = null
+                    lastKnownVpnActive = false
+                    scheduleCountryRefresh()
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCountryCallback = callback
+        }
     }
 
     private suspend fun fetchExplore() {
@@ -2529,43 +2624,110 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         navigator.onDetailStackShrunk(0)
     }
 
+    /** Stable per-account cache key available synchronously on cold start. */
+    fun currentHomeCacheKey(): String = DaypartRepository.resolveAccountHash(listenerKey())
+
     fun loadHome() {
         val identity = listenerKey()
+        val accountKey = DaypartRepository.resolveAccountHash(identity)
         val generation = homeLoadGeneration.incrementAndGet()
-        _home.value = UiState.Loading
         homeContinuation = null
+        homeContinuationFailures = 0
+        homeEmptyContinuationHops = 0
         homeSeenTitles.clear()
+        homeFreshAccumulator.clear()
         _homeLoadingMore.value = false
         _homeRecentlyPlayedLoading.value = false
-        // The core feed plus one browse per supplement.
+
+        // Stale-While-Revalidate cold start: immediately hydrate cached native Home shelves
+        // and the last valid 4×4 "Mixes de canciones" from SQLite (0ms, no blank screen).
+        val cachedNative = HomeHybridDatabaseCache.getNativeShelves(accountKey)
+        val pinnedSnapshot = HomeHybridDatabaseCache.getPinnedSnapshot(accountKey)
+        NativeHomeShelvesHolder.lastValidSongMixes = pinnedSnapshot.songMixes
+        NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = pinnedSnapshot.discoveriesFavorites
+        NativeHomeShelvesHolder.lastValidDailyDiscovery = pinnedSnapshot.dailyDiscovery
+        NativeHomeShelvesHolder.lastValidForgottenFavorites = pinnedSnapshot.forgottenFavorites
+
+        homeCachedBaseline = cachedNative
+        if (cachedNative.isNotEmpty()) {
+            _home.value = UiState.Success(withPlaylistCovers(cachedNative))
+        } else {
+            _home.value = UiState.Loading
+        }
+
+        // The core feed (including auto-continuation for Mixes de canciones) plus one browse per supplement.
         _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
         loadTopPicks(identity, rebuild = false)
         viewModelScope.launch {
             launch {
                 try {
-                    YtMusicRepository.home()
-                        .onSuccess { feed ->
-                            if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
-                            homeContinuation = feed.continuation
-                            publishHomeShelves(feed.shelves)
-                        }
-                        .onFailure { failure ->
-                            if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
-                                _home.value = UiState.Error(failure.friendly())
+                    val firstPage = withTimeoutOrNull(12_000L) { YtMusicRepository.home() }
+                    firstPage?.onSuccess { feed ->
+                        if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
+                        homeContinuation = feed.continuation
+                        publishHomeShelves(feed.shelves, accountKey = accountKey)
+
+                        // Proactively resolve up to 2 Home continuation pages so "Mixes de canciones"
+                        // (4×4) and lower native shelves arrive reliably without manual reload or scrolling.
+                        var nextToken = feed.continuation
+                        var autoPages = 0
+                        while (nextToken != null && autoPages < 2 && isCurrentHomeLoad(identity, generation)) {
+                            val currentShelves = (_home.value as? UiState.Success)?.data.orEmpty()
+                            val currentSongMixes = HomeHybridDatabaseCache.extractValidSongMixesShelf(currentShelves)
+                            val hasFullSongMixes = currentSongMixes != null &&
+                                currentSongMixes.items.size >= HomeHybridDatabaseCache.SONG_MIXES_MAX_ITEMS
+                            if (hasFullSongMixes && currentShelves.size >= 8) break
+
+                            val pageResult = fetchHomeContinuationWithRetry(nextToken)
+                            if (!isCurrentHomeLoad(identity, generation)) break
+                            val contFeed = pageResult?.getOrNull() ?: break
+                            val added = publishHomeShelves(contFeed.shelves, accountKey = accountKey)
+                            val advancedToken = contFeed.continuation?.takeIf { it != nextToken }
+                            if (added.isEmpty() && advancedToken == null) {
+                                homeContinuation = null
+                                break
                             }
+                            homeContinuation = advancedToken
+                            nextToken = advancedToken
+                            autoPages++
                         }
+
+                        // Enrich "Mixes de canciones" up to 20 unique tracks (5 full columns × 4 rows)
+                        // whenever YouTube Music returned fewer than 20 clean tracks.
+                        if (isCurrentHomeLoad(identity, generation)) {
+                            val snapshot = (_home.value as? UiState.Success)?.data.orEmpty()
+                            enrichSongMixesToTarget(
+                                accountKey = accountKey,
+                                shelves = snapshot,
+                                identity = identity,
+                                generation = generation,
+                            )
+                        }
+                    }?.onFailure { failure ->
+                        if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
+                            _home.value = UiState.Error(failure.friendly())
+                        }
+                    } ?: run {
+                        if (isCurrentHomeLoad(identity, generation) && _home.value !is UiState.Success) {
+                            _home.value = UiState.Error(text(R.string.something_went_wrong))
+                        }
+                    }
                 } finally {
-                    homeShelfRequestSettled(identity, generation)
+                    homeShelfRequestSettled(identity, generation, accountKey)
                 }
             }
             YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
                 launch {
                     try {
-                        YtMusicRepository.homeSupplement(browseId).onSuccess { shelves ->
-                            if (isCurrentHomeLoad(identity, generation)) publishHomeShelves(shelves)
+                        withTimeoutOrNull(10_000L) {
+                            YtMusicRepository.homeSupplement(browseId)
+                        }?.onSuccess { shelves ->
+                            if (isCurrentHomeLoad(identity, generation)) {
+                                publishHomeShelves(shelves, accountKey = accountKey)
+                            }
                         }
                     } finally {
-                        homeShelfRequestSettled(identity, generation)
+                        homeShelfRequestSettled(identity, generation, accountKey)
                     }
                 }
             }
@@ -2704,43 +2866,312 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * One of the parallel first-page requests has finished. Ignored once a newer
      * load has taken over, which has already reset the count for its own fan-out.
      */
-    private fun homeShelfRequestSettled(identity: String?, generation: Long) {
+    private fun homeShelfRequestSettled(
+        identity: String?,
+        generation: Long,
+        accountKey: String = DaypartRepository.resolveAccountHash(identity),
+    ) {
         if (!isCurrentHomeLoad(identity, generation)) return
-        _homePendingShelves.value = (_homePendingShelves.value - 1).coerceAtLeast(0)
+        val remaining = (_homePendingShelves.value - 1).coerceAtLeast(0)
+        _homePendingShelves.value = remaining
+        if (remaining == 0 && homeFreshAccumulator.isNotEmpty()) {
+            val snapshot = (_home.value as? UiState.Success)?.data.orEmpty()
+            if (snapshot.isNotEmpty()) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    HomeHybridDatabaseCache.putNativeShelves(accountKey, snapshot)
+                }
+            }
+        }
     }
 
     private fun isCurrentHomeLoad(identity: String?, generation: Long) =
         identity == listenerKey() && generation == homeLoadGeneration.get()
 
-    private fun publishHomeShelves(shelves: List<HomeShelf>, prepend: Boolean = false) {
-        val existing = (_home.value as? UiState.Success)?.data.orEmpty()
+    private fun publishHomeShelves(
+        shelves: List<HomeShelf>,
+        prepend: Boolean = false,
+        accountKey: String = currentHomeCacheKey(),
+    ): List<HomeShelf> {
+        val added: List<HomeShelf>
         if (prepend) {
-            // YouTube's core home can also contain a stale "Recently played"
-            // shelf. The dedicated history endpoint wins and replaces it.
             val replacing = shelves.map { it.title.lowercase(Locale.ROOT) }.toSet()
             homeSeenTitles.addAll(replacing)
-            _home.value = UiState.Success(withPlaylistCovers(shelves) + existing.filterNot {
-                it.title.lowercase(Locale.ROOT) in replacing
-            })
-            return
+            val kept = homeFreshAccumulator.filterNot { it.title.lowercase(Locale.ROOT) in replacing }
+            homeFreshAccumulator.clear()
+            homeFreshAccumulator.addAll(shelves)
+            homeFreshAccumulator.addAll(kept)
+            added = shelves
+        } else {
+            added = shelves.withoutRepeatsOf(homeFreshAccumulator)
+                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
+            if (added.isNotEmpty()) {
+                homeFreshAccumulator.addAll(added)
+            }
         }
-        val added = shelves.withoutRepeatsOf(existing)
-            .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-        if (added.isNotEmpty()) _home.value = UiState.Success(withPlaylistCovers(existing + added))
+
+        if (added.isEmpty() && _home.value is UiState.Success) {
+            return emptyList()
+        }
+
+        // Merge fresh shelves ahead of any not-yet-refreshed cached baseline shelves so no
+        // section disappears or flickers while parallel requests / continuations settle.
+        val cachedTail = if (homeCachedBaseline.isNotEmpty()) {
+            homeCachedBaseline
+                .withoutRepeatsOf(homeFreshAccumulator)
+                .filterNot { it.title.lowercase(Locale.ROOT) in homeSeenTitles }
+        } else {
+            emptyList()
+        }
+        val combined = homeFreshAccumulator + cachedTail
+        if (combined.isNotEmpty()) {
+            _home.value = UiState.Success(withPlaylistCovers(combined))
+            // Persist valid "Mixes de canciones" (4×4) immediately as soon as it lands
+            val freshSongMixes = HomeHybridDatabaseCache.extractValidSongMixesShelf(homeFreshAccumulator)
+            if (freshSongMixes != null) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    HomeHybridDatabaseCache.putSongMixes(accountKey, freshSongMixes)
+                }
+            }
+        }
+        return added
     }
 
-    /** Refreshes the core feed without blanking the current Play page first. */
+    /**
+     * Fetches a Home continuation page with timeout and a single backoff retry on transient
+     * network errors so continuation resolution never hangs or drops silently.
+     */
+    private suspend fun fetchHomeContinuationWithRetry(token: String): Result<HomeFeed>? {
+        val first = withTimeoutOrNull(8_000L) { YtMusicRepository.moreHome(token) }
+        if (first != null && first.isSuccess) return first
+        delay(350L)
+        return withTimeoutOrNull(8_000L) { YtMusicRepository.moreHome(token) } ?: first
+    }
+
+    /**
+     * Ensures "Mixes de canciones" has up to 20 unique, clean songs (5 complete columns × 4 rows)
+     * by topping up short YouTube Music responses (e.g. 10 tracks) using personalized radio mixes,
+     * Quick Picks, and recent listening history from [ListeningStats] / [YtMusicRepository].
+     * Always persists and publishes an exact multiple of 4 (never leaving partial/empty rows).
+     */
+    private suspend fun enrichSongMixesToTarget(
+        accountKey: String,
+        shelves: List<HomeShelf>,
+        identity: String?,
+        generation: Long? = null,
+    ) {
+        val target = HomeHybridDatabaseCache.SONG_MIXES_MAX_ITEMS
+        val (sourceShelf, rawOriginalTracks) = HomeHybridDatabaseCache.extractRawSongMixesCandidate(shelves)
+        if (rawOriginalTracks.size >= target) {
+            // Already has 20+ clean tracks: persist the full 20-track normalized shelf
+            val full = HomeHybridDatabaseCache.mergeSongMixesItems(
+                base = sourceShelf ?: HomeShelf(title = text(R.string.shelf_song_mixes), items = emptyList(), layout = ShelfLayout.LIST),
+                extraTracks = rawOriginalTracks,
+            )
+            if (full != null) {
+                NativeHomeShelvesHolder.lastValidSongMixes = full
+                withContext(Dispatchers.IO) { HomeHybridDatabaseCache.putSongMixes(accountKey, full) }
+            }
+            return
+        }
+
+        val collected = mutableListOf<ShelfItem>()
+        val seenVideoIds = mutableSetOf<String>()
+        val seenTrackKeys = mutableSetOf<String>()
+
+        fun addCandidate(item: ShelfItem) {
+            if (collected.size >= target) return
+            if (!HomeHybridDatabaseCache.isCleanSongMixTrack(item)) return
+            val vid = item.videoId ?: return
+            val key = "${item.title.trim().lowercase(Locale.ROOT)}:${item.subtitle.trim().lowercase(Locale.ROOT)}"
+            if (seenVideoIds.add(vid) && seenTrackKeys.add(key)) {
+                collected.add(item)
+            }
+        }
+
+        fun Song.toCleanShelfItem(): ShelfItem = ShelfItem(
+            title = title,
+            subtitle = artist,
+            thumbnailUrl = thumbnailUrl,
+            videoId = videoId,
+            browseId = null,
+            isVideo = isVideo,
+        )
+
+        rawOriginalTracks.forEach(::addCandidate)
+
+        // Gather seed songs for personalized radio expansion (original mixes -> Replay stats -> Home tracks)
+        val recentStatsSongs = withContext(Dispatchers.IO) {
+            val monthSongs = runCatching { ListeningStats.summary(ReplayPeriod.THIS_MONTH).songs.map { it.song } }
+                .getOrDefault(emptyList())
+            val allTimeSongs = if (monthSongs.size < 10) {
+                runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME).songs.map { it.song } }
+                    .getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            (monthSongs + allTimeSongs).distinctBy { it.videoId }
+        }
+
+        val homeFallbackSeeds = shelves
+            .flatMap { it.items }
+            .filter { HomeHybridDatabaseCache.isCleanSongMixTrack(it) }
+            .mapNotNull { it.videoId }
+
+        val seedIds = (
+            rawOriginalTracks.mapNotNull { it.videoId } +
+                recentStatsSongs.map { it.videoId } +
+                homeFallbackSeeds
+            ).distinct()
+
+        // 1. Personalized YouTube Music radio mix from primary seed track
+        if (collected.size < target) {
+            val primarySeed = seedIds.firstOrNull()
+            if (primarySeed != null) {
+                val radioSongs = withTimeoutOrNull(6_000L) {
+                    YtMusicRepository.radio(primarySeed, preferVideo = false)
+                }?.getOrNull().orEmpty()
+                radioSongs.forEach { addCandidate(it.toCleanShelfItem()) }
+            }
+        }
+
+        // 2. YouTube Music Quick Picks discovery tracks
+        if (collected.size < target) {
+            val qpSongs = withTimeoutOrNull(6_000L) {
+                YtMusicRepository.quickPicks(excludeSongIds = seenVideoIds.toSet())
+            }?.getOrNull().orEmpty()
+            qpSongs.forEach { addCandidate(it.toCleanShelfItem()) }
+        }
+
+        // 3. Second radio seed if still below 20 unique songs
+        if (collected.size < target) {
+            val secondarySeed = seedIds.drop(1).firstOrNull()
+            if (secondarySeed != null) {
+                val radioSongs = withTimeoutOrNull(5_000L) {
+                    YtMusicRepository.radio(secondarySeed, preferVideo = false)
+                }?.getOrNull().orEmpty()
+                radioSongs.forEach { addCandidate(it.toCleanShelfItem()) }
+            }
+        }
+
+        // 4. User's recent listening history (ListeningStats + YtMusicRepository.recentHistory)
+        if (collected.size < target) {
+            recentStatsSongs.forEach { addCandidate(it.toCleanShelfItem()) }
+        }
+        if (collected.size < target) {
+            val ytRecent = withTimeoutOrNull(5_000L) { YtMusicRepository.recentHistory() }?.getOrNull().orEmpty()
+            ytRecent.forEach { addCandidate(it.toCleanShelfItem()) }
+        }
+
+        // 5. Fallback to previously cached valid Song Mixes tracks if network was partially offline
+        if (collected.size < target) {
+            val prevCached = withContext(Dispatchers.IO) { HomeHybridDatabaseCache.getSongMixes(accountKey) }
+            prevCached?.items?.forEach(::addCandidate)
+        }
+
+        if (identity != listenerKey()) return
+        if (generation != null && generation != homeLoadGeneration.get()) return
+
+        val baseShelf = sourceShelf ?: HomeShelf(
+            title = text(R.string.shelf_song_mixes),
+            items = emptyList(),
+            layout = ShelfLayout.LIST,
+        )
+        val enriched = HomeHybridDatabaseCache.mergeSongMixesItems(baseShelf, collected) ?: return
+
+        NativeHomeShelvesHolder.lastValidSongMixes = enriched
+        withContext(Dispatchers.IO) {
+            HomeHybridDatabaseCache.putSongMixes(accountKey, enriched)
+        }
+
+        // Replace/inject the enriched 20-track shelf in _home so HomeScreen & native cache stay in sync
+        val currentState = (_home.value as? UiState.Success)?.data ?: return
+        val updatedShelves = if (sourceShelf != null) {
+            var replaced = false
+            currentState.map { shelf ->
+                if (!replaced && shelf.title.equals(sourceShelf.title, ignoreCase = true) && shelf.layout == sourceShelf.layout) {
+                    replaced = true
+                    enriched
+                } else {
+                    shelf
+                }
+            }.let { list -> if (replaced) list else list + enriched }
+        } else {
+            val existingIdx = currentState.indexOfFirst { it.title.equals(enriched.title, ignoreCase = true) }
+            if (existingIdx >= 0) {
+                currentState.toMutableList().apply { this[existingIdx] = enriched }
+            } else {
+                currentState + enriched
+            }
+        }
+        _home.value = UiState.Success(withPlaylistCovers(updatedShelves))
+        withContext(Dispatchers.IO) {
+            HomeHybridDatabaseCache.putNativeShelves(accountKey, updatedShelves)
+        }
+    }
+
+    /** Refreshes the core feed, supplements, and initial continuation in place without blanking. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
-        // Top Picks keeps to its hour; a pull refreshes the feed, not the
-        // picks, unless the hour has already turned over.
+        val accountKey = DaypartRepository.resolveAccountHash(identity)
         if (topPicksJob?.isActive != true) loadTopPicks(identity, rebuild = false)
-        YtMusicRepository.home().onSuccess { feed ->
-            if (identity != listenerKey()) return@onSuccess
-            homeContinuation = feed.continuation
+
+        val coreDeferred = async { withTimeoutOrNull(12_000L) { YtMusicRepository.home() } }
+        val supplementDeferreds = YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.map { browseId ->
+            async { withTimeoutOrNull(10_000L) { YtMusicRepository.homeSupplement(browseId) } }
+        }
+
+        val coreResult = coreDeferred.await()
+        val supplementLists = supplementDeferreds.mapNotNull { it.await()?.getOrNull() }
+        if (identity != listenerKey()) return@coroutineScope
+
+        val coreFeed = coreResult?.getOrNull()
+        val freshList = mutableListOf<HomeShelf>()
+        val freshTitles = mutableSetOf<String>()
+        fun absorb(incoming: List<HomeShelf>) {
+            incoming.withoutRepeatsOf(freshList)
+                .filter { freshTitles.add(it.title.lowercase(Locale.ROOT)) }
+                .let { freshList.addAll(it) }
+        }
+
+        if (coreFeed != null) {
+            absorb(coreFeed.shelves)
+            var nextToken = coreFeed.continuation
+            var autoPages = 0
+            while (nextToken != null && autoPages < 2 && identity == listenerKey()) {
+                val mixes = HomeHybridDatabaseCache.extractValidSongMixesShelf(freshList)
+                val hasFullMixes = mixes != null && mixes.items.size >= HomeHybridDatabaseCache.SONG_MIXES_MAX_ITEMS
+                if (hasFullMixes && freshList.size >= 8) break
+                val contFeed = fetchHomeContinuationWithRetry(nextToken)?.getOrNull() ?: break
+                absorb(contFeed.shelves)
+                val advanced = contFeed.continuation?.takeIf { it != nextToken }
+                nextToken = advanced
+                autoPages++
+            }
+            homeContinuation = nextToken
+            homeContinuationFailures = 0
+            homeEmptyContinuationHops = 0
+        }
+        supplementLists.forEach(::absorb)
+
+        if (freshList.isNotEmpty()) {
+            val previous = (_home.value as? UiState.Success)?.data.orEmpty()
+            homeCachedBaseline = previous
             homeSeenTitles.clear()
-            val shelves = feed.shelves.withoutRepeatsOf(emptyList())
-                .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-            if (shelves.isNotEmpty()) _home.value = UiState.Success(withPlaylistCovers(shelves))
+            homeSeenTitles.addAll(freshTitles)
+            homeFreshAccumulator.clear()
+            homeFreshAccumulator.addAll(freshList)
+            val preservedTail = previous
+                .withoutRepeatsOf(freshList)
+                .filterNot { it.title.lowercase(Locale.ROOT) in freshTitles }
+            val merged = freshList + preservedTail
+            _home.value = UiState.Success(withPlaylistCovers(merged))
+            withContext(Dispatchers.IO) {
+                HomeHybridDatabaseCache.putNativeShelves(accountKey, merged)
+            }
+            enrichSongMixesToTarget(
+                accountKey = accountKey,
+                shelves = merged,
+                identity = identity,
+            )
         }
     }
 
@@ -2753,21 +3184,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val token = homeContinuation ?: return
         if (_homeLoadingMore.value) return
         val identity = listenerKey()
+        val accountKey = DaypartRepository.resolveAccountHash(identity)
         _homeLoadingMore.value = true
         viewModelScope.launch {
-            YtMusicRepository.moreHome(token).onSuccess { feed ->
-                if (identity == listenerKey()) {
-                    val existing = (_home.value as? UiState.Success)?.data ?: emptyList()
-                    val added = feed.shelves.withoutRepeatsOf(existing)
-                        .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-                    // A page with nothing new signals the feed has looped back on
-                    // itself rather than run dry with a token still attached —
-                    // treat it the same as exhausted so scrolling can't spin here.
-                    homeContinuation = feed.continuation.takeIf { added.isNotEmpty() }
-                    if (added.isNotEmpty()) _home.value = UiState.Success(withPlaylistCovers(existing + added))
+            try {
+                val result = fetchHomeContinuationWithRetry(token)
+                if (identity != listenerKey()) return@launch
+                if (result != null && result.isSuccess) {
+                    homeContinuationFailures = 0
+                    val feed = result.getOrThrow()
+                    val added = publishHomeShelves(feed.shelves, accountKey = accountKey)
+                    val nextToken = feed.continuation?.takeIf { it != token }
+                    if (added.isNotEmpty()) {
+                        homeEmptyContinuationHops = 0
+                        homeContinuation = nextToken
+                        val snapshot = (_home.value as? UiState.Success)?.data.orEmpty()
+                        if (snapshot.isNotEmpty()) {
+                            withContext(Dispatchers.IO) {
+                                HomeHybridDatabaseCache.putNativeShelves(accountKey, snapshot)
+                            }
+                        }
+                    } else if (nextToken != null && homeEmptyContinuationHops < 1) {
+                        // Allow one empty-after-dedupe hop (e.g. a page duplicating a supplement)
+                        // before treating the feed as exhausted.
+                        homeEmptyContinuationHops++
+                        homeContinuation = nextToken
+                    } else {
+                        homeContinuation = null
+                    }
+                } else {
+                    homeContinuationFailures++
+                    if (homeContinuationFailures >= 2) {
+                        homeContinuation = null
+                    }
                 }
+            } finally {
+                if (identity == listenerKey()) _homeLoadingMore.value = false
             }
-            if (identity == listenerKey()) _homeLoadingMore.value = false
         }
     }
 
@@ -5699,6 +6152,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _songMenu.value = null
         _library.value = UiState.Loading
         _history.value = UiState.Loading
+        NativeHomeShelvesHolder.clear()
         if (restoreCached) listenerCache[listenerKey()]?.let { cached ->
             _account.value = cached.account
             _library.value = cached.library
@@ -5761,6 +6215,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _playlistOwned.value = emptyMap()
         ownershipInFlight.clear()
         _songMenu.value = null
+        NativeHomeShelvesHolder.clear()
         loadHome()
     }
 
@@ -5773,6 +6228,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun text(id: Int): String = getApplication<Application>().getString(id)
+
+    override fun onCleared() {
+        super.onCleared()
+        networkCountrySyncJob?.cancel()
+        networkCountryCallback?.let { cb ->
+            runCatching {
+                getApplication<Application>()
+                    .getSystemService(ConnectivityManager::class.java)
+                    ?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCountryCallback = null
+    }
 }
 
 /**

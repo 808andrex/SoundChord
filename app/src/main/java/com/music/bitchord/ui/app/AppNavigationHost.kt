@@ -34,9 +34,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import com.soundchord.features.daypart.data.DaypartRepository
-import com.soundchord.features.daypart.data.DaypartDatabaseCache
+import com.soundchord.features.home.data.HomeHybridDatabaseCache
 import com.soundchord.features.stations.data.StationsForYouRepository
 import com.soundchord.features.playlists.data.PlaylistsForYouRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.ui.screens.NativeHomeShelvesHolder
 import com.music.bitchord.data.model.ArtistRef
@@ -677,9 +679,11 @@ internal fun AppNavigationHost(
 ) {
     val context = LocalContext.current
     com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+    HomeHybridDatabaseCache.init(context)
     DaypartRepository.init(context)
     StationsForYouRepository.init(context)
     PlaylistsForYouRepository.init(context)
+    val homeCacheKey = viewModel.currentHomeCacheKey()
     val scope = rememberCoroutineScope()
     val radioSort = AppSettings.librarySort.collectAsStateWithLifecycle().value
     val radioListState = lists.radioListState ?: rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -704,10 +708,21 @@ internal fun AppNavigationHost(
             if (hideHomeEditorial) emptyList() else PlaylistsForYouRepository.getCachedPlaylists(identity = states.account?.name).orEmpty()
         )
     }
-    LaunchedEffect(Unit) {
-        val cachedSongMixes = DaypartDatabaseCache.get("home_song_mixes_shelf")?.firstOrNull()?.takeIf { it.items.size >= 4 }
-        if (cachedSongMixes != null) {
-            NativeHomeShelvesHolder.lastValidSongMixes = cachedSongMixes
+    LaunchedEffect(homeCacheKey) {
+        val snapshot = withContext(Dispatchers.IO) {
+            HomeHybridDatabaseCache.getPinnedSnapshot(homeCacheKey)
+        }
+        if (NativeHomeShelvesHolder.lastValidSongMixes == null && snapshot.songMixes != null) {
+            NativeHomeShelvesHolder.lastValidSongMixes = snapshot.songMixes
+        }
+        if (NativeHomeShelvesHolder.lastValidDiscoveriesFavorites == null && snapshot.discoveriesFavorites != null) {
+            NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = snapshot.discoveriesFavorites
+        }
+        if (NativeHomeShelvesHolder.lastValidDailyDiscovery == null && snapshot.dailyDiscovery != null) {
+            NativeHomeShelvesHolder.lastValidDailyDiscovery = snapshot.dailyDiscovery
+        }
+        if (NativeHomeShelvesHolder.lastValidForgottenFavorites == null && snapshot.forgottenFavorites != null) {
+            NativeHomeShelvesHolder.lastValidForgottenFavorites = snapshot.forgottenFavorites
         }
     }
     LaunchedEffect(hideHomeEditorial) {
@@ -721,6 +736,7 @@ internal fun AppNavigationHost(
             return@LaunchedEffect
         }
         com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+        HomeHybridDatabaseCache.init(context)
         DaypartRepository.init(context)
         StationsForYouRepository.init(context)
         PlaylistsForYouRepository.init(context)
@@ -743,17 +759,30 @@ internal fun AppNavigationHost(
     }
     LaunchedEffect(states.visibleHomeState, homeEditorialShelves, states.topPicks, states.account, states.historyState, states.libraryState, hideHomeEditorial) {
         val homeShelves = (states.visibleHomeState as? UiState.Success)?.data.orEmpty()
-        val songMixesCandidate = homeShelves.firstOrNull { s ->
-            s.layout == com.music.bitchord.data.model.ShelfLayout.LIST ||
-                s.title.contains("mix", ignoreCase = true) ||
-                s.title.contains("picks", ignoreCase = true)
-        }?.let { raw ->
-            val clean = raw.items.filter { !it.isVideo && it.videoId != null }
-            if (clean.size >= 4) raw.copy(items = clean) else null
-        }
+        val songMixesCandidate = HomeHybridDatabaseCache.extractValidSongMixesShelf(homeShelves)
         if (songMixesCandidate != null) {
-            DaypartDatabaseCache.put("home_song_mixes_shelf", listOf(songMixesCandidate))
-            NativeHomeShelvesHolder.lastValidSongMixes = songMixesCandidate
+            val persisted = withContext(Dispatchers.IO) {
+                HomeHybridDatabaseCache.putSongMixes(homeCacheKey, songMixesCandidate)
+                HomeHybridDatabaseCache.getSongMixes(homeCacheKey) ?: songMixesCandidate
+            }
+            NativeHomeShelvesHolder.lastValidSongMixes = persisted
+        }
+        // Persist other valid pinned native shelves alongside Song Mixes in the hybrid Home cache
+        val pinnedDiscoveries = NativeHomeShelvesHolder.lastValidDiscoveriesFavorites
+        val pinnedDaily = NativeHomeShelvesHolder.lastValidDailyDiscovery
+        val pinnedForgotten = NativeHomeShelvesHolder.lastValidForgottenFavorites
+        if (pinnedDiscoveries != null || pinnedDaily != null || pinnedForgotten != null) {
+            withContext(Dispatchers.IO) {
+                pinnedDiscoveries?.let {
+                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_DISCOVERIES_FAVORITES, it)
+                }
+                pinnedDaily?.let {
+                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_DAILY_DISCOVERY, it)
+                }
+                pinnedForgotten?.let {
+                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_FORGOTTEN_FAVORITES, it)
+                }
+            }
         }
         if (hideHomeEditorial) {
             daypartShelves = emptyList()

@@ -48,9 +48,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -105,6 +107,7 @@ private val HOME_TITLE_LIFT = 28.dp
 
 private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
+private const val SONG_MIXES_MAX_TRACKS = 20
 
 private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
     song ?: return { false }
@@ -127,12 +130,22 @@ object HomeScrollStateHolder {
     }
 }
 
-/** In-memory singleton store for native Home shelves across reloads and tab navigations */
+/**
+ * Compose-observable in-memory singleton store for native Home shelves across reloads,
+ * cold starts (hydrated synchronously from SQLite), and tab navigations.
+ */
 object NativeHomeShelvesHolder {
-    var lastValidDiscoveriesFavorites: HomeShelf? = null
-    var lastValidDailyDiscovery: HomeShelf? = null
-    var lastValidSongMixes: HomeShelf? = null
-    var lastValidForgottenFavorites: HomeShelf? = null
+    var lastValidDiscoveriesFavorites by mutableStateOf<HomeShelf?>(null)
+    var lastValidDailyDiscovery by mutableStateOf<HomeShelf?>(null)
+    var lastValidSongMixes by mutableStateOf<HomeShelf?>(null)
+    var lastValidForgottenFavorites by mutableStateOf<HomeShelf?>(null)
+
+    fun clear() {
+        lastValidDiscoveriesFavorites = null
+        lastValidDailyDiscovery = null
+        lastValidSongMixes = null
+        lastValidForgottenFavorites = null
+    }
 }
 
 private val KidsJunkTerms = listOf(
@@ -174,6 +187,7 @@ private fun isCleanMusicTrack(item: ShelfItem): Boolean {
 
 private fun isCleanIndividualSong(item: ShelfItem): Boolean {
     if (item.videoId.isNullOrBlank()) return false
+    if (item.title.isBlank()) return false
     if (item.isVideo) return false
     if (isViewCountSubtitle(item.subtitle)) return false
     if (isVideoTitle(item.title)) return false
@@ -365,27 +379,80 @@ fun HomeScreen(
             t == "imprescindibles" || t == "essentials" || t.contains("imprescindibles") || t.contains("essentials")
         }
     }
-    val songMixesShelf = remember(visibleShelves, albumsAndSinglesShelf, musicVideosShelf) {
-        val found = visibleShelves.firstOrNull { s ->
-            if (s.layout == ShelfLayout.VIDEO || s == albumsAndSinglesShelf || s == musicVideosShelf || s.isListenAgainShelf()) return@firstOrNull false
+    val cachedSongMixes = NativeHomeShelvesHolder.lastValidSongMixes
+    val songMixesMatch = remember(visibleShelves, albumsAndSinglesShelf, musicVideosShelf, cachedSongMixes) {
+        var bestSource: HomeShelf? = null
+        var bestNormalized: HomeShelf? = null
+        var bestScore = Int.MIN_VALUE
+
+        for (s in visibleShelves) {
+            if (s.layout == ShelfLayout.VIDEO || s == albumsAndSinglesShelf || s == musicVideosShelf || s.isListenAgainShelf()) continue
             val t = s.title.trim().lowercase(Locale.ROOT)
-            if (t.contains("video") || t.contains("vídeo") || t.contains("podcast") || t.contains("programa")) return@firstOrNull false
-            (s.layout == ShelfLayout.LIST ||
-                t.contains("mixed") || t.contains("quick") || t.contains("picks") ||
-                t.contains("mixes para ti") || t.contains("dành riêng") || t.contains("selección") ||
-                t.contains("song mix")) && s.items.any { isCleanMusicTrack(it) }
-        }?.let { raw ->
-            val cleanItems = raw.items.filter { isCleanMusicTrack(it) }
-            if (cleanItems.isNotEmpty()) raw.copy(items = cleanItems) else null
+            if (t.contains("video") || t.contains("vídeo") || t.contains("podcast") || t.contains("programa")) continue
+
+            val cleanTracks = s.items
+                .filter { isCleanIndividualSong(it) }
+                .distinctBy { it.videoId }
+                .distinctBy { "${it.title.trim().lowercase(Locale.ROOT)}:${it.subtitle.trim().lowercase(Locale.ROOT)}" }
+            if (cleanTracks.size < RECENT_TRACKS_PER_COLUMN) continue
+
+            val isSongMixTitle = t.contains("quick") || t.contains("picks") ||
+                t.contains("selección") || t.contains("seleccion") ||
+                t.contains("song mix") || t.contains("mixes de canciones") ||
+                t.contains("start radio") || t.contains("empezar una radio") ||
+                t.contains("para empezar") || t.contains("dành riêng") ||
+                t.contains("mixes para ti") || t.contains("mixed")
+
+            val tierScore = when {
+                s.layout == ShelfLayout.LIST && isSongMixTitle -> 300
+                s.layout == ShelfLayout.LIST -> 200
+                isSongMixTitle -> 100
+                else -> continue
+            }
+
+            val fullCols = (cleanTracks.size / RECENT_TRACKS_PER_COLUMN) * RECENT_TRACKS_PER_COLUMN
+            val capped = cleanTracks.take(minOf(fullCols, SONG_MIXES_MAX_TRACKS))
+            if (capped.size < RECENT_TRACKS_PER_COLUMN) continue
+
+            val score = tierScore + capped.size
+            if (score > bestScore) {
+                bestScore = score
+                bestSource = s
+                bestNormalized = s.copy(items = capped, layout = ShelfLayout.LIST)
+            }
         }
 
-        if (found != null && found.items.size >= 4) {
-            NativeHomeShelvesHolder.lastValidSongMixes = found
-            found
+        val resolved = if (bestNormalized != null) {
+            val existingValid = cachedSongMixes?.let { cached ->
+                val cleanCached = cached.items
+                    .filter { isCleanIndividualSong(it) }
+                    .distinctBy { it.videoId }
+                val exactCached = cleanCached.take(minOf((cleanCached.size / RECENT_TRACKS_PER_COLUMN) * RECENT_TRACKS_PER_COLUMN, SONG_MIXES_MAX_TRACKS))
+                if (exactCached.size >= RECENT_TRACKS_PER_COLUMN) cached.copy(items = exactCached) else null
+            }
+            if (existingValid != null && bestNormalized.items.size < SONG_MIXES_MAX_TRACKS && existingValid.items.size > bestNormalized.items.size) {
+                val combined = (bestNormalized.items + existingValid.items)
+                    .filter { isCleanIndividualSong(it) }
+                    .distinctBy { it.videoId }
+                    .distinctBy { "${it.title.trim().lowercase(Locale.ROOT)}:${it.subtitle.trim().lowercase(Locale.ROOT)}" }
+                val fullCols = (combined.size / RECENT_TRACKS_PER_COLUMN) * RECENT_TRACKS_PER_COLUMN
+                bestNormalized.copy(items = combined.take(minOf(fullCols, SONG_MIXES_MAX_TRACKS)), layout = ShelfLayout.LIST)
+            } else {
+                bestNormalized
+            }
         } else {
-            NativeHomeShelvesHolder.lastValidSongMixes?.takeIf { it.items.size >= 4 } ?: found
+            cachedSongMixes?.let { cached ->
+                val cleanCached = cached.items
+                    .filter { isCleanIndividualSong(it) }
+                    .distinctBy { it.videoId }
+                val exactCached = cleanCached.take(minOf((cleanCached.size / RECENT_TRACKS_PER_COLUMN) * RECENT_TRACKS_PER_COLUMN, SONG_MIXES_MAX_TRACKS))
+                if (exactCached.size >= RECENT_TRACKS_PER_COLUMN) cached.copy(items = exactCached, layout = ShelfLayout.LIST) else null
+            }
         }
+        bestSource to resolved
     }
+    val songMixesSourceShelf = songMixesMatch.first
+    val songMixesShelf = songMixesMatch.second
     val libraryShelf = remember(visibleShelves) {
         visibleShelves.firstOrNull { s ->
             if (s.layout == ShelfLayout.VIDEO) return@firstOrNull false
@@ -395,8 +462,9 @@ fun HomeScreen(
                 t.contains("library") || t.contains("biblioteca")
         }
     }
-    val discoveriesAndFavoritesShelf = remember(visibleShelves) {
-        val found = visibleShelves.firstOrNull { s ->
+    val cachedDiscoveriesFavorites = NativeHomeShelvesHolder.lastValidDiscoveriesFavorites
+    val foundDiscoveriesFavorites = remember(visibleShelves) {
+        visibleShelves.firstOrNull { s ->
             if (s.layout == ShelfLayout.VIDEO) return@firstOrNull false
             val t = s.title.trim().lowercase(Locale.ROOT)
             if (t.contains("video") || t.contains("vídeo") || t.contains("podcast") || t.contains("programa")) return@firstOrNull false
@@ -409,11 +477,12 @@ fun HomeScreen(
             val cleanItems = raw.items.filter { !it.isVideo && !isViewCountSubtitle(it.subtitle) && !isVideoTitle(it.title) }
             if (cleanItems.isNotEmpty()) raw.copy(items = cleanItems) else null
         }
-        found?.also { NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = it }
-            ?: NativeHomeShelvesHolder.lastValidDiscoveriesFavorites
     }
-    val forgottenFavoritesShelf = remember(visibleShelves, discoveriesAndFavoritesShelf) {
-        val found = visibleShelves.firstOrNull { s ->
+    val discoveriesAndFavoritesShelf = foundDiscoveriesFavorites ?: cachedDiscoveriesFavorites
+
+    val cachedForgottenFavorites = NativeHomeShelvesHolder.lastValidForgottenFavorites
+    val foundForgottenFavorites = remember(visibleShelves, discoveriesAndFavoritesShelf) {
+        visibleShelves.firstOrNull { s ->
             if (s.layout == ShelfLayout.VIDEO || s == discoveriesAndFavoritesShelf) return@firstOrNull false
             val t = s.title.trim().lowercase(Locale.ROOT)
             if (t.contains("video") || t.contains("vídeo") || t.contains("podcast") || t.contains("programa")) return@firstOrNull false
@@ -423,12 +492,13 @@ fun HomeScreen(
             val cleanItems = raw.items.filter { !it.isVideo && !isViewCountSubtitle(it.subtitle) && !isVideoTitle(it.title) }
             if (cleanItems.isNotEmpty()) raw.copy(items = cleanItems) else null
         }
-        found?.also { NativeHomeShelvesHolder.lastValidForgottenFavorites = it }
-            ?: NativeHomeShelvesHolder.lastValidForgottenFavorites
     }
-    val dailyDiscoveryShelf = remember(visibleShelves, songMixesShelf, albumsAndSinglesShelf, musicVideosShelf, listenAgainShelf, discoveriesAndFavoritesShelf) {
-        val found = visibleShelves.firstOrNull { s ->
-            if (s.layout == ShelfLayout.VIDEO || s == albumsAndSinglesShelf || s == musicVideosShelf || s == songMixesShelf || s == discoveriesAndFavoritesShelf || s.isListenAgainShelf()) return@firstOrNull false
+    val forgottenFavoritesShelf = foundForgottenFavorites ?: cachedForgottenFavorites
+
+    val cachedDailyDiscovery = NativeHomeShelvesHolder.lastValidDailyDiscovery
+    val foundDailyDiscovery = remember(visibleShelves, songMixesSourceShelf, songMixesShelf, albumsAndSinglesShelf, musicVideosShelf, listenAgainShelf, discoveriesAndFavoritesShelf) {
+        visibleShelves.firstOrNull { s ->
+            if (s.layout == ShelfLayout.VIDEO || s == albumsAndSinglesShelf || s == musicVideosShelf || s == songMixesSourceShelf || s == songMixesShelf || s == discoveriesAndFavoritesShelf || s.isListenAgainShelf()) return@firstOrNull false
             val t = s.title.trim().lowercase(Locale.ROOT)
             if (t.contains("video") || t.contains("vídeo") || t.contains("podcast") || t.contains("programa") || t.contains("shows")) return@firstOrNull false
             val isDiscoveryTitle = t.contains("daily discovery") || t.contains("descubrimiento diario") ||
@@ -447,15 +517,37 @@ fun HomeScreen(
                 if (cleanItems.isNotEmpty()) raw.copy(items = cleanItems) else null
             }
         }
-        found?.also { NativeHomeShelvesHolder.lastValidDailyDiscovery = it }
-            ?: NativeHomeShelvesHolder.lastValidDailyDiscovery
     }
-    val customMixesShelf = remember(visibleShelves, songMixesShelf, dailyDiscoveryShelf, discoveriesAndFavoritesShelf, musicVideosShelf) {
+    val dailyDiscoveryShelf = foundDailyDiscovery ?: cachedDailyDiscovery
+
+    LaunchedEffect(songMixesShelf, foundDiscoveriesFavorites, foundForgottenFavorites, foundDailyDiscovery) {
+        if (songMixesShelf != null && songMixesShelf.items.size >= RECENT_TRACKS_PER_COLUMN &&
+            NativeHomeShelvesHolder.lastValidSongMixes != songMixesShelf
+        ) {
+            NativeHomeShelvesHolder.lastValidSongMixes = songMixesShelf
+        }
+        if (foundDiscoveriesFavorites != null &&
+            NativeHomeShelvesHolder.lastValidDiscoveriesFavorites != foundDiscoveriesFavorites
+        ) {
+            NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = foundDiscoveriesFavorites
+        }
+        if (foundForgottenFavorites != null &&
+            NativeHomeShelvesHolder.lastValidForgottenFavorites != foundForgottenFavorites
+        ) {
+            NativeHomeShelvesHolder.lastValidForgottenFavorites = foundForgottenFavorites
+        }
+        if (foundDailyDiscovery != null &&
+            NativeHomeShelvesHolder.lastValidDailyDiscovery != foundDailyDiscovery
+        ) {
+            NativeHomeShelvesHolder.lastValidDailyDiscovery = foundDailyDiscovery
+        }
+    }
+    val customMixesShelf = remember(visibleShelves, songMixesSourceShelf, songMixesShelf, dailyDiscoveryShelf, discoveriesAndFavoritesShelf, musicVideosShelf) {
         visibleShelves.firstOrNull { s ->
             if (s.layout == ShelfLayout.VIDEO || s == musicVideosShelf) return@firstOrNull false
             val t = s.title.trim().lowercase(Locale.ROOT)
             if (t.contains("video") || t.contains("vídeo") || t.contains("podcast") || t.contains("programa")) return@firstOrNull false
-            s != songMixesShelf && s != dailyDiscoveryShelf && s != discoveriesAndFavoritesShelf && !s.isListenAgainShelf() &&
+            s != songMixesSourceShelf && s != songMixesShelf && s != dailyDiscoveryShelf && s != discoveriesAndFavoritesShelf && !s.isListenAgainShelf() &&
                 (t.contains("your mixes") || t.contains("tus mixes") || t.contains("artist mix") ||
                     t.contains("custom mixes") || t.contains("mixes personalizados") ||
                     t.contains("my mix") || t.contains("mi mix") || t.contains("mix")) &&
@@ -656,11 +748,18 @@ fun HomeScreen(
                         }
                     }
 
-                    // 8. Mixes de canciones (cuadrícula/carrusel compacto de 4 filas con mixes de canciones)
-                    val effectiveSongMixes = songMixesShelf?.takeIf { it.items.size >= 4 }
-                        ?: NativeHomeShelvesHolder.lastValidSongMixes?.takeIf { it.items.size >= 4 }
+                    // 8. Mixes de canciones (cuadrícula/carrusel compacto de hasta 5 columnas × 4 pistas completas)
+                    val effectiveSongMixes = (songMixesShelf ?: NativeHomeShelvesHolder.lastValidSongMixes)?.let { candidate ->
+                        val validTracks = candidate.items.filter { isCleanIndividualSong(it) }
+                        val exactCount = minOf((validTracks.size / RECENT_TRACKS_PER_COLUMN) * RECENT_TRACKS_PER_COLUMN, SONG_MIXES_MAX_TRACKS)
+                        if (exactCount >= RECENT_TRACKS_PER_COLUMN) {
+                            candidate.copy(items = validTracks.take(exactCount), layout = ShelfLayout.LIST)
+                        } else {
+                            null
+                        }
+                    }
 
-                    if (effectiveSongMixes != null && effectiveSongMixes.items.size >= 4) {
+                    if (effectiveSongMixes != null && effectiveSongMixes.items.size >= RECENT_TRACKS_PER_COLUMN) {
                         item(key = "fixed-song-mixes", contentType = "shelf_list") {
                             val shelf = effectiveSongMixes.copy(
                                 title = songMixesTitle,
@@ -672,9 +771,12 @@ fun HomeScreen(
                                 onItemLongPress = onItemLongPress,
                                 currentSong = currentSong,
                                 isPlaying = isPlaying,
+                                requireFullColumns = true,
                             )
                         }
-                    } else if (state is UiState.Loading || (songMixesShelf != null && songMixesShelf.items.size < 4)) {
+                    } else if (loadingMore) {
+                        // Solo mostrar placeholder mientras Home/continuación sigue cargando activamente;
+                        // nunca dejar un skeleton colgado indefinidamente si la continuación falla o viene incompleta.
                         item(key = "fixed-song-mixes-skeleton", contentType = "shelf_list_skeleton") {
                             SongMixes4RowSkeleton(title = songMixesTitle)
                         }
@@ -1085,11 +1187,28 @@ private fun RecentShelf(
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
+    requireFullColumns: Boolean = false,
 ) {
+    val renderableItems = remember(shelf.items, requireFullColumns) {
+        val valid = shelf.items.filter { item ->
+            item.title.isNotBlank() && (!item.videoId.isNullOrBlank() || !item.browseId.isNullOrBlank())
+        }
+        if (requireFullColumns) {
+            valid.take((valid.size / RECENT_TRACKS_PER_COLUMN) * RECENT_TRACKS_PER_COLUMN)
+        } else {
+            valid
+        }
+    }
+    val chunkedColumns = remember(renderableItems, requireFullColumns) {
+        renderableItems
+            .chunked(RECENT_TRACKS_PER_COLUMN)
+            .filter { col -> col.isNotEmpty() && (!requireFullColumns || col.size == RECENT_TRACKS_PER_COLUMN) }
+    }
+    if (chunkedColumns.isEmpty()) return
+
     Column(Modifier.padding(bottom = 26.dp)) {
         RecentSectionHeader(title = localizeShelfTitle(shelf.title), subtitle = localizeShelfSubtitle(shelf.subtitle))
-        val isCurrentItem = remember(shelf.items, currentSong) { shelf.items.playingItemMatcher(currentSong) }
-        val chunkedColumns = remember(shelf.items) { shelf.items.chunked(RECENT_TRACKS_PER_COLUMN) }
+        val isCurrentItem = remember(renderableItems, currentSong) { renderableItems.playingItemMatcher(currentSong) }
         BoxWithConstraints {
             val columnWidth = trackColumnWidth(maxWidth)
             val rowState = rememberHomePersistentRowState("home_recent_${shelf.title}")

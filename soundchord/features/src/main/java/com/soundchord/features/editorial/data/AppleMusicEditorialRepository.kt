@@ -1,10 +1,12 @@
 package com.soundchord.features.editorial.data
 
 import android.content.Context
+import android.telephony.TelephonyManager
 import com.soundchord.features.R
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.canvas.AppleMusicTokenProvider
+import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.ShelfLayout
@@ -14,8 +16,16 @@ import com.soundchord.features.playlists.data.PlaylistsForYouRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -29,7 +39,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import java.io.File
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 
 object AppleMusicEditorialRepository {
 
@@ -48,13 +61,36 @@ object AppleMusicEditorialRepository {
     }
 
     private var cacheDir: File? = null
+    @Volatile
     private var inMemoryCache: AppleMusicEditorialFeed? = null
+    @Volatile
+    private var inMemoryLocaleKey: String? = null
+    @Volatile
     private var inMemoryTimestamp: Long = 0L
     private var inMemoryHomeDiscoveryCache: AppleMusicHomeDiscoveryFeed? = null
     private var inMemoryHomeDiscoveryTimestamp: Long = 0L
     private val inMemoryReplayChartsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<AppleMusicEditorialItem>>>()
     private var appContext: Context? = null
     private val apiSemaphore = Semaphore(4)
+    private val editorialFetchMutex = Mutex()
+    private val networkCountryMutex = Mutex()
+
+    @Volatile
+    private var networkDetectedCountry: String? = null
+    @Volatile
+    private var networkCountryCheckedAt: Long = 0L
+    private const val NETWORK_COUNTRY_TTL_MS = 60_000L // 1 minute so VPN toggles reflect promptly
+
+    private val ipGeoClient by lazy {
+        Http.client.newBuilder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.SECONDS)
+            .callTimeout(2500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    private val _editorialFeedFlow = MutableStateFlow(AppleMusicEditorialFeed())
+    val editorialFeedFlow: StateFlow<AppleMusicEditorialFeed> = _editorialFeedFlow.asStateFlow()
 
     fun init(context: Context) {
         if (appContext == null) {
@@ -65,6 +101,14 @@ object AppleMusicEditorialRepository {
         }
         AlbumRelatedDatabaseCache.init(context)
         EditorialDatabaseCache.init(context)
+        ExploreDatabaseCache.init(context)
+        // Hydrate in-memory & StateFlow synchronously from persistent SWR cache on startup
+        if (!_editorialFeedFlow.value.hasAnyValidContent()) {
+            val hydrated = getCachedFeedOrSeed()
+            if (hydrated.hasAnyValidContent()) {
+                _editorialFeedFlow.value = hydrated
+            }
+        }
     }
 
     fun defaultStorefront(): String {
@@ -126,100 +170,770 @@ object AppleMusicEditorialRepository {
 
     private fun getDailyEpochDay(): Long = java.time.LocalDate.now().toEpochDay()
 
+    private fun stripAccentsLower(input: String): String =
+        Normalizer.normalize(input, Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.ROOT)
+            .trim()
+
+    private fun normalizedTop100Key(title: String): String =
+        stripAccentsLower(title)
+            .replace("le top 100:", "top 100:")
+            .replace("top 100 :", "top 100:")
+            .replace("top 100 -", "top 100:")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun isOfficialTop100Title(title: String, curator: String? = null): Boolean {
+        val t = title.trim()
+        val startsWithTop100 = t.startsWith("Top 100:", ignoreCase = true) ||
+            t.startsWith("Le top 100:", ignoreCase = true) ||
+            t.startsWith("Top 100 :", ignoreCase = true)
+        if (!startsWithTop100) return false
+        if (Regex("\\b(19\\d\\d|20[0-2][0-9])\\b").containsMatchIn(t)) return false
+        if (curator != null && !curator.equals("Apple Music", ignoreCase = true)) {
+            return false
+        }
+        return true
+    }
+
+    /** Clears the cached network/IP country so the next refresh/network check probes fresh IP geolocation. */
+    fun invalidateNetworkCountry() {
+        networkDetectedCountry = null
+        networkCountryCheckedAt = 0L
+    }
+
+    /** Records a live network/IP country ISO code (strictly from real IP geolocation, never editorial storefront). */
+    fun updateNetworkCountry(countryIso: String?) {
+        val clean = countryIso?.trim()?.lowercase(Locale.ROOT)
+        if (!clean.isNullOrBlank() && clean.length == 2 && clean.all(Char::isLetter)) {
+            networkDetectedCountry = clean
+            networkCountryCheckedAt = System.currentTimeMillis()
+        }
+    }
+
     /**
-     * Synchronous access to the active in-memory cache or disk cache.
-     * Guaranteed instant (0ms) return on the main thread so UI never composes with dummy grey cards.
+     * Detects the live IP/VPN country code over the active network connection (2s timeout)
+     * without ever confusing it with Apple Music's default "us" editorial storefront:
+     * 1. `https://api.country.is/` -> JSON `{"country":"EC"|"MX"|"US"}` (fast, VPN-accurate).
+     * 2. `https://ipapi.co/country/` -> plain 2-letter ISO text fallback.
+     * 3. Fresh anonymous YouTube Music `INNERTUBE_CONTEXT_GL` / `GL` (`Innertube.probeNetworkCountry()`).
+     */
+    suspend fun detectNetworkCountryFromIp(force: Boolean = false): String? = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (!force && networkDetectedCountry != null && (now - networkCountryCheckedAt) < NETWORK_COUNTRY_TTL_MS) {
+            return@withContext networkDetectedCountry
+        }
+        networkCountryMutex.withLock {
+            val lockedNow = System.currentTimeMillis()
+            if (!force && networkDetectedCountry != null && (lockedNow - networkCountryCheckedAt) < NETWORK_COUNTRY_TTL_MS) {
+                return@withLock networkDetectedCountry
+            }
+
+            fun parseIso2(raw: String?): String? {
+                val clean = raw?.trim()?.lowercase(Locale.ROOT) ?: return null
+                return clean.takeIf { it.length == 2 && it.all(Char::isLetter) }
+            }
+
+            // Probe 1: api.country.is (2s timeout, returns {"ip":"...","country":"XX"})
+            val fromCountryIs = runCatching {
+                val req = Request.Builder()
+                    .url("https://api.country.is/")
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/json")
+                    .build()
+                ipGeoClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body.string()
+                    val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                    parseIso2(obj?.get("country")?.jsonPrimitive?.contentOrNull)
+                }
+            }.getOrNull()
+
+            // Probe 2: ipapi.co/country/ (2s timeout, plain ISO-2 text)
+            val fromIpApi = fromCountryIs ?: runCatching {
+                val req = Request.Builder()
+                    .url("https://ipapi.co/country/")
+                    .header("User-Agent", USER_AGENT)
+                    .build()
+                ipGeoClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    parseIso2(resp.body.string())
+                }
+            }.getOrNull()
+
+            // Probe 3: Fresh anonymous Innertube INNERTUBE_CONTEXT_GL / GL (no session cookie / no stale cache)
+            val fromInnertube = fromIpApi ?: runCatching {
+                parseIso2(Innertube.probeNetworkCountry())
+            }.getOrNull()
+
+            if (fromInnertube != null) {
+                networkDetectedCountry = fromInnertube
+                networkCountryCheckedAt = System.currentTimeMillis()
+                fromInnertube
+            } else {
+                if (force) {
+                    // Offline or failed during explicit refresh/network change: fall back to real device country
+                    networkDetectedCountry = null
+                    networkCountryCheckedAt = 0L
+                }
+                networkDetectedCountry
+            }
+        }
+    }
+
+    /**
+     * Refreshes the active IP/VPN country and ensures `Top 100 diario` places
+     * `[Top 100: Global, Top 100: <ActiveCountry>]` at indices 0–1, fetching the active
+     * country's Top 100 from Apple Music if missing, and persisting to `ExploreDatabaseCache`.
+     */
+    suspend fun syncNetworkCountryAndTop100(forceProbe: Boolean = true) = withContext(Dispatchers.IO) {
+        detectNetworkCountryFromIp(force = forceProbe)
+        val activeCountry = resolveUserCountryCode()
+        editorialFetchMutex.withLock {
+            val epochDay = getDailyEpochDay()
+            val localeKey = ExploreDatabaseCache.localeKey(activeCountry)
+            val current = _editorialFeedFlow.value.takeIf { it.hasAnyValidContent() }
+                ?: getCachedFeedOrSeed(activeCountry)
+            if (!current.hasAnyValidContent()) return@withLock
+
+            val hasGlobal = current.dailyTop100.any { isGlobalTop100Item(it) }
+            val hasCountry = current.dailyTop100.any { isCountryTop100Item(it, activeCountry) }
+            val extra = if (!hasGlobal || !hasCountry) {
+                val bearer = AppleMusicTokenProvider.token()
+                if (bearer != null) {
+                    runCatching {
+                        fetchTargetedTop100Items(
+                            userCountryCode = activeCountry,
+                            activeStorefront = activeCountry,
+                            bearer = bearer,
+                            includeGlobal = !hasGlobal,
+                            includeUserCountry = !hasCountry,
+                        )
+                    }.getOrDefault(emptyList())
+                } else emptyList()
+            } else emptyList()
+
+            val reordered = prioritizeDailyTop100(
+                items = extra + current.dailyTop100,
+                countryIso = activeCountry,
+            ).take(35)
+
+            if (reordered != current.dailyTop100 || inMemoryLocaleKey != localeKey) {
+                val updated = current.copy(dailyTop100 = reordered)
+                inMemoryCache = updated
+                inMemoryLocaleKey = localeKey
+                inMemoryTimestamp = updated.timestamp
+                _editorialFeedFlow.value = updated
+                ExploreDatabaseCache.putFeed(localeKey, updated)
+                writeDiskCache(updated, activeCountry, epochDay)
+            }
+        }
+    }
+
+    /**
+     * Resolves the user's real ISO-2 country code (lowercase, e.g. "ec", "mx", "us"):
+     * 1. Live IP/VPN country detected via [detectNetworkCountryFromIp] (prioritized when online).
+     * 2. Real device country fallback when offline or before first IP probe:
+     *    SIM (`simCountryIso`) -> mobile network (`networkCountryIso`) -> device IANA [TimeZone]
+     *    (e.g. `America/Guayaquil` -> `ec`) -> [Locale.getDefault] country.
+     * Never substitutes Apple Music's base editorial storefront `"us"` as the user's real country.
+     */
+    fun resolveUserCountryCode(): String {
+        val fromNetwork = networkDetectedCountry?.takeIf { it.length == 2 && it.all(Char::isLetter) }
+        if (!fromNetwork.isNullOrBlank()) return fromNetwork
+
+        val telephonyCode = runCatching {
+            val tm = appContext?.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+            val sim = tm?.simCountryIso?.trim()?.lowercase(Locale.ROOT)
+            val network = tm?.networkCountryIso?.trim()?.lowercase(Locale.ROOT)
+            listOf(sim, network).firstOrNull { !it.isNullOrBlank() && it.length == 2 && it.all(Char::isLetter) }
+        }.getOrNull()
+        if (!telephonyCode.isNullOrBlank()) return telephonyCode
+
+        val tzCode = countryCodeFromTimeZone(TimeZone.getDefault().id)
+        if (!tzCode.isNullOrBlank()) return tzCode
+
+        val localeCountry = Locale.getDefault().country.trim().lowercase(Locale.ROOT)
+        if (localeCountry.length == 2 && localeCountry.all(Char::isLetter)) return localeCountry
+
+        return "us"
+    }
+
+    private fun countryCodeFromTimeZone(tzId: String?): String? {
+        if (tzId.isNullOrBlank()) return null
+        val id = tzId.trim()
+        return when {
+            id == "America/Guayaquil" || id == "Pacific/Galapagos" -> "ec"
+            id == "America/Bogota" -> "co"
+            id == "America/Lima" -> "pe"
+            id.startsWith("America/Argentina/") || id == "America/Buenos_Aires" || id == "America/Cordoba" -> "ar"
+            id == "America/Santiago" || id == "Pacific/Easter" || id == "America/Punta_Arenas" -> "cl"
+            id == "America/Mexico_City" || id == "America/Monterrey" || id == "America/Cancun" ||
+                id == "America/Tijuana" || id == "America/Merida" || id == "America/Mazatlan" ||
+                id == "America/Chihuahua" || id == "America/Hermosillo" || id == "America/Matamoros" ||
+                id == "America/Ciudad_Juarez" -> "mx"
+            id == "America/Caracas" -> "ve"
+            id == "America/La_Paz" -> "bo"
+            id == "America/Asuncion" -> "py"
+            id == "America/Montevideo" -> "uy"
+            id == "America/Panama" -> "pa"
+            id == "America/Costa_Rica" -> "cr"
+            id == "America/Guatemala" -> "gt"
+            id == "America/El_Salvador" -> "sv"
+            id == "America/Tegucigalpa" -> "hn"
+            id == "America/Managua" -> "ni"
+            id == "America/Santo_Domingo" -> "do"
+            id == "America/Puerto_Rico" -> "pr"
+            id == "America/Havana" -> "cu"
+            id == "America/Sao_Paulo" || id == "America/Fortaleza" || id == "America/Recife" ||
+                id == "America/Bahia" || id == "America/Belem" || id == "America/Manaus" ||
+                id == "America/Cuiaba" || id == "America/Porto_Velho" -> "br"
+            id == "Europe/Madrid" || id == "Atlantic/Canary" || id == "Africa/Ceuta" -> "es"
+            id == "Europe/London" -> "gb"
+            id == "Europe/Paris" -> "fr"
+            id == "Europe/Berlin" -> "de"
+            id == "Europe/Rome" -> "it"
+            id == "Europe/Lisbon" || id == "Atlantic/Madeira" || id == "Atlantic/Azores" -> "pt"
+            id == "Europe/Amsterdam" -> "nl"
+            id == "Europe/Stockholm" -> "se"
+            id == "Europe/Oslo" -> "no"
+            id == "Europe/Zurich" -> "ch"
+            id == "Europe/Vienna" -> "at"
+            id == "Europe/Dublin" -> "ie"
+            id == "Asia/Tokyo" -> "jp"
+            id == "Asia/Seoul" -> "kr"
+            id == "Asia/Kolkata" || id == "Asia/Calcutta" -> "in"
+            id == "Africa/Johannesburg" -> "za"
+            id.startsWith("Australia/") -> "au"
+            id == "Pacific/Auckland" -> "nz"
+            id == "America/Toronto" || id == "America/Vancouver" || id == "America/Edmonton" ||
+                id == "America/Winnipeg" || id == "America/Halifax" || id == "America/Montreal" -> "ca"
+            id == "America/New_York" || id == "America/Chicago" || id == "America/Denver" ||
+                id == "America/Los_Angeles" || id == "America/Phoenix" || id == "America/Anchorage" ||
+                id == "Pacific/Honolulu" || id.startsWith("US/") -> "us"
+            else -> null
+        }
+    }
+
+    private fun countryNameCandidates(countryIso: String): Set<String> {
+        val code = countryIso.trim().ifBlank { "us" }.uppercase(Locale.ROOT)
+        val locale = Locale("", code)
+        val raw = mutableSetOf<String>()
+        listOf(
+            locale.getDisplayCountry(Locale.getDefault()),
+            locale.getDisplayCountry(Locale.ENGLISH),
+            locale.getDisplayCountry(Locale("es")),
+        ).forEach { name ->
+            val clean = stripAccentsLower(name)
+            if (clean.isNotBlank() && clean != code.lowercase(Locale.ROOT)) {
+                raw.add(clean)
+            }
+        }
+        val extraAliases = when (code) {
+            "US" -> listOf("usa", "u.s.", "u.s.a.", "united states", "estados unidos", "ee. uu.", "eeuu")
+            "GB" -> listOf("uk", "u.k.", "united kingdom", "reino unido", "great britain")
+            "MX" -> listOf("mexico", "mejico")
+            "ES" -> listOf("spain", "espana")
+            "EC" -> listOf("ecuador")
+            "CO" -> listOf("colombia")
+            "AR" -> listOf("argentina")
+            "PE" -> listOf("peru")
+            "CL" -> listOf("chile")
+            "BR" -> listOf("brazil", "brasil")
+            "VE" -> listOf("venezuela")
+            "BO" -> listOf("bolivia")
+            "PY" -> listOf("paraguay")
+            "UY" -> listOf("uruguay")
+            "PA" -> listOf("panama")
+            "KR" -> listOf("south korea", "korea", "corea del sur", "republic of korea")
+            "JP" -> listOf("japan", "japon")
+            "DE" -> listOf("germany", "alemania")
+            "FR" -> listOf("france", "francia")
+            "IT" -> listOf("italy", "italia")
+            "CA" -> listOf("canada")
+            "DO" -> listOf("dominican republic", "republica dominicana")
+            "PR" -> listOf("puerto rico")
+            "CR" -> listOf("costa rica")
+            else -> emptyList()
+        }
+        raw.addAll(extraAliases.map(::stripAccentsLower))
+        return raw.filter { it.length >= 2 }.toSet()
+    }
+
+    private fun isGlobalTop100Item(item: AppleMusicEditorialItem): Boolean {
+        val region = normalizedTop100Key(item.title)
+            .substringAfter(":", normalizedTop100Key(item.title))
+            .trim()
+        return region == "global" || region.startsWith("global ")
+    }
+
+    private fun isCountryTop100Item(item: AppleMusicEditorialItem, countryIso: String): Boolean {
+        val region = normalizedTop100Key(item.title)
+            .substringAfter(":", normalizedTop100Key(item.title))
+            .trim()
+        if (region.isBlank() || region == "global") return false
+        return countryNameCandidates(countryIso).any { candidate ->
+            region == candidate ||
+                region.startsWith("$candidate ") ||
+                region.endsWith(" $candidate")
+        }
+    }
+
+    /**
+     * Dynamically orders "Top 100 diario" with exact priority:
+     * 1. Index 0: Always "Top 100: Global".
+     * 2. Index 1: Always the user's real detected country Top 100 (e.g. "Top 100: Ecuador" for EC,
+     *    "Top 100: Mexico" when connected to a Mexico VPN, "Top 100: USA" only when IP/country is US).
+     * 3. Index 2+: All remaining countries without duplicates.
+     */
+    fun prioritizeDailyTop100(
+        items: List<AppleMusicEditorialItem>,
+        countryIso: String = resolveUserCountryCode(),
+    ): List<AppleMusicEditorialItem> {
+        if (items.isEmpty()) return emptyList()
+        val userCountry = countryIso.trim().lowercase(Locale.ROOT)
+            .takeIf { it.length == 2 && it.all(Char::isLetter) }
+            ?: resolveUserCountryCode()
+
+        val deduplicated = items
+            .filter { isValidItem(it) }
+            .distinctBy { it.id.lowercase(Locale.ROOT) }
+            .distinctBy { normalizedTop100Key(it.title) }
+
+        val globalItems = mutableListOf<AppleMusicEditorialItem>()
+        val userCountryItems = mutableListOf<AppleMusicEditorialItem>()
+        val otherItems = mutableListOf<AppleMusicEditorialItem>()
+
+        for (item in deduplicated) {
+            when {
+                isGlobalTop100Item(item) -> globalItems.add(item)
+                isCountryTop100Item(item, userCountry) -> userCountryItems.add(item)
+                else -> otherItems.add(item)
+            }
+        }
+        val sortedUserCountry = userCountryItems.sortedByDescending {
+            it.storefront.equals(userCountry, ignoreCase = true)
+        }
+        return (globalItems + sortedUserCountry + otherItems)
+            .distinctBy { normalizedTop100Key(it.title) }
+    }
+
+    /**
+     * Targeted fetch for "Top 100: Global" and the user's real country Top 100
+     * (e.g. "Top 100: Ecuador" from storefront `ec`, "Top 100: Mexico" from storefront `mx`),
+     * guaranteeing both exist even when the base editorial feed comes from storefront `us`.
+     *
+     * Strategy:
+     * 1. Query Apple Music's canonical `/v1/catalog/{country}/charts?types=playlists` endpoint
+     *    directly for [userCountryCode] (and `us` for Global if needed) — every regional storefront
+     *    publishes its own official `Top 100: <Country>` directly in playlist charts.
+     * 2. Fall back to targeted playlist search (`Top 100: <Country>` / `Top 100: Global`) if
+     *    either chart was not already returned by Step 1.
+     */
+    private suspend fun fetchTargetedTop100Items(
+        userCountryCode: String,
+        activeStorefront: String,
+        bearer: String,
+        includeGlobal: Boolean = true,
+        includeUserCountry: Boolean = true,
+    ): List<AppleMusicEditorialItem> = coroutineScope {
+        val countryLower = userCountryCode.trim().lowercase(Locale.ROOT)
+            .takeIf { it.length == 2 && it.all(Char::isLetter) } ?: "us"
+        val results = mutableListOf<AppleMusicEditorialItem>()
+
+        // 1. Direct Apple Music playlist charts for the user's real country storefront (and US for Global)
+        val chartStorefronts = buildList {
+            if (includeUserCountry) add(countryLower)
+            if (includeGlobal && countryLower != "us") add("us")
+        }.distinct()
+
+        val fromCharts = chartStorefronts.map { sf ->
+            async {
+                val url = "$API_BASE/$sf/charts?types=playlists&limit=25&extend=editorialArtwork,editorialVideo"
+                val body = executeGet(url, bearer) ?: return@async emptyList()
+                val rootObj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                val dataArr = rootObj?.get("results")?.jsonObject?.get("playlists")?.jsonArray
+                    ?.firstOrNull()?.jsonObject?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                dataArr.mapNotNull { elem ->
+                    val curatorName = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull?.trim()
+                    if (curatorName == null || !curatorName.equals("Apple Music", ignoreCase = true)) {
+                        return@mapNotNull null
+                    }
+                    val parsed = parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST)
+                    if (parsed != null && isOfficialTop100Title(parsed.title, curatorName) && isValidItem(parsed)) {
+                        parsed
+                    } else {
+                        null
+                    }
+                }
+            }
+        }.awaitAll().flatten()
+        results.addAll(fromCharts)
+
+        val stillNeedsGlobal = includeGlobal && results.none { isGlobalTop100Item(it) }
+        val stillNeedsCountry = includeUserCountry && results.none { isCountryTop100Item(it, countryLower) }
+        if (!stillNeedsGlobal && !stillNeedsCountry) {
+            return@coroutineScope results.toList()
+        }
+
+        // 2. Targeted search fallback for any chart not returned by the regional charts endpoint
+        val codeUpper = countryLower.uppercase(Locale.ROOT)
+        val userLocale = Locale("", codeUpper)
+        val targetedTerms = buildList {
+            if (stillNeedsGlobal) add("Top 100: Global")
+            if (stillNeedsCountry) {
+                userLocale.getDisplayCountry(Locale.ENGLISH).takeIf { it.isNotBlank() }?.let { add("Top 100: $it") }
+                userLocale.getDisplayCountry(Locale("es")).takeIf { it.isNotBlank() }?.let { add("Top 100: $it") }
+                userLocale.getDisplayCountry(Locale.getDefault()).takeIf { it.isNotBlank() }?.let { add("Top 100: $it") }
+            }
+        }.distinct()
+
+        val sfTargets = listOf(countryLower, activeStorefront.lowercase(Locale.ROOT), "us")
+            .filter { it.length == 2 }
+            .distinct()
+
+        val fromSearch = targetedTerms.map { term ->
+            async {
+                val encoded = URLEncoder.encode(term, "UTF-8")
+                for (sf in sfTargets) {
+                    val url = "$API_BASE/$sf/search?term=$encoded&types=playlists&limit=15&extend=editorialArtwork,editorialVideo"
+                    val body = executeGet(url, bearer) ?: continue
+                    val rootObj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                    val dataArr = rootObj?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
+                        ?: JsonArray(emptyList())
+                    val matches = dataArr.mapNotNull { elem ->
+                        val curatorName = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull?.trim()
+                        if (curatorName == null || !curatorName.equals("Apple Music", ignoreCase = true)) {
+                            return@mapNotNull null
+                        }
+                        val parsed = parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST)
+                        if (parsed != null && isOfficialTop100Title(parsed.title, curatorName) && isValidItem(parsed)) {
+                            parsed
+                        } else {
+                            null
+                        }
+                    }
+                    val hasDesired = matches.any { item ->
+                        if (term.contains("Global", ignoreCase = true)) isGlobalTop100Item(item)
+                        else isCountryTop100Item(item, countryLower)
+                    }
+                    if (hasDesired) return@async matches
+                }
+                emptyList()
+            }
+        }.awaitAll().flatten()
+        results.addAll(fromSearch)
+        results.toList()
+    }
+
+    /**
+     * Checks whether all primary Explore sections are already populated so SWR can skip
+     * unnecessary network refreshes within the TTL window, while revalidating early if any
+     * key shelf (Top 100 diario, Éxitos por ciudad, Para el camino, Éxitos por década, etc.)
+     * is still empty.
+     */
+    private fun AppleMusicEditorialFeed.hasAllCoreExploreSections(): Boolean =
+        heroItems.isNotEmpty() &&
+            newSongs.isNotEmpty() &&
+            updatedPlaylists.isNotEmpty() &&
+            dailyTop100.isNotEmpty() &&
+            cityCharts.isNotEmpty() &&
+            decadeHits.isNotEmpty() &&
+            roadTrip.isNotEmpty() &&
+            djMixes.isNotEmpty() &&
+            everyoneIsListening.isNotEmpty() &&
+            momentSongs.isNotEmpty() &&
+            trendingSongs.isNotEmpty() &&
+            topSongs.isNotEmpty() &&
+            topAlbums.isNotEmpty()
+
+    /**
+     * Merges a freshly fetched editorial feed with the last valid cached snapshot (SWR).
+     * Guarantees no cached section is ever erased by an empty or failed remote query,
+     * and protects large carousels from suddenly collapsing into abnormally short slivers
+     * during transient network/rate-limit hiccups.
+     */
+    private fun AppleMusicEditorialFeed.mergeNonEmptyWith(
+        previous: AppleMusicEditorialFeed,
+        storefront: String = defaultStorefront(),
+    ): AppleMusicEditorialFeed {
+        fun mergeItems(
+            incoming: List<AppleMusicEditorialItem>,
+            cached: List<AppleMusicEditorialItem>,
+            minHealthy: Int,
+            maxSize: Int,
+        ): List<AppleMusicEditorialItem> {
+            val validIncoming = incoming.filter { isValidItem(it) }
+            val validCached = cached.filter { isValidItem(it) }
+            return when {
+                validIncoming.isEmpty() -> validCached
+                validIncoming.size >= minHealthy || validCached.size <= validIncoming.size -> validIncoming.take(maxSize)
+                else -> (validIncoming + validCached).distinctBy { it.id.lowercase(Locale.ROOT) }.take(maxSize)
+            }
+        }
+
+        fun mergeSongs(
+            incoming: List<AppleMusicEditorialSong>,
+            cached: List<AppleMusicEditorialSong>,
+            minHealthy: Int,
+            maxSize: Int,
+        ): List<AppleMusicEditorialSong> {
+            val validIncoming = incoming.filter { isValidSong(it) }
+            val validCached = cached.filter { isValidSong(it) }
+            return when {
+                validIncoming.isEmpty() -> validCached
+                validIncoming.size >= minHealthy || validCached.size <= validIncoming.size -> validIncoming.take(maxSize)
+                else -> (validIncoming + validCached)
+                    .distinctBy { "${it.title.lowercase(Locale.ROOT)}:${it.artist.lowercase(Locale.ROOT)}" }
+                    .take(maxSize)
+            }
+        }
+
+        val mergedTop100 = prioritizeDailyTop100(
+            items = mergeItems(dailyTop100, previous.dailyTop100, minHealthy = 10, maxSize = 35) +
+                previous.dailyTop100.filter { isValidItem(it) },
+            countryIso = resolveUserCountryCode(),
+        ).take(35)
+
+        return AppleMusicEditorialFeed(
+            heroItems = mergeItems(heroItems, previous.heroItems, minHealthy = 4, maxSize = 12),
+            newSongs = mergeSongs(newSongs, previous.newSongs, minHealthy = 8, maxSize = 24),
+            updatedPlaylists = mergeItems(updatedPlaylists, previous.updatedPlaylists, minHealthy = 6, maxSize = 12),
+            dailyTop100 = mergedTop100,
+            cityCharts = mergeItems(cityCharts, previous.cityCharts, minHealthy = 10, maxSize = 35),
+            djMixes = mergeItems(djMixes, previous.djMixes, minHealthy = 6, maxSize = 15),
+            comingSoon = mergeItems(comingSoon, previous.comingSoon, minHealthy = 4, maxSize = 12),
+            trendingSongs = mergeSongs(trendingSongs, previous.trendingSongs, minHealthy = 8, maxSize = 20),
+            momentSongs = mergeSongs(momentSongs, previous.momentSongs, minHealthy = 8, maxSize = 16),
+            decadeHits = mergeItems(decadeHits, previous.decadeHits, minHealthy = 6, maxSize = 15),
+            roadTrip = mergeItems(roadTrip, previous.roadTrip, minHealthy = 6, maxSize = 15),
+            everyoneIsListening = mergeItems(everyoneIsListening, previous.everyoneIsListening, minHealthy = 6, maxSize = 20),
+            topSongs = mergeSongs(topSongs, previous.topSongs, minHealthy = 12, maxSize = 50),
+            topAlbums = mergeItems(topAlbums, previous.topAlbums, minHealthy = 8, maxSize = 30),
+            topVideos = mergeItems(topVideos, previous.topVideos, minHealthy = 6, maxSize = 30),
+            timestamp = timestamp,
+        )
+    }
+
+    /**
+     * Synchronous access to the active in-memory or persistent SQLite SWR cache keyed by
+     * country-language (e.g. "EC-es"). Guaranteed instant (0ms) return so Explore renders
+     * immediately on cold start with zero blank screens or scroll shrinkage.
      */
     fun getCachedFeedOrSeed(storefront: String = defaultStorefront()): AppleMusicEditorialFeed {
         val epochDay = getDailyEpochDay()
-        val seed = inMemoryCache ?: readDiskCache(storefront, epochDay) ?: readDiskCache(storefront, epochDay - 1) ?: AppleMusicEditorialFeed()
-        if (seed.momentSongs.isEmpty() || seed.topSongs.isEmpty() || seed.topAlbums.isEmpty()) {
-            val roomMoment = (0 until 16).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialSong("explore_moment_${storefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialSong("explore_moment_${storefront}_${epochDay - 1}_$idx")
-            }
-            val roomTopSongs = (0 until 50).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${storefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${storefront}_${epochDay - 1}_$idx")
-            }.ifEmpty { (seed.momentSongs + seed.trendingSongs + seed.newSongs).take(50) }
+        val effectiveCountry = resolveUserCountryCode()
+        val localeKey = ExploreDatabaseCache.localeKey(effectiveCountry)
+
+        val memSeed = inMemoryCache?.takeIf { inMemoryLocaleKey == localeKey && it.hasAnyValidContent() }
+        val dbSeed = memSeed
+            ?: ExploreDatabaseCache.getFeed(localeKey)?.takeIf { it.hasAnyValidContent() }
+            ?: ExploreDatabaseCache.getFeed(ExploreDatabaseCache.localeKey(storefront))?.takeIf { it.hasAnyValidContent() }
+        val legacySeed = dbSeed
+            ?: readDiskCache(effectiveCountry, epochDay)
+            ?: readDiskCache(effectiveCountry, epochDay - 1)
+            ?: readDiskCache(storefront, epochDay)
+            ?: readDiskCache(storefront, epochDay - 1)
+        var seed = legacySeed ?: AppleMusicEditorialFeed()
+
+        if (!seed.hasAllCoreExploreSections()) {
+            val roomMoment = if (seed.momentSongs.isEmpty()) {
+                (0 until 16).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialSong("explore_moment_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialSong("explore_moment_${storefront}_${epochDay - 1}_$idx")
+                }
+            } else seed.momentSongs
+
+            val roomTrending = if (seed.trendingSongs.isEmpty()) {
+                (0 until 20).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialSong("explore_trending_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialSong("explore_trending_${storefront}_${epochDay - 1}_$idx")
+                }
+            } else seed.trendingSongs
+
+            val roomDecade = if (seed.decadeHits.isEmpty()) {
+                (0 until 15).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_decade_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_decade_${storefront}_${epochDay - 1}_$idx")
+                }
+            } else seed.decadeHits
+
+            val roomRoadTrip = if (seed.roadTrip.isEmpty()) {
+                (0 until 15).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_roadtrip_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_roadtrip_${storefront}_${epochDay - 1}_$idx")
+                }
+            } else seed.roadTrip
+
+            val roomDjMixes = if (seed.djMixes.isEmpty()) {
+                (0 until 15).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_djmixes_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_djmixes_${storefront}_${epochDay - 1}_$idx")
+                }
+            } else seed.djMixes
+
+            val roomEveryone = if (seed.everyoneIsListening.isEmpty()) {
+                (0 until 20).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_everyone_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_everyone_${storefront}_${epochDay - 1}_$idx")
+                }
+            } else seed.everyoneIsListening
+
+            val roomTopSongs = if (seed.topSongs.isEmpty()) {
+                (0 until 50).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${storefront}_${epochDay - 1}_$idx")
+                }.ifEmpty { (roomMoment + roomTrending + seed.newSongs).take(50) }
+            } else seed.topSongs
 
             val fallbackSeedAlbums = (
                 seed.heroItems.filter { it.kind == EditorialItemKind.ALBUM } +
-                seed.comingSoon.filter { it.kind == EditorialItemKind.ALBUM } +
-                seed.everyoneIsListening.filter { it.kind == EditorialItemKind.ALBUM }
-            ).filter { isValidItem(it) }.distinctBy { it.id }.take(30)
+                    seed.comingSoon.filter { it.kind == EditorialItemKind.ALBUM } +
+                    roomEveryone.filter { it.kind == EditorialItemKind.ALBUM }
+                ).filter { isValidItem(it) }.distinctBy { it.id }.take(30)
 
-            val roomTopAlbums = (0 until 30).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${storefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${storefront}_${epochDay - 1}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_us_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_us_${epochDay - 1}_$idx")
-            }.ifEmpty { fallbackSeedAlbums }.ifEmpty { getCuratedTopAlbumsSeed(storefront) }
+            val roomTopAlbums = if (seed.topAlbums.isEmpty()) {
+                (0 until 30).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${storefront}_${epochDay - 1}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_us_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_us_${epochDay - 1}_$idx")
+                }.ifEmpty { fallbackSeedAlbums }.ifEmpty { getCuratedTopAlbumsSeed(storefront) }
+            } else seed.topAlbums
 
-            val roomTopVideos = (0 until 30).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${storefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${storefront}_${epochDay - 1}_$idx")
-            }
-            if (roomMoment.isNotEmpty() || roomTopSongs.isNotEmpty() || roomTopAlbums.isNotEmpty() || roomTopVideos.isNotEmpty()) {
-                return seed.copy(
-                    momentSongs = if (seed.momentSongs.isNotEmpty()) seed.momentSongs else roomMoment,
-                    topSongs = if (seed.topSongs.isNotEmpty()) seed.topSongs else roomTopSongs,
-                    topAlbums = if (seed.topAlbums.isNotEmpty()) seed.topAlbums else roomTopAlbums,
-                    topVideos = if (seed.topVideos.isNotEmpty()) seed.topVideos else roomTopVideos,
-                )
+            val roomTopVideos = if (seed.topVideos.isEmpty()) {
+                (0 until 30).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${storefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${storefront}_${epochDay - 1}_$idx")
+                }
+            } else seed.topVideos
+
+            seed = seed.copy(
+                momentSongs = roomMoment,
+                trendingSongs = roomTrending,
+                decadeHits = roomDecade,
+                roadTrip = roomRoadTrip,
+                djMixes = roomDjMixes,
+                everyoneIsListening = roomEveryone,
+                topSongs = roomTopSongs,
+                topAlbums = roomTopAlbums,
+                topVideos = roomTopVideos,
+            )
+        }
+
+        if (seed.dailyTop100.isNotEmpty()) {
+            seed = seed.copy(dailyTop100 = prioritizeDailyTop100(seed.dailyTop100, effectiveCountry))
+        }
+
+        if (seed.hasAnyValidContent()) {
+            inMemoryCache = seed
+            inMemoryLocaleKey = localeKey
+            inMemoryTimestamp = seed.timestamp
+            if (!_editorialFeedFlow.value.hasAnyValidContent()) {
+                _editorialFeedFlow.value = seed
             }
         }
         return seed
     }
 
     /**
-     * Retrieves the editorial feed with 2-hour in-memory and disk caching rotated daily by epochDay.
+     * Stale-While-Revalidate (SWR) loader for the Explore editorial feed.
+     * - Returns immediately if the cached locale snapshot is still fresh and complete.
+     * - Otherwise revalidates silently in parallel via [fetchRemoteFeed], merges only valid
+     *   non-empty sections over the cached snapshot, persists to SQLite keyed by country-language
+     *   (e.g. "EC-es"), and emits to [editorialFeedFlow].
+     * - Never overwrites valid cached shelves with empty lists or network errors.
      */
     suspend fun getEditorialFeed(
         storefront: String = defaultStorefront(),
         forceRefresh: Boolean = false,
     ): AppleMusicEditorialFeed = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val epochDay = getDailyEpochDay()
+        // Hydrate immediately so observers paint cached content right away (0ms)
+        val initialCached = getCachedFeedOrSeed(storefront)
+        if (initialCached.hasAnyValidContent() && !_editorialFeedFlow.value.hasAnyValidContent()) {
+            _editorialFeedFlow.value = initialCached
+        }
 
-        // 1. Check in-memory cache
-        if (!forceRefresh) {
-            inMemoryCache?.let { cached ->
-                val cachedEpochDay = java.time.Instant.ofEpochMilli(inMemoryTimestamp)
+        // Only probe IP geolocation on explicit refresh or if no network country has been detected yet
+        if (forceRefresh || networkDetectedCountry == null) {
+            detectNetworkCountryFromIp(force = forceRefresh)
+        }
+        val effectiveCountry = resolveUserCountryCode()
+        val localeKey = ExploreDatabaseCache.localeKey(effectiveCountry)
+
+        editorialFetchMutex.withLock {
+            val now = System.currentTimeMillis()
+            val epochDay = getDailyEpochDay()
+            val cached = getCachedFeedOrSeed(effectiveCountry)
+
+            if (!forceRefresh && cached.hasAllCoreExploreSections()) {
+                val cachedEpochDay = java.time.Instant.ofEpochMilli(cached.timestamp)
                     .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
-                if (cachedEpochDay == epochDay && now - inMemoryTimestamp < CACHE_TTL_MS && (cached.heroItems.isNotEmpty() || cached.newSongs.isNotEmpty()) && cached.topAlbums.isNotEmpty() && cached.topSongs.isNotEmpty()) {
-                    return@withContext cached
+                if (cachedEpochDay == epochDay && now - cached.timestamp < CACHE_TTL_MS) {
+                    val hasGlobal = cached.dailyTop100.any { isGlobalTop100Item(it) }
+                    val hasUserCountry = cached.dailyTop100.any { isCountryTop100Item(it, effectiveCountry) }
+                    val finalCached = if (!hasGlobal || !hasUserCountry) {
+                        val bearer = AppleMusicTokenProvider.token()
+                        val targeted = if (bearer != null) {
+                            runCatching {
+                                fetchTargetedTop100Items(
+                                    userCountryCode = effectiveCountry,
+                                    activeStorefront = effectiveCountry,
+                                    bearer = bearer,
+                                    includeGlobal = !hasGlobal,
+                                    includeUserCountry = !hasUserCountry,
+                                )
+                            }.getOrDefault(emptyList())
+                        } else emptyList()
+                        val updatedTop100 = prioritizeDailyTop100(
+                            items = targeted + cached.dailyTop100,
+                            countryIso = effectiveCountry,
+                        ).take(35)
+                        cached.copy(dailyTop100 = updatedTop100).also { updated ->
+                            ExploreDatabaseCache.putFeed(localeKey, updated)
+                            writeDiskCache(updated, effectiveCountry, epochDay)
+                        }
+                    } else {
+                        val reordered = prioritizeDailyTop100(cached.dailyTop100, effectiveCountry).take(35)
+                        if (reordered != cached.dailyTop100) {
+                            cached.copy(dailyTop100 = reordered).also { updated ->
+                                ExploreDatabaseCache.putFeed(localeKey, updated)
+                                writeDiskCache(updated, effectiveCountry, epochDay)
+                            }
+                        } else {
+                            cached
+                        }
+                    }
+                    inMemoryCache = finalCached
+                    inMemoryLocaleKey = localeKey
+                    inMemoryTimestamp = finalCached.timestamp
+                    _editorialFeedFlow.value = finalCached
+                    return@withLock finalCached
                 }
             }
 
-            // 2. Check disk cache
-            val diskFeed = readDiskCache(storefront, epochDay)
-            if (diskFeed != null && now - diskFeed.timestamp < CACHE_TTL_MS && (diskFeed.heroItems.isNotEmpty() || diskFeed.newSongs.isNotEmpty()) && diskFeed.topAlbums.isNotEmpty() && diskFeed.topSongs.isNotEmpty()) {
-                val diskEpochDay = java.time.Instant.ofEpochMilli(diskFeed.timestamp)
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
-                if (diskEpochDay == epochDay) {
-                    inMemoryCache = diskFeed
-                    inMemoryTimestamp = diskFeed.timestamp
-                    return@withContext diskFeed
-                }
+            // Silent background revalidation with parallel remote queries
+            val remoteFeed = runCatching { fetchRemoteFeed(effectiveCountry, epochDay) }.getOrNull()
+            if (remoteFeed != null && remoteFeed.hasAnyValidContent()) {
+                val merged = remoteFeed.mergeNonEmptyWith(cached, effectiveCountry).copy(timestamp = now)
+                inMemoryCache = merged
+                inMemoryLocaleKey = localeKey
+                inMemoryTimestamp = now
+                _editorialFeedFlow.value = merged
+                ExploreDatabaseCache.putFeed(localeKey, merged)
+                writeDiskCache(merged, effectiveCountry, epochDay)
+                return@withLock merged
             }
+
+            // Network failed or returned empty: preserve last valid cached snapshot untouched
+            if (cached.hasAnyValidContent()) {
+                _editorialFeedFlow.value = cached
+                return@withLock cached
+            }
+
+            AppleMusicEditorialFeed()
         }
-
-        // 3. Fetch from remote Apple Music API
-        val remoteFeed = runCatching { fetchRemoteFeed(storefront, epochDay) }.getOrNull()
-        if (remoteFeed != null && (remoteFeed.heroItems.isNotEmpty() || remoteFeed.newSongs.isNotEmpty())) {
-            val feedWithTimestamp = remoteFeed.copy(timestamp = now)
-            inMemoryCache = feedWithTimestamp
-            inMemoryTimestamp = now
-            writeDiskCache(feedWithTimestamp, storefront, epochDay)
-            return@withContext feedWithTimestamp
-        }
-
-        // 4. Fallback to existing disk cache if available
-        readDiskCache(storefront, epochDay)?.let { return@withContext it }
-        readDiskCache(storefront, epochDay - 1)?.let { return@withContext it }
-
-        AppleMusicEditorialFeed()
     }
 
     /**
@@ -796,46 +1510,15 @@ object AppleMusicEditorialRepository {
             }.getOrDefault(false)
         }
 
-        // Extract albums from charts
-        val albumList = mutableListOf<AppleMusicEditorialItem>()
+        // Extract initial albums, songs, music videos and playlists from core charts response (synchronous)
+        val initialAlbums = mutableListOf<AppleMusicEditorialItem>()
         val albumsArray = results["albums"]?.jsonArray?.firstOrNull()?.jsonObject
             ?.get("data")?.jsonArray ?: JsonArray(emptyList())
         for (elem in albumsArray) {
             parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.ALBUM)
-                ?.let { if (isValidItem(it)) albumList.add(it) }
+                ?.let { if (isValidItem(it)) initialAlbums.add(it) }
         }
 
-        // If local storefront has no local albums chart (e.g. smaller storefronts like ec), query US/MX charts
-        if (albumList.size < 20) {
-            val fallbackSfList = listOf("us", "mx", "es")
-            for (sf in fallbackSfList) {
-                if (sf == activeStorefront) continue
-                val albumsChartUrl = "$API_BASE/$sf/charts?types=albums&limit=50&extend=editorialArtwork"
-                val res = executeGet(albumsChartUrl, bearer) ?: continue
-                val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
-                val aArray = rootObj?.get("results")?.jsonObject?.get("albums")?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("data")?.jsonArray ?: JsonArray(emptyList())
-                for (elem in aArray) {
-                    parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.ALBUM)
-                        ?.let { if (isValidItem(it)) albumList.add(it) }
-                }
-                if (albumList.size >= 30) break
-            }
-        }
-        if (albumList.size < 15) {
-            val albumSearchUrl = "$API_BASE/$activeStorefront/search?term=Top+Albums&types=albums&limit=30&extend=editorialArtwork"
-            val res = executeGet(albumSearchUrl, bearer)
-            if (res != null) {
-                val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
-                val aArray = rootObj?.get("results")?.jsonObject?.get("albums")?.jsonObject?.get("data")?.jsonArray ?: JsonArray(emptyList())
-                for (elem in aArray) {
-                    parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.ALBUM)
-                        ?.let { if (isValidItem(it)) albumList.add(it) }
-                }
-            }
-        }
-
-        // Extract songs from charts (Top Songs up to 50)
         val chartSongsRaw = mutableListOf<AppleMusicEditorialSong>()
         val songsArray = results["songs"]?.jsonArray?.firstOrNull()?.jsonObject
             ?.get("data")?.jsonArray ?: JsonArray(emptyList())
@@ -843,65 +1526,18 @@ object AppleMusicEditorialRepository {
             parseEditorialSong(elem.jsonObject)?.let { chartSongsRaw.add(it) }
         }
 
-        // Extract music videos from charts
         val chartVideosRaw = mutableListOf<AppleMusicEditorialItem>()
         val videosArray = results["music-videos"]?.jsonArray?.firstOrNull()?.jsonObject
             ?.get("data")?.jsonArray ?: JsonArray(emptyList())
         for (elem in videosArray) {
-            parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = if (isSpanish) "VÍDEO MUSICAL" else "MUSIC VIDEO")
-                ?.let { if (isValidItem(it)) chartVideosRaw.add(it) }
+            parseEditorialItem(
+                elem.jsonObject,
+                activeStorefront,
+                defaultKind = EditorialItemKind.PLAYLIST,
+                defaultBadge = if (isSpanish) "VÍDEO MUSICAL" else "MUSIC VIDEO",
+            )?.let { if (isValidItem(it)) chartVideosRaw.add(it) }
         }
 
-        // Extract REAL NEW RELEASES for "Canciones nuevas destacadas" (New Music Daily + Dale Play + fresh album tracks)
-        val newSongsList = mutableListOf<AppleMusicEditorialSong>()
-
-        // 1. Fetch tracks from New Music Daily (Apple Music's premier new releases playlist)
-        val nmdUrl = "$API_BASE/$activeStorefront/playlists/pl.2b0e6e332fdf4b7a91164da3162127b5?include=tracks"
-        val nmdJson = executeGet(nmdUrl, bearer)
-        if (nmdJson != null) {
-            val nmdRoot = runCatching { json.parseToJsonElement(nmdJson).jsonObject }.getOrNull()
-            val tracksArray = nmdRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
-                ?: JsonArray(emptyList())
-            for (elem in tracksArray) {
-                parseEditorialSong(elem.jsonObject)?.let { newSongsList.add(it) }
-            }
-        }
-
-        // 2. If Spanish storefront, also fetch from Dale Play / Novedades
-        if (isSpanish) {
-            val dalePlayUrl = "$API_BASE/$activeStorefront/playlists/pl.075f88440e6c40e5b7222aa894458f33?include=tracks"
-            val dalePlayJson = executeGet(dalePlayUrl, bearer)
-            if (dalePlayJson != null) {
-                val dpRoot = runCatching { json.parseToJsonElement(dalePlayJson).jsonObject }.getOrNull()
-                val dpTracksArray = dpRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
-                    ?: JsonArray(emptyList())
-                for (elem in dpTracksArray) {
-                    parseEditorialSong(elem.jsonObject)?.let { newSongsList.add(it) }
-                }
-            }
-        }
-
-        // 3. Fetch top tracks from freshly launched albums in charts
-        val freshAlbumIds = albumList.map { it.id }.filter { it.all { ch -> ch.isDigit() } }.take(5)
-        if (freshAlbumIds.isNotEmpty()) {
-            val albumsUrl = "$API_BASE/$activeStorefront/albums?ids=${freshAlbumIds.joinToString(",")}&include=tracks"
-            val albumsJson = executeGet(albumsUrl, bearer)
-            if (albumsJson != null) {
-                val albRoot = runCatching { json.parseToJsonElement(albumsJson).jsonObject }.getOrNull()
-                val albData = albRoot?.get("data")?.jsonArray ?: JsonArray(emptyList())
-                for (albObj in albData) {
-                    val albTracks = albObj.jsonObject["relationships"]?.jsonObject?.get("tracks")?.jsonObject
-                        ?.get("data")?.jsonArray ?: JsonArray(emptyList())
-                    for (trackElem in albTracks.take(3)) {
-                        parseEditorialSong(trackElem.jsonObject)?.let { newSongsList.add(it) }
-                    }
-                }
-            }
-        }
-
-        // Extract playlists from charts
         val chartPlaylistList = mutableListOf<AppleMusicEditorialItem>()
         val playlistsArray = results["playlists"]?.jsonArray?.firstOrNull()?.jsonObject
             ?.get("data")?.jsonArray ?: JsonArray(emptyList())
@@ -910,713 +1546,806 @@ object AppleMusicEditorialRepository {
                 ?.let { chartPlaylistList.add(it) }
         }
 
-        // Fetch curated playlist sets in batch
-        val curatedPlaylistIds = listOf(
-            // Updated Playlists
-            "pl.f4d106fed2bd41149aaacabb233eb5eb", // Today's Hits
-            "pl.2b0e6e332fdf4b7a91164da3162127b5", // New Music Daily
-            "pl.075f88440e6c40e5b7222aa894458f33", // Dale Play
-            "pl.8e05c879331846b48a04870f7cfcb257", // Éxitos de hoy
-            "pl.5ee8333dbe944d9f9151e97d92d123bf", // A-List Pop
-            "pl.74cf97ae33394c868038abebc73299c8", // ¡Viva Latino!
-            "pl.abe8ba42642d481e9e544d64f7dad32d", // Rap Life
-            "pl.2e40d6c813be45ee8ec4807460bf0c86", // Viral Hits
-            "pl.c624d776495d4ea79eb5380ea7eb6375", // Dance Party
-            "pl.b7ae3e0a28e84edd8e997a71e75ab620", // R&B Now
-        )
-
-        val batchUrl = "$API_BASE/$activeStorefront/playlists?ids=${curatedPlaylistIds.joinToString(",")}&extend=editorialArtwork,editorialVideo"
-        val (batchJson, activeBearer) = executeGetWithRetry(batchUrl, bearer)
-        if (activeBearer != null) bearer = activeBearer
-        val batchPlaylists = mutableMapOf<String, AppleMusicEditorialItem>()
-        if (batchJson != null) {
-            val batchRoot = runCatching { json.parseToJsonElement(batchJson).jsonObject }.getOrNull()
-            val dataArray = batchRoot?.get("data")?.jsonArray ?: JsonArray(emptyList())
-            for (elem in dataArray) {
-                parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST)
-                    ?.let { batchPlaylists[it.id] = it }
-            }
-        }
-
-        // Dynamically resolve key curated playlists (e.g. R&B Now, Éxitos de hoy, New Music Daily)
-        // against active storefront if missing or unresolvable by ID in current storefront
-        val keyEditorialQueries = listOf(
-            "R&B Now",
-            "Éxitos de hoy",
-            "New Music Daily",
-            "Today's Hits",
-            "Dale Play",
-            "A-List Pop",
-            "Viva Latino",
-        )
-        val resolvedTitles = batchPlaylists.values.map { it.title.lowercase(Locale.ROOT) }
-        for (q in keyEditorialQueries) {
-            val qLower = q.lowercase(Locale.ROOT)
-            if (resolvedTitles.none { it.contains(qLower) || qLower.contains(it) }) {
-                val resolved = resolveEditorialPlaylist(q, storefront = activeStorefront)
-                if (resolved != null && isValidItem(resolved) && (resolved.trackCount == null || resolved.trackCount > 0)) {
-                    batchPlaylists[resolved.id] = resolved
-                }
-            }
-        }
-
-        // Fetch DJ Mixes (real dynamic DJ sessions across multiple terms)
-        val djSearchTerms = listOf(
-            "DJ+Mix",
-            "Club+Mix",
-            "Boiler+Room",
-            "Beats+In+Space",
-            "Electronic+Mix",
-            "Tomorrowland",
-            "Resident+Advisor",
-            "Cercle",
-            "Today+at+Apple",
-        )
-        val djCandidates = mutableListOf<AppleMusicEditorialItem>()
-        val djStorefronts = listOf(activeStorefront, "us", "gb").distinct()
-        for (sf in djStorefronts) {
-            for (term in djSearchTerms) {
-                val djMixUrl = "$API_BASE/$sf/search?term=$term&types=playlists&limit=15&extend=editorialArtwork,editorialVideo"
-                val djMixJson = executeGet(djMixUrl, bearer) ?: continue
-                val djRoot = runCatching { json.parseToJsonElement(djMixJson).jsonObject }.getOrNull()
-                val djResults = djRoot?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
-                    ?: JsonArray(emptyList())
-                for (elem in djResults) {
-                    parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = "EXCLUSIVE DJ MIX")
-                        ?.let { parsed ->
-                            if (isRealDjMix(parsed)) {
-                                djCandidates.add(parsed)
+        // Launch all independent editorial sections in parallel (bounded by apiSemaphore = Semaphore(4))
+        val activeBearerSnapshot = bearer
+        coroutineScope {
+            val extraAlbumsDeferred = async {
+                val extra = mutableListOf<AppleMusicEditorialItem>()
+                if (initialAlbums.size < 20) {
+                    val fallbackSfList = listOf("us", "mx", "es").filter { it != activeStorefront }
+                    val waveResults = fallbackSfList.map { sf ->
+                        async {
+                            val albumsChartUrl = "$API_BASE/$sf/charts?types=albums&limit=50&extend=editorialArtwork"
+                            val res = executeGet(albumsChartUrl, activeBearerSnapshot) ?: return@async emptyList()
+                            val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
+                            val aArray = rootObj?.get("results")?.jsonObject?.get("albums")?.jsonArray?.firstOrNull()?.jsonObject
+                                ?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                            aArray.mapNotNull { elem ->
+                                parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.ALBUM)
+                                    ?.takeIf { isValidItem(it) }
                             }
                         }
+                    }.awaitAll()
+                    waveResults.forEach { extra.addAll(it) }
                 }
-            }
-            if (djCandidates.size >= 25) break
-        }
-
-        // Build Apple Music Hero Pool (alternating up to 8 top albums and updated playlists)
-        val appleHeroItems = mutableListOf<AppleMusicEditorialItem>()
-        val albumsPool = albumList.toMutableList()
-        val playlistsPool = (batchPlaylists.values.toList() + chartPlaylistList)
-            .filter { isValidItem(it) && (it.trackCount == null || it.trackCount > 0) }
-            .distinctBy { it.id }
-            .toMutableList()
-
-        playlistsPool.forEachIndexed { idx, item ->
-            EditorialDatabaseCache.putEditorialItem("hero_pool_$idx", item)
-        }
-
-        for (i in 0 until 4) {
-            if (albumsPool.isNotEmpty()) {
-                appleHeroItems.add(albumsPool.removeAt(0))
-            }
-            if (playlistsPool.isNotEmpty()) {
-                appleHeroItems.add(playlistsPool.removeAt(0))
-            }
-        }
-
-        // Build YouTube Music dynamic items from Explore / New Releases (3 to 4 items)
-        val ytmHeroItems = mutableListOf<AppleMusicEditorialItem>()
-        runCatching {
-            val ytmShelves = YtMusicRepository.homeSupplement("FEmusic_new_releases").getOrNull()
-                ?: YtMusicRepository.homeSupplement("FEmusic_explore").getOrNull()
-                ?: emptyList()
-            val ytmShelfItems = ytmShelves.flatMap { it.items }.filter { it.browseId != null }
-            for (shelfItem in ytmShelfItems.take(8)) {
-                val bId = shelfItem.browseId ?: continue
-                val isAlbum = bId.startsWith("MPREb") || bId.startsWith("VLOLAK") || bId.startsWith("OLAK")
-                val badge = if (isAlbum) {
-                    if (isSpanish) "NUEVO ÁLBUM" else "NEW ALBUM"
-                } else {
-                    if (isSpanish) "PLAYLIST DESTACADA" else "FEATURED PLAYLIST"
+                if (initialAlbums.size + extra.size < 15) {
+                    val albumSearchUrl = "$API_BASE/$activeStorefront/search?term=Top+Albums&types=albums&limit=30&extend=editorialArtwork"
+                    val res = executeGet(albumSearchUrl, activeBearerSnapshot)
+                    if (res != null) {
+                        val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
+                        val aArray = rootObj?.get("results")?.jsonObject?.get("albums")?.jsonObject?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                        for (elem in aArray) {
+                            parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.ALBUM)
+                                ?.let { if (isValidItem(it)) extra.add(it) }
+                        }
+                    }
                 }
-                val desc = if (isSpanish) {
-                    "Lanzamiento destacado en YouTube Music"
-                } else {
-                    "Featured release on YouTube Music"
+                extra.toList()
+            }
+
+            val newSongsDeferred = async {
+                val nmdDeferred = async {
+                    val nmdUrl = "$API_BASE/$activeStorefront/playlists/pl.2b0e6e332fdf4b7a91164da3162127b5?include=tracks"
+                    val nmdJson = executeGet(nmdUrl, activeBearerSnapshot) ?: return@async emptyList()
+                    val nmdRoot = runCatching { json.parseToJsonElement(nmdJson).jsonObject }.getOrNull()
+                    val tracksArray = nmdRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
+                        ?: JsonArray(emptyList())
+                    tracksArray.mapNotNull { parseEditorialSong(it.jsonObject) }
                 }
-                ytmHeroItems.add(
-                    AppleMusicEditorialItem(
-                        id = bId,
-                        title = shelfItem.title,
-                        subtitle = shelfItem.subtitle,
-                        description = desc,
-                        thumbnailUrl = shelfItem.thumbnailUrl,
-                        wideImageUrl = shelfItem.thumbnailUrl,
-                        badge = badge,
-                        kind = if (isAlbum) EditorialItemKind.ALBUM else EditorialItemKind.PLAYLIST,
-                        storefront = activeStorefront,
-                    ),
+                val dalePlayDeferred = async {
+                    if (!isSpanish) return@async emptyList()
+                    val dalePlayUrl = "$API_BASE/$activeStorefront/playlists/pl.075f88440e6c40e5b7222aa894458f33?include=tracks"
+                    val dalePlayJson = executeGet(dalePlayUrl, activeBearerSnapshot) ?: return@async emptyList()
+                    val dpRoot = runCatching { json.parseToJsonElement(dalePlayJson).jsonObject }.getOrNull()
+                    val dpTracksArray = dpRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
+                        ?: JsonArray(emptyList())
+                    dpTracksArray.mapNotNull { parseEditorialSong(it.jsonObject) }
+                }
+                val albumTracksDeferred = async {
+                    val freshAlbumIds = initialAlbums.map { it.id }.filter { it.all { ch -> ch.isDigit() } }.take(5)
+                    if (freshAlbumIds.isEmpty()) return@async emptyList()
+                    val albumsUrl = "$API_BASE/$activeStorefront/albums?ids=${freshAlbumIds.joinToString(",")}&include=tracks"
+                    val albumsJson = executeGet(albumsUrl, activeBearerSnapshot) ?: return@async emptyList()
+                    val albRoot = runCatching { json.parseToJsonElement(albumsJson).jsonObject }.getOrNull()
+                    val albData = albRoot?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                    buildList {
+                        for (albObj in albData) {
+                            val albTracks = albObj.jsonObject["relationships"]?.jsonObject?.get("tracks")?.jsonObject
+                                ?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                            for (trackElem in albTracks.take(3)) {
+                                parseEditorialSong(trackElem.jsonObject)?.let(::add)
+                            }
+                        }
+                    }
+                }
+                nmdDeferred.await() + dalePlayDeferred.await() + albumTracksDeferred.await()
+            }
+
+            val batchPlaylistsDeferred = async {
+                val curatedPlaylistIds = listOf(
+                    "pl.f4d106fed2bd41149aaacabb233eb5eb", // Today's Hits
+                    "pl.2b0e6e332fdf4b7a91164da3162127b5", // New Music Daily
+                    "pl.075f88440e6c40e5b7222aa894458f33", // Dale Play
+                    "pl.8e05c879331846b48a04870f7cfcb257", // Éxitos de hoy
+                    "pl.5ee8333dbe944d9f9151e97d92d123bf", // A-List Pop
+                    "pl.74cf97ae33394c868038abebc73299c8", // ¡Viva Latino!
+                    "pl.abe8ba42642d481e9e544d64f7dad32d", // Rap Life
+                    "pl.2e40d6c813be45ee8ec4807460bf0c86", // Viral Hits
+                    "pl.c624d776495d4ea79eb5380ea7eb6375", // Dance Party
+                    "pl.b7ae3e0a28e84edd8e997a71e75ab620", // R&B Now
                 )
-                if (ytmHeroItems.size >= 4) break
-            }
-        }
-
-        // Interleave Apple Music (up to 8) and YouTube Music (3-4) for a long 10-12 dynamic card carousel
-        val heroItems = mutableListOf<AppleMusicEditorialItem>()
-        var amIdx = 0
-        var ytmIdx = 0
-        while (amIdx < appleHeroItems.size || ytmIdx < ytmHeroItems.size) {
-            if (amIdx < appleHeroItems.size) heroItems.add(appleHeroItems[amIdx++])
-            if (amIdx < appleHeroItems.size) heroItems.add(appleHeroItems[amIdx++])
-            if (ytmIdx < ytmHeroItems.size) heroItems.add(ytmHeroItems[ytmIdx++])
-        }
-
-        // Build Updated Playlists
-        val updatedKeys = listOf(
-            "pl.2b0e6e332fdf4b7a91164da3162127b5",
-            "pl.f4d106fed2bd41149aaacabb233eb5eb",
-            "pl.075f88440e6c40e5b7222aa894458f33",
-            "pl.8e05c879331846b48a04870f7cfcb257",
-            "pl.5ee8333dbe944d9f9151e97d92d123bf",
-            "pl.74cf97ae33394c868038abebc73299c8",
-            "pl.abe8ba42642d481e9e544d64f7dad32d",
-            "pl.2e40d6c813be45ee8ec4807460bf0c86",
-            "pl.c624d776495d4ea79eb5380ea7eb6375",
-            "pl.b7ae3e0a28e84edd8e997a71e75ab620",
-        )
-
-        // 1. Fetch live playlist charts for the active storefront
-        val playlistChartsUrl = "$API_BASE/$activeStorefront/charts?types=playlists&limit=25&extend=editorialArtwork,editorialVideo"
-        val playlistChartsJson = executeGet(playlistChartsUrl, bearer)
-        val dynamicPlaylists = mutableListOf<AppleMusicEditorialItem>()
-        if (playlistChartsJson != null) {
-            val plRoot = runCatching { json.parseToJsonElement(playlistChartsJson).jsonObject }.getOrNull()
-            val plArray = plRoot?.get("results")?.jsonObject?.get("playlists")?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("data")?.jsonArray ?: JsonArray(emptyList())
-            for (elem in plArray) {
-                parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST)
-                    ?.let { dynamicPlaylists.add(it) }
-            }
-        }
-
-        // 2. Fetch popular editorial playlists search (Hits / Éxitos)
-        val searchTerm = if (isSpanish) "Exitos" else "Hits"
-        val searchPlaylistsUrl = "$API_BASE/$activeStorefront/search?term=$searchTerm&types=playlists&limit=15&extend=editorialArtwork,editorialVideo"
-        val searchJson = executeGet(searchPlaylistsUrl, bearer)
-        if (searchJson != null) {
-            val sRoot = runCatching { json.parseToJsonElement(searchJson).jsonObject }.getOrNull()
-            val sArray = sRoot?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
-                ?: JsonArray(emptyList())
-            for (elem in sArray) {
-                parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST)
-                    ?.let { dynamicPlaylists.add(it) }
-            }
-        }
-
-        // Build Updated Playlists (10 to 12 items, excluding playlists already featured in Hero)
-        val heroIds = heroItems.map { it.id }.toSet()
-        val allCandidatePlaylists = (
-            dynamicPlaylists +
-            chartPlaylistList +
-            updatedKeys.mapNotNull { batchPlaylists[it] } +
-            batchPlaylists.values
-        ).distinctBy { it.id }
-
-        val nonHeroPlaylists = allCandidatePlaylists.filter { it.id !in heroIds }
-        val candidatePool = if (nonHeroPlaylists.size >= 10) nonHeroPlaylists else allCandidatePlaylists
-        val updatedPlaylists = candidatePool
-            .filter { isValidItem(it) }
-            .distinctBy { it.id }
-            .take(12)
-            .map { it.copy(badge = if (isSpanish) "ACTUALIZADA" else "UPDATED") }
-
-        // Build Daily Top 100 (purified: ONLY official Apple Music curator, normalized title deduplication, 30-35 playlists)
-        val top100List = mutableListOf<AppleMusicEditorialItem>()
-        val top100Storefronts = listOf(
-            activeStorefront, "us", "mx", "es", "gb", "fr", "de", "jp", "co", "ar",
-            "ca", "au", "it", "kr", "br", "ec", "cl", "pe", "nl", "se", "no", "ch", "at", "za", "in", "nz", "ie", "pt"
-        ).distinct()
-
-        for (sf in top100Storefronts) {
-            val top100SearchUrl = "$API_BASE/$sf/search?term=Top+100%3A&types=playlists&limit=25&extend=editorialArtwork,editorialVideo"
-            val top100Json = executeGet(top100SearchUrl, bearer) ?: continue
-            val top100Root = runCatching { json.parseToJsonElement(top100Json).jsonObject }.getOrNull()
-            val top100Data = top100Root?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
-                ?: JsonArray(emptyList())
-            for (elem in top100Data) {
-                val curatorName = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull?.trim()
-                if (curatorName == null || !curatorName.equals("Apple Music", ignoreCase = true)) {
-                    continue
-                }
-                val parsed = parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST)
-                if (parsed != null && isOfficialTop100(parsed.title, curatorName) && !parsed.thumbnailUrl.isNullOrBlank() && !parsed.thumbnailUrl.contains("{")) {
-                    top100List.add(parsed)
-                }
-            }
-            if (top100List.map { normalizeTop100Title(it.title) }.distinct().size >= 35) break
-        }
-
-        val dailyTop100 = top100List
-            .filter {
-                isOfficialTop100(it.title, it.subtitle) &&
-                    isValidItem(it)
-            }
-            .distinctBy { normalizeTop100Title(it.title) }
-            .take(35)
-
-        // Build City Charts (purified: only official Apple Music "Top 25: [City]" playlists, 30-35 playlists)
-        val cityList = mutableListOf<AppleMusicEditorialItem>()
-        val cityStorefronts = listOf(
-            activeStorefront, "us", "mx", "es", "gb", "fr", "de", "co", "it", "jp",
-            "ca", "au", "br", "ar", "kr", "nl", "za", "at", "ch", "ie"
-        ).distinct()
-
-        for (sf in cityStorefronts) {
-            val citySearchUrl = "$API_BASE/$sf/search?term=Top+25&types=playlists&limit=25&extend=editorialArtwork,editorialVideo"
-            val cityJson = executeGet(citySearchUrl, bearer) ?: continue
-            val cityRoot = runCatching { json.parseToJsonElement(cityJson).jsonObject }.getOrNull()
-            val cityData = cityRoot?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
-                ?: JsonArray(emptyList())
-            for (elem in cityData) {
-                val parsed = parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST)
-                if (parsed != null && isOfficialCityChart(parsed.title) && !parsed.thumbnailUrl.isNullOrBlank() && !parsed.thumbnailUrl.contains("{")) {
-                    cityList.add(parsed)
-                }
-            }
-            if (cityList.distinctBy { it.id }.size >= 35) break
-        }
-
-        val cityCharts = cityList
-            .filter { isOfficialCityChart(it.title) && isValidItem(it) }
-            .distinctBy { it.id }
-            .take(35)
-
-        // Build Coming Soon (albums with releaseDate > today or pre-add/coming soon editorial collections)
-        val upcomingSearchTerms = if (isSpanish) {
-            listOf("Proximamente", "Coming+Soon", "Pre-Add", "Upcoming")
-        } else {
-            listOf("Coming+Soon", "Pre-Add", "Upcoming")
-        }
-        val upcomingList = mutableListOf<AppleMusicEditorialItem>()
-
-        // 1. Check albums in charts for upcoming release dates
-        for (elem in albumsArray) {
-            val rDate = elem.jsonObject["attributes"]?.jsonObject?.get("releaseDate")?.jsonPrimitive?.contentOrNull
-            if (isUpcomingRelease(rDate)) {
-                parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.ALBUM, defaultBadge = if (isSpanish) "PRÓXIMAMENTE" else "COMING SOON")
-                    ?.let { parsed ->
-                        if (!parsed.thumbnailUrl.isNullOrBlank() && !parsed.thumbnailUrl.contains("{")) {
-                            upcomingList.add(parsed)
-                        }
+                val batchUrl = "$API_BASE/$activeStorefront/playlists?ids=${curatedPlaylistIds.joinToString(",")}&extend=editorialArtwork,editorialVideo"
+                val (batchJson, _) = executeGetWithRetry(batchUrl, activeBearerSnapshot)
+                val map = linkedMapOf<String, AppleMusicEditorialItem>()
+                if (batchJson != null) {
+                    val batchRoot = runCatching { json.parseToJsonElement(batchJson).jsonObject }.getOrNull()
+                    val dataArray = batchRoot?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                    for (elem in dataArray) {
+                        parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST)
+                            ?.let { map[it.id] = it }
                     }
+                }
+                val keyEditorialQueries = listOf(
+                    "R&B Now",
+                    "Éxitos de hoy",
+                    "New Music Daily",
+                    "Today's Hits",
+                    "Dale Play",
+                    "A-List Pop",
+                    "Viva Latino",
+                )
+                val resolvedTitles = map.values.map { it.title.lowercase(Locale.ROOT) }
+                val missingQueries = keyEditorialQueries.filter { q ->
+                    val qLower = q.lowercase(Locale.ROOT)
+                    resolvedTitles.none { it.contains(qLower) || qLower.contains(it) }
+                }
+                val resolvedMissing = missingQueries.map { q ->
+                    async { resolveEditorialPlaylist(q, storefront = activeStorefront) }
+                }.awaitAll()
+                resolvedMissing.forEach { resolved ->
+                    if (resolved != null && isValidItem(resolved) && (resolved.trackCount == null || resolved.trackCount > 0)) {
+                        map[resolved.id] = resolved
+                    }
+                }
+                map.toMap()
             }
-        }
 
-        // 2. Query upcoming search terms in active storefront
-        for (term in upcomingSearchTerms) {
-            val csUrl = "$API_BASE/$activeStorefront/search?term=$term&types=albums&limit=25&extend=editorialArtwork,editorialVideo"
-            val csJson = executeGet(csUrl, bearer) ?: continue
-            val csRoot = runCatching { json.parseToJsonElement(csJson).jsonObject }.getOrNull()
-            val csData = csRoot?.get("results")?.jsonObject?.get("albums")?.jsonObject?.get("data")?.jsonArray
-                ?: JsonArray(emptyList())
-            for (elem in csData) {
-                val rDate = elem.jsonObject["attributes"]?.jsonObject?.get("releaseDate")?.jsonPrimitive?.contentOrNull
-                if (isUpcomingRelease(rDate)) {
-                    parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.ALBUM, defaultBadge = if (isSpanish) "PRÓXIMAMENTE" else "COMING SOON")
-                        ?.let { parsed ->
-                            if (!parsed.thumbnailUrl.isNullOrBlank() && !parsed.thumbnailUrl.contains("{")) {
-                                upcomingList.add(parsed)
+            val dynamicPlaylistsDeferred = async {
+                val chartsPlDeferred = async {
+                    val playlistChartsUrl = "$API_BASE/$activeStorefront/charts?types=playlists&limit=25&extend=editorialArtwork,editorialVideo"
+                    val playlistChartsJson = executeGet(playlistChartsUrl, activeBearerSnapshot) ?: return@async emptyList()
+                    val plRoot = runCatching { json.parseToJsonElement(playlistChartsJson).jsonObject }.getOrNull()
+                    val plArray = plRoot?.get("results")?.jsonObject?.get("playlists")?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                    plArray.mapNotNull { parseEditorialItem(it.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST) }
+                }
+                val searchPlDeferred = async {
+                    val searchTerm = if (isSpanish) "Exitos" else "Hits"
+                    val searchPlaylistsUrl = "$API_BASE/$activeStorefront/search?term=$searchTerm&types=playlists&limit=15&extend=editorialArtwork,editorialVideo"
+                    val searchJson = executeGet(searchPlaylistsUrl, activeBearerSnapshot) ?: return@async emptyList()
+                    val sRoot = runCatching { json.parseToJsonElement(searchJson).jsonObject }.getOrNull()
+                    val sArray = sRoot?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
+                        ?: JsonArray(emptyList())
+                    sArray.mapNotNull { parseEditorialItem(it.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST) }
+                }
+                chartsPlDeferred.await() + searchPlDeferred.await()
+            }
+
+            val ytmHeroDeferred = async {
+                val ytmList = mutableListOf<AppleMusicEditorialItem>()
+                runCatching {
+                    val ytmShelves = YtMusicRepository.homeSupplement("FEmusic_new_releases").getOrNull()
+                        ?: YtMusicRepository.homeSupplement("FEmusic_explore").getOrNull()
+                        ?: emptyList()
+                    val ytmShelfItems = ytmShelves.flatMap { it.items }.filter { it.browseId != null }
+                    for (shelfItem in ytmShelfItems.take(8)) {
+                        val bId = shelfItem.browseId ?: continue
+                        val isAlbum = bId.startsWith("MPREb") || bId.startsWith("VLOLAK") || bId.startsWith("OLAK")
+                        val badge = if (isAlbum) {
+                            if (isSpanish) "NUEVO ÁLBUM" else "NEW ALBUM"
+                        } else {
+                            if (isSpanish) "PLAYLIST DESTACADA" else "FEATURED PLAYLIST"
+                        }
+                        val desc = if (isSpanish) {
+                            "Lanzamiento destacado en YouTube Music"
+                        } else {
+                            "Featured release on YouTube Music"
+                        }
+                        ytmList.add(
+                            AppleMusicEditorialItem(
+                                id = bId,
+                                title = shelfItem.title,
+                                subtitle = shelfItem.subtitle,
+                                description = desc,
+                                thumbnailUrl = shelfItem.thumbnailUrl,
+                                wideImageUrl = shelfItem.thumbnailUrl,
+                                badge = badge,
+                                kind = if (isAlbum) EditorialItemKind.ALBUM else EditorialItemKind.PLAYLIST,
+                                storefront = activeStorefront,
+                            ),
+                        )
+                        if (ytmList.size >= 4) break
+                    }
+                }
+                ytmList.toList()
+            }
+
+            val djMixesDeferred = async {
+                val djSearchTerms = listOf(
+                    "DJ+Mix",
+                    "Club+Mix",
+                    "Boiler+Room",
+                    "Beats+In+Space",
+                    "Electronic+Mix",
+                    "Tomorrowland",
+                    "Resident+Advisor",
+                    "Cercle",
+                    "Today+at+Apple",
+                )
+                val collected = mutableListOf<AppleMusicEditorialItem>()
+                val djStorefronts = listOf(activeStorefront, "us", "gb").distinct()
+                for (sf in djStorefronts) {
+                    val wave = djSearchTerms.map { term ->
+                        async {
+                            val djMixUrl = "$API_BASE/$sf/search?term=$term&types=playlists&limit=15&extend=editorialArtwork,editorialVideo"
+                            val djMixJson = executeGet(djMixUrl, activeBearerSnapshot) ?: return@async emptyList()
+                            val djRoot = runCatching { json.parseToJsonElement(djMixJson).jsonObject }.getOrNull()
+                            val djResults = djRoot?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
+                                ?: JsonArray(emptyList())
+                            djResults.mapNotNull { elem ->
+                                parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = "EXCLUSIVE DJ MIX")
+                                    ?.takeIf { isRealDjMix(it) }
                             }
                         }
+                    }.awaitAll().flatten()
+                    collected.addAll(wave)
+                    if (collected.distinctBy { it.id }.size >= 25) break
                 }
+                collected.toList()
             }
-            if (upcomingList.distinctBy { it.id }.size >= 12) break
-        }
 
-        val candidateComingSoon = if (upcomingList.size < 4) {
-            val freshAlbums = albumList.filter { alb ->
-                !alb.thumbnailUrl.isNullOrBlank() && alb.id !in heroIds
-            }.take(8).map {
-                it.copy(badge = if (isSpanish) "PRÓXIMAMENTE" else "COMING SOON")
-            }
-            (upcomingList + freshAlbums).distinctBy { it.id }
-        } else {
-            upcomingList
-        }
+            val dailyTop100Deferred = async {
+                val collected = mutableListOf<AppleMusicEditorialItem>()
+                val userCountryCode = resolveUserCountryCode()
 
-        val comingSoon = candidateComingSoon
-            .filter { isValidItem(it) }
-            .distinctBy { it.id }
-            .take(12)
+                // Explicitly fetch "Top 100: Global" and the user's real country Top 100 first
+                // so they are guaranteed present even when the base editorial storefront is "us".
+                val targetedWave = fetchTargetedTop100Items(
+                    userCountryCode = userCountryCode,
+                    activeStorefront = activeStorefront,
+                    bearer = activeBearerSnapshot,
+                    includeGlobal = true,
+                    includeUserCountry = true,
+                )
+                collected.addAll(targetedWave)
 
-        // Apply diversity rule to DJ Mixes: max 2 items per curatorName, round-robin interleaved
-        // Rotate candidate pool daily using epochDay seed so featured mixes rotate each day
-        val djMixesDailyRandom = kotlin.random.Random(epochDay + 303)
-        val candidateDjPool = djCandidates
-            .filter { isValidItem(it) && isRealDjMix(it) }
-            .distinctBy { it.id }
-            .shuffled(djMixesDailyRandom)
-
-        val djByCurator = mutableMapOf<String, MutableList<AppleMusicEditorialItem>>()
-        for (item in candidateDjPool) {
-            val curatorKey = item.subtitle.ifBlank { "Apple Music" }.lowercase().trim()
-            val list = djByCurator.getOrPut(curatorKey) { mutableListOf() }
-            if (list.size < 2) {
-                list.add(item)
-            }
-        }
-
-        val rawDjMixes = mutableListOf<AppleMusicEditorialItem>()
-        var djRound = 0
-        var addedInRound = true
-        while (rawDjMixes.size < 15 && addedInRound) {
-            addedInRound = false
-            for (list in djByCurator.values) {
-                if (djRound < list.size && rawDjMixes.size < 15) {
-                    rawDjMixes.add(list[djRound])
-                    addedInRound = true
+                val top100Storefronts = listOf(
+                    userCountryCode, activeStorefront, "us", "mx", "es", "gb", "fr", "de", "jp", "co", "ar",
+                    "ca", "au", "it", "kr", "br", "ec", "cl", "pe", "nl", "se", "no", "ch", "at", "za", "in", "nz", "ie", "pt",
+                ).distinct()
+                for (waveStorefronts in top100Storefronts.chunked(4)) {
+                    val wave = waveStorefronts.map { sf ->
+                        async {
+                            val top100SearchUrl = "$API_BASE/$sf/search?term=Top+100%3A&types=playlists&limit=25&extend=editorialArtwork,editorialVideo"
+                            val top100Json = executeGet(top100SearchUrl, activeBearerSnapshot) ?: return@async emptyList()
+                            val top100Root = runCatching { json.parseToJsonElement(top100Json).jsonObject }.getOrNull()
+                            val top100Data = top100Root?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
+                                ?: JsonArray(emptyList())
+                            top100Data.mapNotNull { elem ->
+                                val curatorName = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull?.trim()
+                                if (curatorName == null || !curatorName.equals("Apple Music", ignoreCase = true)) {
+                                    return@mapNotNull null
+                                }
+                                val parsed = parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST)
+                                if (parsed != null && isOfficialTop100(parsed.title, curatorName) && isValidItem(parsed)) {
+                                    parsed
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                    }.awaitAll().flatten()
+                    collected.addAll(wave)
+                    if (collected.map { normalizeTop100Title(it.title) }.distinct().size >= 35) break
                 }
+                prioritizeDailyTop100(
+                    items = collected.filter { isOfficialTop100(it.title, it.subtitle) && isValidItem(it) },
+                    countryIso = userCountryCode,
+                ).take(35)
             }
-            djRound++
-        }
 
-        val djMixes = rawDjMixes.distinctBy { it.id }.take(15)
-        djMixes.forEachIndexed { idx, item ->
-            EditorialDatabaseCache.putEditorialItem("explore_djmixes_${activeStorefront}_${epochDay}_$idx", item)
-        }
+            val cityChartsDeferred = async {
+                val collected = mutableListOf<AppleMusicEditorialItem>()
+                val cityStorefronts = listOf(
+                    activeStorefront, "us", "mx", "es", "gb", "fr", "de", "co", "it", "jp",
+                    "ca", "au", "br", "ar", "kr", "nl", "za", "at", "ch", "ie",
+                ).distinct()
+                for (waveStorefronts in cityStorefronts.chunked(4)) {
+                    val wave = waveStorefronts.map { sf ->
+                        async {
+                            val citySearchUrl = "$API_BASE/$sf/search?term=Top+25&types=playlists&limit=25&extend=editorialArtwork,editorialVideo"
+                            val cityJson = executeGet(citySearchUrl, activeBearerSnapshot) ?: return@async emptyList()
+                            val cityRoot = runCatching { json.parseToJsonElement(cityJson).jsonObject }.getOrNull()
+                            val cityData = cityRoot?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
+                                ?: JsonArray(emptyList())
+                            cityData.mapNotNull { elem ->
+                                val parsed = parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST)
+                                if (parsed != null && isOfficialCityChart(parsed.title) && isValidItem(parsed)) {
+                                    parsed
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                    }.awaitAll().flatten()
+                    collected.addAll(wave)
+                    if (collected.distinctBy { it.id }.size >= 35) break
+                }
+                collected
+                    .filter { isOfficialCityChart(it.title) && isValidItem(it) }
+                    .distinctBy { it.id }
+                    .take(35)
+            }
 
-        // Fetch Trending Songs (Global / US Apple Music Top Song Charts: GET /v1/catalog/us/charts?types=songs&limit=20)
-        // Replicating Mornye's exact real-time global feed with fallbacks to most-played and Today's Hits US
-        val trendingSongsList = mutableListOf<AppleMusicEditorialSong>()
-        val usTrendingChartsUrl = "$API_BASE/us/charts?types=songs&limit=20"
-        val usTrendingJson = executeGet(usTrendingChartsUrl, bearer)
-        if (usTrendingJson != null) {
-            val tRoot = runCatching { json.parseToJsonElement(usTrendingJson).jsonObject }.getOrNull()
-            val tData = tRoot?.get("results")?.jsonObject?.get("songs")?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("data")?.jsonArray ?: JsonArray(emptyList())
-            for (elem in tData) {
-                parseEditorialSong(elem.jsonObject)?.let { song ->
-                    if (isValidSong(song)) {
-                        trendingSongsList.add(song)
+            val comingSoonDeferred = async {
+                val upcomingSearchTerms = if (isSpanish) {
+                    listOf("Proximamente", "Coming+Soon", "Pre-Add", "Upcoming")
+                } else {
+                    listOf("Coming+Soon", "Pre-Add", "Upcoming")
+                }
+                val fromCharts = albumsArray.mapNotNull { elem ->
+                    val rDate = elem.jsonObject["attributes"]?.jsonObject?.get("releaseDate")?.jsonPrimitive?.contentOrNull
+                    if (isUpcomingRelease(rDate)) {
+                        parseEditorialItem(
+                            elem.jsonObject,
+                            activeStorefront,
+                            defaultKind = EditorialItemKind.ALBUM,
+                            defaultBadge = if (isSpanish) "PRÓXIMAMENTE" else "COMING SOON",
+                        )?.takeIf { isValidItem(it) }
+                    } else null
+                }
+                val fromSearch = upcomingSearchTerms.map { term ->
+                    async {
+                        val csUrl = "$API_BASE/$activeStorefront/search?term=$term&types=albums&limit=25&extend=editorialArtwork,editorialVideo"
+                        val csJson = executeGet(csUrl, activeBearerSnapshot) ?: return@async emptyList()
+                        val csRoot = runCatching { json.parseToJsonElement(csJson).jsonObject }.getOrNull()
+                        val csData = csRoot?.get("results")?.jsonObject?.get("albums")?.jsonObject?.get("data")?.jsonArray
+                            ?: JsonArray(emptyList())
+                        csData.mapNotNull { elem ->
+                            val rDate = elem.jsonObject["attributes"]?.jsonObject?.get("releaseDate")?.jsonPrimitive?.contentOrNull
+                            if (isUpcomingRelease(rDate)) {
+                                parseEditorialItem(
+                                    elem.jsonObject,
+                                    activeStorefront,
+                                    defaultKind = EditorialItemKind.ALBUM,
+                                    defaultBadge = if (isSpanish) "PRÓXIMAMENTE" else "COMING SOON",
+                                )?.takeIf { isValidItem(it) }
+                            } else null
+                        }
                     }
-                }
+                }.awaitAll().flatten()
+                (fromCharts + fromSearch).distinctBy { it.id }
             }
-        }
 
-        // Fallback 1: most-played chart in US
-        if (trendingSongsList.isEmpty()) {
-            val mostPlayedUrl = "$API_BASE/us/charts?types=songs&chart=most-played&limit=20"
-            val mpJson = executeGet(mostPlayedUrl, bearer)
-            if (mpJson != null) {
-                val mpRoot = runCatching { json.parseToJsonElement(mpJson).jsonObject }.getOrNull()
-                val mpData = mpRoot?.get("results")?.jsonObject?.get("songs")?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("data")?.jsonArray ?: JsonArray(emptyList())
-                for (elem in mpData) {
-                    parseEditorialSong(elem.jsonObject)?.let { song ->
-                        if (isValidSong(song)) {
-                            trendingSongsList.add(song)
+            val trendingSongsDeferred = async {
+                val list = mutableListOf<AppleMusicEditorialSong>()
+                val usTrendingChartsUrl = "$API_BASE/us/charts?types=songs&limit=20"
+                val usTrendingJson = executeGet(usTrendingChartsUrl, activeBearerSnapshot)
+                if (usTrendingJson != null) {
+                    val tRoot = runCatching { json.parseToJsonElement(usTrendingJson).jsonObject }.getOrNull()
+                    val tData = tRoot?.get("results")?.jsonObject?.get("songs")?.jsonArray?.firstOrNull()?.jsonObject
+                        ?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                    for (elem in tData) {
+                        parseEditorialSong(elem.jsonObject)?.let { song ->
+                            if (isValidSong(song)) list.add(song)
                         }
                     }
                 }
-            }
-        }
-
-        // Fallback 2: Today's Hits editorial playlist from US (pl.f4d106fed2bd41149aaacabb233eb5eb)
-        if (trendingSongsList.isEmpty()) {
-            val thUrl = "$API_BASE/us/playlists/pl.f4d106fed2bd41149aaacabb233eb5eb?include=tracks"
-            val thJson = executeGet(thUrl, bearer)
-            if (thJson != null) {
-                val thRoot = runCatching { json.parseToJsonElement(thJson).jsonObject }.getOrNull()
-                val thTracks = thRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
-                    ?: JsonArray(emptyList())
-                for (elem in thTracks.take(20)) {
-                    parseEditorialSong(elem.jsonObject)?.let { song ->
-                        if (isValidSong(song)) {
-                            trendingSongsList.add(song)
+                if (list.isEmpty()) {
+                    val mostPlayedUrl = "$API_BASE/us/charts?types=songs&chart=most-played&limit=20"
+                    val mpJson = executeGet(mostPlayedUrl, activeBearerSnapshot)
+                    if (mpJson != null) {
+                        val mpRoot = runCatching { json.parseToJsonElement(mpJson).jsonObject }.getOrNull()
+                        val mpData = mpRoot?.get("results")?.jsonObject?.get("songs")?.jsonArray?.firstOrNull()?.jsonObject
+                            ?.get("data")?.jsonArray ?: JsonArray(emptyList())
+                        for (elem in mpData) {
+                            parseEditorialSong(elem.jsonObject)?.let { song ->
+                                if (isValidSong(song)) list.add(song)
+                            }
                         }
                     }
                 }
-            }
-        }
-
-        val trendingDailyRandom = kotlin.random.Random(epochDay + 505)
-        val trendingSongs = trendingSongsList
-            .filter { isValidSong(it) }
-            .distinctBy { it.id }
-            .shuffled(trendingDailyRandom)
-            .take(20)
-
-        trendingSongs.forEachIndexed { idx, song ->
-            EditorialDatabaseCache.putEditorialSong("explore_trending_${activeStorefront}_${epochDay}_$idx", song)
-        }
-
-        val newSongs = newSongsList
-            .filter { isValidSong(it) }
-            .distinctBy { "${it.title.lowercase()}:${it.artist.lowercase()}" }
-            .take(24)
-
-        // Fetch Canciones del momento (16 premier tracks from hit playlists, rotated with daily epochDay seed)
-        val momentPlaylistIds = if (isSpanish) {
-            listOf(
-                "pl.8e05c879331846b48a04870f7cfcb257", // Éxitos de hoy
-                "pl.075f88440e6c40e5b7222aa894458f33", // ¡Dale Play!
-                "pl.f4d106fed2bd41149aaacabb233eb5eb", // Today's Hits
-            )
-        } else {
-            listOf(
-                "pl.f4d106fed2bd41149aaacabb233eb5eb", // Today's Hits
-                "pl.5ee8333dbe944d9f9151e97d92d123bf", // A-List Pop
-                "pl.8e05c879331846b48a04870f7cfcb257", // Éxitos de hoy
-            )
-        }
-        val momentRawTracks = mutableListOf<AppleMusicEditorialSong>()
-        for (plId in momentPlaylistIds) {
-            val plUrl = "$API_BASE/$activeStorefront/playlists/$plId?include=tracks"
-            val plJson = executeGet(plUrl, bearer) ?: continue
-            val momentRoot = runCatching { json.parseToJsonElement(plJson).jsonObject }.getOrNull()
-            val tracksArr = momentRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
-                ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
-                ?: JsonArray(emptyList())
-            for (elem in tracksArr) {
-                parseEditorialSong(elem.jsonObject)?.let { momentRawTracks.add(it) }
-            }
-            if (momentRawTracks.size >= 60) break
-        }
-
-        val newSongKeys = newSongs.map { "${it.title.lowercase()}:${it.artist.lowercase()}" }.toSet()
-        val momentDailyRandom = kotlin.random.Random(epochDay + 707)
-        val momentSongs = momentRawTracks
-            .filter { song ->
-                isValidSong(song) &&
-                    "${song.title.lowercase()}:${song.artist.lowercase()}" !in newSongKeys
-            }
-            .distinctBy { "${it.title.lowercase()}:${it.artist.lowercase()}" }
-            .shuffled(momentDailyRandom)
-            .take(16)
-
-        momentSongs.forEachIndexed { idx, song ->
-            EditorialDatabaseCache.putEditorialSong("explore_moment_${activeStorefront}_${epochDay}_$idx", song)
-        }
-
-        // Fetch Decade Hits (Éxitos por década) rotated with daily epochDay seed
-        val decadeQueries = listOf("Hits+2000", "Hits+2010", "90s+Hits", "80s+Hits", "70s+Hits", "2000s+Hits", "2010s+Hits")
-        val decadeRawList = mutableListOf<AppleMusicEditorialItem>()
-        for (sf in candidateStorefronts) {
-            for (query in decadeQueries) {
-                val url = "$API_BASE/$sf/search?term=$query&types=playlists&limit=15&extend=editorialArtwork"
-                val res = executeGet(url, bearer) ?: continue
-                val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
-                val data = rootObj?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
-                    ?: JsonArray(emptyList())
-                for (elem in data) {
-                    val curator = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull
-                    if (curator == null || !curator.contains("Apple Music", ignoreCase = true)) continue
-                    val title = elem.jsonObject["attributes"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val hasDecade = listOf("80", "90", "2000", "2010", "70", "decade", "década").any { title.contains(it, ignoreCase = true) }
-                    if (!hasDecade) continue
-                    parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = null)?.let { item ->
-                        if (isValidItem(item)) {
-                            decadeRawList.add(item.copy(badge = null))
+                if (list.isEmpty()) {
+                    val thUrl = "$API_BASE/us/playlists/pl.f4d106fed2bd41149aaacabb233eb5eb?include=tracks"
+                    val thJson = executeGet(thUrl, activeBearerSnapshot)
+                    if (thJson != null) {
+                        val thRoot = runCatching { json.parseToJsonElement(thJson).jsonObject }.getOrNull()
+                        val thTracks = thRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
+                            ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
+                            ?: JsonArray(emptyList())
+                        for (elem in thTracks.take(20)) {
+                            parseEditorialSong(elem.jsonObject)?.let { song ->
+                                if (isValidSong(song)) list.add(song)
+                            }
                         }
                     }
                 }
+                list.toList()
             }
-            if (decadeRawList.size >= 15) break
-        }
-        val decadeHitsDailyRandom = kotlin.random.Random(epochDay + 404)
-        val decadeHits = decadeRawList
-            .filter { isValidItem(it) }
-            .distinctBy { it.id.lowercase() }
-            .shuffled(decadeHitsDailyRandom)
-            .take(15)
 
-        decadeHits.forEachIndexed { idx, item ->
-            EditorialDatabaseCache.putEditorialItem("explore_decade_${activeStorefront}_${epochDay}_$idx", item)
-        }
-
-        // Fetch Road Trip / Para el camino rotated with daily epochDay seed
-        val roadTripQueries = listOf("Long+Haul", "Road+Trip", "Car+Audio", "Carretera", "Driving")
-        val roadTripRawList = mutableListOf<AppleMusicEditorialItem>()
-        val roadTripExcluded = listOf("infantil", "kids", "disney", "cocomelon", "essentials", "imprescindibles")
-        for (sf in candidateStorefronts) {
-            for (query in roadTripQueries) {
-                val url = "$API_BASE/$sf/search?term=$query&types=playlists&limit=15&extend=editorialArtwork"
-                val res = executeGet(url, bearer) ?: continue
-                val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
-                val data = rootObj?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
-                    ?: JsonArray(emptyList())
-                for (elem in data) {
-                    val curator = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull
-                    if (curator == null || !curator.contains("Apple Music", ignoreCase = true)) continue
-                    val title = elem.jsonObject["attributes"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val titleLower = title.lowercase()
-                    if (roadTripExcluded.any { titleLower.contains(it) }) continue
-                    parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = null)?.let { item ->
-                        if (isValidItem(item)) {
-                            roadTripRawList.add(item.copy(badge = null))
-                        }
+            val momentSongsRawDeferred = async {
+                val momentPlaylistIds = if (isSpanish) {
+                    listOf(
+                        "pl.8e05c879331846b48a04870f7cfcb257", // Éxitos de hoy
+                        "pl.075f88440e6c40e5b7222aa894458f33", // ¡Dale Play!
+                        "pl.f4d106fed2bd41149aaacabb233eb5eb", // Today's Hits
+                    )
+                } else {
+                    listOf(
+                        "pl.f4d106fed2bd41149aaacabb233eb5eb", // Today's Hits
+                        "pl.5ee8333dbe944d9f9151e97d92d123bf", // A-List Pop
+                        "pl.8e05c879331846b48a04870f7cfcb257", // Éxitos de hoy
+                    )
+                }
+                momentPlaylistIds.map { plId ->
+                    async {
+                        val plUrl = "$API_BASE/$activeStorefront/playlists/$plId?include=tracks"
+                        val plJson = executeGet(plUrl, activeBearerSnapshot) ?: return@async emptyList()
+                        val momentRoot = runCatching { json.parseToJsonElement(plJson).jsonObject }.getOrNull()
+                        val tracksArr = momentRoot?.get("data")?.jsonArray?.firstOrNull()?.jsonObject
+                            ?.get("relationships")?.jsonObject?.get("tracks")?.jsonObject?.get("data")?.jsonArray
+                            ?: JsonArray(emptyList())
+                        tracksArr.mapNotNull { parseEditorialSong(it.jsonObject) }
                     }
-                }
+                }.awaitAll().flatten()
             }
-            if (roadTripRawList.size >= 15) break
-        }
-        val roadTripDailyRandom = kotlin.random.Random(epochDay + 202)
-        val roadTrip = roadTripRawList
-            .filter { isValidItem(it) && !roadTripExcluded.any { ex -> it.title.lowercase().contains(ex) } }
-            .distinctBy { it.id.lowercase() }
-            .shuffled(roadTripDailyRandom)
-            .take(15)
 
-        roadTrip.forEachIndexed { idx, item ->
-            EditorialDatabaseCache.putEditorialItem("explore_roadtrip_${activeStorefront}_${epochDay}_$idx", item)
-        }
-
-        val everyoneIsListeningRaw = mutableListOf<AppleMusicEditorialItem>()
-        val maxCharts = maxOf(chartPlaylistList.size, albumList.size)
-        for (i in 0 until maxCharts) {
-            if (i < chartPlaylistList.size) {
-                val p = chartPlaylistList[i]
-                if (isValidItem(p) && !isOfficialCityChart(p.title)) {
-                    everyoneIsListeningRaw.add(p)
+            val decadeHitsDeferred = async {
+                val decadeQueries = listOf("Hits+2000", "Hits+2010", "90s+Hits", "80s+Hits", "70s+Hits", "2000s+Hits", "2010s+Hits")
+                val collected = mutableListOf<AppleMusicEditorialItem>()
+                for (sf in candidateStorefronts) {
+                    val wave = decadeQueries.map { query ->
+                        async {
+                            val url = "$API_BASE/$sf/search?term=$query&types=playlists&limit=15&extend=editorialArtwork"
+                            val res = executeGet(url, activeBearerSnapshot) ?: return@async emptyList()
+                            val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
+                            val data = rootObj?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
+                                ?: JsonArray(emptyList())
+                            data.mapNotNull { elem ->
+                                val curator = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull
+                                if (curator == null || !curator.contains("Apple Music", ignoreCase = true)) return@mapNotNull null
+                                val title = elem.jsonObject["attributes"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val hasDecade = listOf("80", "90", "2000", "2010", "70", "decade", "década").any { title.contains(it, ignoreCase = true) }
+                                if (!hasDecade) return@mapNotNull null
+                                parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = null)
+                                    ?.takeIf { isValidItem(it) }
+                                    ?.copy(badge = null)
+                            }
+                        }
+                    }.awaitAll().flatten()
+                    collected.addAll(wave)
+                    if (collected.distinctBy { it.id.lowercase(Locale.ROOT) }.size >= 15) break
                 }
+                val decadeHitsDailyRandom = kotlin.random.Random(epochDay + 404)
+                collected
+                    .filter { isValidItem(it) }
+                    .distinctBy { it.id.lowercase(Locale.ROOT) }
+                    .shuffled(decadeHitsDailyRandom)
+                    .take(15)
             }
-            if (i < albumList.size) {
-                val a = albumList[i]
-                if (isValidItem(a)) {
-                    everyoneIsListeningRaw.add(a)
+
+            val roadTripDeferred = async {
+                val roadTripQueries = listOf("Long+Haul", "Road+Trip", "Car+Audio", "Carretera", "Driving")
+                val roadTripExcluded = listOf("infantil", "kids", "disney", "cocomelon", "essentials", "imprescindibles")
+                val collected = mutableListOf<AppleMusicEditorialItem>()
+                for (sf in candidateStorefronts) {
+                    val wave = roadTripQueries.map { query ->
+                        async {
+                            val url = "$API_BASE/$sf/search?term=$query&types=playlists&limit=15&extend=editorialArtwork"
+                            val res = executeGet(url, activeBearerSnapshot) ?: return@async emptyList()
+                            val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
+                            val data = rootObj?.get("results")?.jsonObject?.get("playlists")?.jsonObject?.get("data")?.jsonArray
+                                ?: JsonArray(emptyList())
+                            data.mapNotNull { elem ->
+                                val curator = elem.jsonObject["attributes"]?.jsonObject?.get("curatorName")?.jsonPrimitive?.contentOrNull
+                                if (curator == null || !curator.contains("Apple Music", ignoreCase = true)) return@mapNotNull null
+                                val title = elem.jsonObject["attributes"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val titleLower = title.lowercase(Locale.ROOT)
+                                if (roadTripExcluded.any { titleLower.contains(it) }) return@mapNotNull null
+                                parseEditorialItem(elem.jsonObject, sf, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = null)
+                                    ?.takeIf { isValidItem(it) }
+                                    ?.copy(badge = null)
+                            }
+                        }
+                    }.awaitAll().flatten()
+                    collected.addAll(wave)
+                    if (collected.distinctBy { it.id.lowercase(Locale.ROOT) }.size >= 15) break
                 }
+                val roadTripDailyRandom = kotlin.random.Random(epochDay + 202)
+                collected
+                    .filter { isValidItem(it) && !roadTripExcluded.any { ex -> it.title.lowercase(Locale.ROOT).contains(ex) } }
+                    .distinctBy { it.id.lowercase(Locale.ROOT) }
+                    .shuffled(roadTripDailyRandom)
+                    .take(15)
             }
-        }
-        val everyoneDailyRandom = kotlin.random.Random(epochDay + 101)
-        val everyoneIsListening = everyoneIsListeningRaw
-            .filter { isValidItem(it) }
-            .distinctBy { it.id.lowercase() }
-            .shuffled(everyoneDailyRandom)
-            .take(20)
 
-        everyoneIsListening.forEachIndexed { idx, item ->
-            EditorialDatabaseCache.putEditorialItem("explore_everyone_${activeStorefront}_${epochDay}_$idx", item)
-        }
-
-        // Build Top Songs (up to 50 tracks from charts + moment tracks + trending)
-        val topSongsCombined = (chartSongsRaw + momentRawTracks + trendingSongs)
-            .filter { isValidSong(it) }
-            .distinctBy { "${it.title.lowercase()}:${it.artist.lowercase()}" }
-            .take(50)
-        topSongsCombined.forEachIndexed { idx, song ->
-            EditorialDatabaseCache.putEditorialSong("explore_charts_top_song_${activeStorefront}_${epochDay}_$idx", song)
-        }
-
-        // Build Top Albums (up to 30 albums from charts)
-        val rawCandidates = (albumList + getCuratedTopAlbumsSeed(activeStorefront))
-            .filter { isValidItem(it) }
-        val topAlbumsList = deduplicateAlbumsKeepExplicit(rawCandidates).take(30)
-        topAlbumsList.forEachIndexed { idx, album ->
-            EditorialDatabaseCache.putEditorialItem("explore_charts_top_album_${activeStorefront}_${epochDay}_$idx", album)
-        }
-
-        // Build Top Videos (up to 30 music videos)
-        val videoRawList = mutableListOf<AppleMusicEditorialItem>()
-        videoRawList.addAll(chartVideosRaw)
-        if (videoRawList.size < 15) {
-            val videoSearchUrl = "$API_BASE/$activeStorefront/search?term=Top+Music+Videos&types=music-videos&limit=30&extend=editorialArtwork,editorialVideo"
-            val res = executeGet(videoSearchUrl, bearer)
-            if (res != null) {
+            val extraVideosDeferred = async {
+                if (chartVideosRaw.size >= 15) return@async emptyList()
+                val videoSearchUrl = "$API_BASE/$activeStorefront/search?term=Top+Music+Videos&types=music-videos&limit=30&extend=editorialArtwork,editorialVideo"
+                val res = executeGet(videoSearchUrl, activeBearerSnapshot) ?: return@async emptyList()
                 val rootObj = runCatching { json.parseToJsonElement(res).jsonObject }.getOrNull()
                 val data = rootObj?.get("results")?.jsonObject?.get("music-videos")?.jsonObject?.get("data")?.jsonArray
                     ?: JsonArray(emptyList())
-                for (elem in data) {
-                    parseEditorialItem(elem.jsonObject, activeStorefront, defaultKind = EditorialItemKind.PLAYLIST, defaultBadge = if (isSpanish) "VÍDEO MUSICAL" else "MUSIC VIDEO")
-                        ?.let { if (isValidItem(it)) videoRawList.add(it) }
+                data.mapNotNull { elem ->
+                    parseEditorialItem(
+                        elem.jsonObject,
+                        activeStorefront,
+                        defaultKind = EditorialItemKind.PLAYLIST,
+                        defaultBadge = if (isSpanish) "VÍDEO MUSICAL" else "MUSIC VIDEO",
+                    )?.takeIf { isValidItem(it) }
                 }
             }
-        }
-        val fallbackVideoItems = if (videoRawList.size < 10) {
-            (momentRawTracks + trendingSongs).map { song ->
-                AppleMusicEditorialItem(
-                    id = song.id,
-                    title = song.title,
-                    subtitle = song.artist,
-                    thumbnailUrl = song.thumbnailUrl,
-                    wideImageUrl = song.thumbnailUrl,
-                    badge = if (isSpanish) "VÍDEO MUSICAL" else "MUSIC VIDEO",
-                    kind = EditorialItemKind.PLAYLIST,
-                    storefront = activeStorefront,
-                )
-            }
-        } else emptyList()
-        val topVideosList = (videoRawList + fallbackVideoItems)
-            .filter { isValidItem(it) }
-            .distinctBy { it.id }
-            .take(30)
-        topVideosList.forEachIndexed { idx, video ->
-            EditorialDatabaseCache.putEditorialItem("explore_charts_top_video_${activeStorefront}_${epochDay}_$idx", video)
-        }
 
-        // Resilient fallbacks from Room using daily seeds if network query returned empty
-        val resolvedEveryone = if (everyoneIsListening.isNotEmpty()) everyoneIsListening else {
-            (0 until 20).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_everyone_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_everyone_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
-        val resolvedRoadTrip = if (roadTrip.isNotEmpty()) roadTrip else {
-            (0 until 15).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_roadtrip_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_roadtrip_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
-        val resolvedDjMixes = if (djMixes.isNotEmpty()) djMixes else {
-            (0 until 15).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_djmixes_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_djmixes_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
-        val resolvedDecade = if (decadeHits.isNotEmpty()) decadeHits else {
-            (0 until 15).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_decade_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_decade_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
-        val resolvedTrending = if (trendingSongs.isNotEmpty()) trendingSongs else {
-            (0 until 20).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialSong("explore_trending_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialSong("explore_trending_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
-        val resolvedMoment = if (momentSongs.isNotEmpty()) momentSongs else {
-            (0 until 16).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialSong("explore_moment_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialSong("explore_moment_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
-        val resolvedTopSongs = if (topSongsCombined.isNotEmpty()) topSongsCombined else {
-            (0 until 50).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${activeStorefront}_${epochDay - 1}_$idx")
-            }.ifEmpty { (resolvedMoment + resolvedTrending).take(50) }
-        }
-        val resolvedTopAlbums = if (topAlbumsList.isNotEmpty()) topAlbumsList else {
-            (0 until 30).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
-        val resolvedTopVideos = if (topVideosList.isNotEmpty()) topVideosList else {
-            (0 until 30).mapNotNull { idx ->
-                EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${activeStorefront}_${epochDay}_$idx")
-                    ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${activeStorefront}_${epochDay - 1}_$idx")
-            }
-        }
+            val albumList = (initialAlbums + extraAlbumsDeferred.await()).distinctBy { it.id }
+            val newSongsList = newSongsDeferred.await()
+            val batchPlaylists = batchPlaylistsDeferred.await()
+            val dynamicPlaylists = dynamicPlaylistsDeferred.await()
+            val ytmHeroItems = ytmHeroDeferred.await()
+            val djCandidates = djMixesDeferred.await()
+            val dailyTop100 = dailyTop100Deferred.await()
+            val cityCharts = cityChartsDeferred.await()
+            val upcomingList = comingSoonDeferred.await()
+            val trendingSongsList = trendingSongsDeferred.await()
+            val momentRawTracks = momentSongsRawDeferred.await()
+            val decadeHits = decadeHitsDeferred.await()
+            val roadTrip = roadTripDeferred.await()
+            val extraVideos = extraVideosDeferred.await()
 
-        AppleMusicEditorialFeed(
-            heroItems = heroItems.filter { isValidItem(it) },
-            newSongs = newSongs.filter { isValidSong(it) },
-            updatedPlaylists = updatedPlaylists.filter { isValidItem(it) },
-            dailyTop100 = dailyTop100.filter { isValidItem(it) },
-            cityCharts = cityCharts.filter { isValidItem(it) },
-            djMixes = resolvedDjMixes.filter { isValidItem(it) },
-            comingSoon = comingSoon.filter { isValidItem(it) },
-            trendingSongs = resolvedTrending.filter { isValidSong(it) },
-            momentSongs = resolvedMoment.filter { isValidSong(it) },
-            decadeHits = resolvedDecade.filter { isValidItem(it) },
-            roadTrip = resolvedRoadTrip.filter { isValidItem(it) },
-            everyoneIsListening = resolvedEveryone.filter { isValidItem(it) },
-            topSongs = resolvedTopSongs.filter { isValidSong(it) },
-            topAlbums = resolvedTopAlbums.filter { isValidItem(it) },
-            topVideos = resolvedTopVideos.filter { isValidItem(it) },
-        )
+            // Build Apple Music Hero Pool (alternating up to 8 top albums and updated playlists)
+            val appleHeroItems = mutableListOf<AppleMusicEditorialItem>()
+            val albumsPool = albumList.toMutableList()
+            val playlistsPool = (batchPlaylists.values.toList() + chartPlaylistList)
+                .filter { isValidItem(it) && (it.trackCount == null || it.trackCount > 0) }
+                .distinctBy { it.id }
+                .toMutableList()
+
+            playlistsPool.forEachIndexed { idx, item ->
+                EditorialDatabaseCache.putEditorialItem("hero_pool_$idx", item)
+            }
+
+            for (i in 0 until 4) {
+                if (albumsPool.isNotEmpty()) {
+                    appleHeroItems.add(albumsPool.removeAt(0))
+                }
+                if (playlistsPool.isNotEmpty()) {
+                    appleHeroItems.add(playlistsPool.removeAt(0))
+                }
+            }
+
+            // Interleave Apple Music (up to 8) and YouTube Music (3-4) for a long 10-12 dynamic card carousel
+            val heroItems = mutableListOf<AppleMusicEditorialItem>()
+            var amIdx = 0
+            var ytmIdx = 0
+            while (amIdx < appleHeroItems.size || ytmIdx < ytmHeroItems.size) {
+                if (amIdx < appleHeroItems.size) heroItems.add(appleHeroItems[amIdx++])
+                if (amIdx < appleHeroItems.size) heroItems.add(appleHeroItems[amIdx++])
+                if (ytmIdx < ytmHeroItems.size) heroItems.add(ytmHeroItems[ytmIdx++])
+            }
+
+            // Build Updated Playlists (10 to 12 items, excluding playlists already featured in Hero)
+            val updatedKeys = listOf(
+                "pl.2b0e6e332fdf4b7a91164da3162127b5",
+                "pl.f4d106fed2bd41149aaacabb233eb5eb",
+                "pl.075f88440e6c40e5b7222aa894458f33",
+                "pl.8e05c879331846b48a04870f7cfcb257",
+                "pl.5ee8333dbe944d9f9151e97d92d123bf",
+                "pl.74cf97ae33394c868038abebc73299c8",
+                "pl.abe8ba42642d481e9e544d64f7dad32d",
+                "pl.2e40d6c813be45ee8ec4807460bf0c86",
+                "pl.c624d776495d4ea79eb5380ea7eb6375",
+                "pl.b7ae3e0a28e84edd8e997a71e75ab620",
+            )
+            val heroIds = heroItems.map { it.id }.toSet()
+            val allCandidatePlaylists = (
+                dynamicPlaylists +
+                    chartPlaylistList +
+                    updatedKeys.mapNotNull { batchPlaylists[it] } +
+                    batchPlaylists.values
+                ).distinctBy { it.id }
+
+            val nonHeroPlaylists = allCandidatePlaylists.filter { it.id !in heroIds }
+            val candidatePool = if (nonHeroPlaylists.size >= 10) nonHeroPlaylists else allCandidatePlaylists
+            val updatedPlaylists = candidatePool
+                .filter { isValidItem(it) }
+                .distinctBy { it.id }
+                .take(12)
+                .map { it.copy(badge = if (isSpanish) "ACTUALIZADA" else "UPDATED") }
+
+            val candidateComingSoon = if (upcomingList.size < 4) {
+                val freshAlbums = albumList.filter { alb ->
+                    !alb.thumbnailUrl.isNullOrBlank() && alb.id !in heroIds
+                }.take(8).map {
+                    it.copy(badge = if (isSpanish) "PRÓXIMAMENTE" else "COMING SOON")
+                }
+                (upcomingList + freshAlbums).distinctBy { it.id }
+            } else {
+                upcomingList
+            }
+
+            val comingSoon = candidateComingSoon
+                .filter { isValidItem(it) }
+                .distinctBy { it.id }
+                .take(12)
+
+            // Apply diversity rule to DJ Mixes: max 2 items per curatorName, round-robin interleaved
+            val djMixesDailyRandom = kotlin.random.Random(epochDay + 303)
+            val candidateDjPool = djCandidates
+                .filter { isValidItem(it) && isRealDjMix(it) }
+                .distinctBy { it.id }
+                .shuffled(djMixesDailyRandom)
+
+            val djByCurator = mutableMapOf<String, MutableList<AppleMusicEditorialItem>>()
+            for (item in candidateDjPool) {
+                val curatorKey = item.subtitle.ifBlank { "Apple Music" }.lowercase(Locale.ROOT).trim()
+                val list = djByCurator.getOrPut(curatorKey) { mutableListOf() }
+                if (list.size < 2) list.add(item)
+            }
+
+            val rawDjMixes = mutableListOf<AppleMusicEditorialItem>()
+            var djRound = 0
+            var addedInRound = true
+            while (rawDjMixes.size < 15 && addedInRound) {
+                addedInRound = false
+                for (list in djByCurator.values) {
+                    if (djRound < list.size && rawDjMixes.size < 15) {
+                        rawDjMixes.add(list[djRound])
+                        addedInRound = true
+                    }
+                }
+                djRound++
+            }
+
+            val djMixes = rawDjMixes.distinctBy { it.id }.take(15)
+            djMixes.forEachIndexed { idx, item ->
+                EditorialDatabaseCache.putEditorialItem("explore_djmixes_${activeStorefront}_${epochDay}_$idx", item)
+            }
+
+            val trendingDailyRandom = kotlin.random.Random(epochDay + 505)
+            val trendingSongs = trendingSongsList
+                .filter { isValidSong(it) }
+                .distinctBy { it.id }
+                .shuffled(trendingDailyRandom)
+                .take(20)
+            trendingSongs.forEachIndexed { idx, song ->
+                EditorialDatabaseCache.putEditorialSong("explore_trending_${activeStorefront}_${epochDay}_$idx", song)
+            }
+
+            val newSongs = newSongsList
+                .filter { isValidSong(it) }
+                .distinctBy { "${it.title.lowercase(Locale.ROOT)}:${it.artist.lowercase(Locale.ROOT)}" }
+                .take(24)
+
+            val newSongKeys = newSongs.map { "${it.title.lowercase(Locale.ROOT)}:${it.artist.lowercase(Locale.ROOT)}" }.toSet()
+            val momentDailyRandom = kotlin.random.Random(epochDay + 707)
+            val momentSongs = momentRawTracks
+                .filter { song ->
+                    isValidSong(song) &&
+                        "${song.title.lowercase(Locale.ROOT)}:${song.artist.lowercase(Locale.ROOT)}" !in newSongKeys
+                }
+                .distinctBy { "${it.title.lowercase(Locale.ROOT)}:${it.artist.lowercase(Locale.ROOT)}" }
+                .shuffled(momentDailyRandom)
+                .take(16)
+            momentSongs.forEachIndexed { idx, song ->
+                EditorialDatabaseCache.putEditorialSong("explore_moment_${activeStorefront}_${epochDay}_$idx", song)
+            }
+
+            decadeHits.forEachIndexed { idx, item ->
+                EditorialDatabaseCache.putEditorialItem("explore_decade_${activeStorefront}_${epochDay}_$idx", item)
+            }
+            roadTrip.forEachIndexed { idx, item ->
+                EditorialDatabaseCache.putEditorialItem("explore_roadtrip_${activeStorefront}_${epochDay}_$idx", item)
+            }
+
+            val everyoneIsListeningRaw = mutableListOf<AppleMusicEditorialItem>()
+            val maxCharts = maxOf(chartPlaylistList.size, albumList.size)
+            for (i in 0 until maxCharts) {
+                if (i < chartPlaylistList.size) {
+                    val p = chartPlaylistList[i]
+                    if (isValidItem(p) && !isOfficialCityChart(p.title)) {
+                        everyoneIsListeningRaw.add(p)
+                    }
+                }
+                if (i < albumList.size) {
+                    val a = albumList[i]
+                    if (isValidItem(a)) {
+                        everyoneIsListeningRaw.add(a)
+                    }
+                }
+            }
+            val everyoneDailyRandom = kotlin.random.Random(epochDay + 101)
+            val everyoneIsListening = everyoneIsListeningRaw
+                .filter { isValidItem(it) }
+                .distinctBy { it.id.lowercase(Locale.ROOT) }
+                .shuffled(everyoneDailyRandom)
+                .take(20)
+            everyoneIsListening.forEachIndexed { idx, item ->
+                EditorialDatabaseCache.putEditorialItem("explore_everyone_${activeStorefront}_${epochDay}_$idx", item)
+            }
+
+            val topSongsCombined = (chartSongsRaw + momentRawTracks + trendingSongs)
+                .filter { isValidSong(it) }
+                .distinctBy { "${it.title.lowercase(Locale.ROOT)}:${it.artist.lowercase(Locale.ROOT)}" }
+                .take(50)
+            topSongsCombined.forEachIndexed { idx, song ->
+                EditorialDatabaseCache.putEditorialSong("explore_charts_top_song_${activeStorefront}_${epochDay}_$idx", song)
+            }
+
+            val rawCandidates = (albumList + getCuratedTopAlbumsSeed(activeStorefront))
+                .filter { isValidItem(it) }
+            val topAlbumsList = deduplicateAlbumsKeepExplicit(rawCandidates).take(30)
+            topAlbumsList.forEachIndexed { idx, album ->
+                EditorialDatabaseCache.putEditorialItem("explore_charts_top_album_${activeStorefront}_${epochDay}_$idx", album)
+            }
+
+            val videoRawList = chartVideosRaw + extraVideos
+            val fallbackVideoItems = if (videoRawList.size < 10) {
+                (momentRawTracks + trendingSongs).map { song ->
+                    AppleMusicEditorialItem(
+                        id = song.id,
+                        title = song.title,
+                        subtitle = song.artist,
+                        thumbnailUrl = song.thumbnailUrl,
+                        wideImageUrl = song.thumbnailUrl,
+                        badge = if (isSpanish) "VÍDEO MUSICAL" else "MUSIC VIDEO",
+                        kind = EditorialItemKind.PLAYLIST,
+                        storefront = activeStorefront,
+                    )
+                }
+            } else emptyList()
+            val topVideosList = (videoRawList + fallbackVideoItems)
+                .filter { isValidItem(it) }
+                .distinctBy { it.id }
+                .take(30)
+            topVideosList.forEachIndexed { idx, video ->
+                EditorialDatabaseCache.putEditorialItem("explore_charts_top_video_${activeStorefront}_${epochDay}_$idx", video)
+            }
+
+            // Resilient fallbacks from SQLite if any network query returned empty
+            val resolvedEveryone = if (everyoneIsListening.isNotEmpty()) everyoneIsListening else {
+                (0 until 20).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_everyone_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_everyone_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+            val resolvedRoadTrip = if (roadTrip.isNotEmpty()) roadTrip else {
+                (0 until 15).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_roadtrip_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_roadtrip_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+            val resolvedDjMixes = if (djMixes.isNotEmpty()) djMixes else {
+                (0 until 15).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_djmixes_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_djmixes_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+            val resolvedDecade = if (decadeHits.isNotEmpty()) decadeHits else {
+                (0 until 15).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_decade_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_decade_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+            val resolvedTrending = if (trendingSongs.isNotEmpty()) trendingSongs else {
+                (0 until 20).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialSong("explore_trending_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialSong("explore_trending_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+            val resolvedMoment = if (momentSongs.isNotEmpty()) momentSongs else {
+                (0 until 16).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialSong("explore_moment_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialSong("explore_moment_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+            val resolvedTopSongs = if (topSongsCombined.isNotEmpty()) topSongsCombined else {
+                (0 until 50).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialSong("explore_charts_top_song_${activeStorefront}_${epochDay - 1}_$idx")
+                }.ifEmpty { (resolvedMoment + resolvedTrending).take(50) }
+            }
+            val resolvedTopAlbums = if (topAlbumsList.isNotEmpty()) topAlbumsList else {
+                (0 until 30).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_album_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+            val resolvedTopVideos = if (topVideosList.isNotEmpty()) topVideosList else {
+                (0 until 30).mapNotNull { idx ->
+                    EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${activeStorefront}_${epochDay}_$idx")
+                        ?: EditorialDatabaseCache.getEditorialItem("explore_charts_top_video_${activeStorefront}_${epochDay - 1}_$idx")
+                }
+            }
+
+            AppleMusicEditorialFeed(
+                heroItems = heroItems.filter { isValidItem(it) },
+                newSongs = newSongs.filter { isValidSong(it) },
+                updatedPlaylists = updatedPlaylists.filter { isValidItem(it) },
+                dailyTop100 = dailyTop100.filter { isValidItem(it) },
+                cityCharts = cityCharts.filter { isValidItem(it) },
+                djMixes = resolvedDjMixes.filter { isValidItem(it) },
+                comingSoon = comingSoon.filter { isValidItem(it) },
+                trendingSongs = resolvedTrending.filter { isValidSong(it) },
+                momentSongs = resolvedMoment.filter { isValidSong(it) },
+                decadeHits = resolvedDecade.filter { isValidItem(it) },
+                roadTrip = resolvedRoadTrip.filter { isValidItem(it) },
+                everyoneIsListening = resolvedEveryone.filter { isValidItem(it) },
+                topSongs = resolvedTopSongs.filter { isValidSong(it) },
+                topAlbums = resolvedTopAlbums.filter { isValidItem(it) },
+                topVideos = resolvedTopVideos.filter { isValidItem(it) },
+            )
+        }
     }
 
     private fun parseEditorialItem(

@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,11 +65,15 @@ import com.soundchord.features.editorial.data.AppleMusicEditorialItem
 import com.soundchord.features.editorial.data.AppleMusicEditorialRepository
 import com.soundchord.features.editorial.data.AppleMusicEditorialSong
 import com.soundchord.features.editorial.data.EditorialItemKind
+import com.soundchord.features.editorial.data.ExploreDatabaseCache
+import com.soundchord.features.editorial.data.hasAnyValidContent
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistRepository
 import com.soundchord.features.playlistimport.data.AppleMusicTrack
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.trackColumnWidth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.rememberCoverTap
 import com.music.bitchord.data.model.CARD_ART_PX
@@ -266,21 +271,48 @@ fun ExploreScreen(
         )
     }
 
-    var editorialFeed by remember { mutableStateOf(AppleMusicEditorialRepository.getCachedFeedOrSeed()) }
+    // Instant 0ms SWR hydration from locale-keyed SQLite cache + reactive background updates
+    val initialCachedFeed = remember { AppleMusicEditorialRepository.getCachedFeedOrSeed() }
+    val flowFeed by AppleMusicEditorialRepository.editorialFeedFlow.collectAsState()
+    val editorialFeed = remember(flowFeed, initialCachedFeed) {
+        if (flowFeed.hasAnyValidContent()) flowFeed else initialCachedFeed
+    }
     var resolvingSongId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(editorialEnabled) {
         if (editorialEnabled) {
-            val freshFeed = AppleMusicEditorialRepository.getEditorialFeed()
-            if (freshFeed.heroItems.isNotEmpty() || freshFeed.newSongs.isNotEmpty()) {
-                editorialFeed = freshFeed
-            }
+            AppleMusicEditorialRepository.getEditorialFeed()
         }
     }
 
-    val filteredShelves = remember(shelves) {
+    // Restore cached YTM Explore shelves immediately on cold start so NEW_RELEASES and
+    // MUSIC_VIDEOS never blink out while Home/Explore supplements are still in flight.
+    val cachedAllShelves = remember {
+        ExploreDatabaseCache.getYtmShelves(ExploreDatabaseCache.GROUP_ALL_SHELVES)
+    }
+    val cachedNewReleases = remember {
+        ExploreDatabaseCache.getYtmShelves(ExploreDatabaseCache.GROUP_NEW_RELEASES)
+    }
+    val cachedMusicVideos = remember {
+        ExploreDatabaseCache.getYtmShelves(ExploreDatabaseCache.GROUP_MUSIC_VIDEOS)
+    }
+
+    val liveFilteredShelves = remember(shelves) {
         shelves.filter { it.items.isNotEmpty() && !it.isExploreExcluded() }
+    }
+    LaunchedEffect(liveFilteredShelves) {
+        if (liveFilteredShelves.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                ExploreDatabaseCache.putYtmShelves(
+                    group = ExploreDatabaseCache.GROUP_ALL_SHELVES,
+                    shelves = liveFilteredShelves,
+                )
+            }
+        }
+    }
+    val filteredShelves = remember(liveFilteredShelves, cachedAllShelves) {
+        liveFilteredShelves.ifEmpty { cachedAllShelves }
     }
     val categoryShelvesMap = remember(filteredShelves) {
         ExploreShelfCategory.entries
@@ -295,15 +327,41 @@ fun ExploreScreen(
             .filterValues { it.isNotEmpty() }
     }
 
+    val rawNewReleaseShelves = categoryShelvesMap[ExploreShelfCategory.NEW_RELEASES]
+    LaunchedEffect(rawNewReleaseShelves) {
+        if (!rawNewReleaseShelves.isNullOrEmpty()) {
+            withContext(Dispatchers.IO) {
+                ExploreDatabaseCache.putYtmShelves(
+                    group = ExploreDatabaseCache.GROUP_NEW_RELEASES,
+                    shelves = rawNewReleaseShelves,
+                )
+            }
+        }
+    }
+    val newReleaseShelves = remember(rawNewReleaseShelves, cachedNewReleases) {
+        (rawNewReleaseShelves?.takeIf { it.isNotEmpty() } ?: cachedNewReleases).filter { shelf ->
+            val l = shelf.title.lowercase()
+            !l.contains("para ti") && !l.contains("for you")
+        }
+    }
+
     val rawVideoShelves = categoryShelvesMap[ExploreShelfCategory.MUSIC_VIDEOS]
     LaunchedEffect(rawVideoShelves) {
         if (!rawVideoShelves.isNullOrEmpty()) {
-            ExploreMusicVideosCache.updateIfNotEmpty(rawVideoShelves)
+            withContext(Dispatchers.IO) {
+                ExploreMusicVideosCache.updateIfNotEmpty(rawVideoShelves)
+                ExploreDatabaseCache.putYtmShelves(
+                    group = ExploreDatabaseCache.GROUP_MUSIC_VIDEOS,
+                    shelves = rawVideoShelves,
+                )
+            }
         }
     }
-    val videoShelves = remember(rawVideoShelves, editorialFeed) {
+    val videoShelves = remember(rawVideoShelves, cachedMusicVideos, editorialFeed) {
         val fromLive = rawVideoShelves?.takeIf { it.isNotEmpty() }
-        val fromCache = fromLive ?: ExploreMusicVideosCache.getOrRestore().takeIf { it.isNotEmpty() }
+        val fromCache = fromLive
+            ?: cachedMusicVideos.takeIf { it.isNotEmpty() }
+            ?: ExploreMusicVideosCache.getOrRestore().takeIf { it.isNotEmpty() }
         fromCache ?: run {
             // Resilient fallback from editorial songs / artist tracks so section is ALWAYS visible
             val fallbackCandidates = (editorialFeed.momentSongs + editorialFeed.trendingSongs).take(12)
@@ -348,6 +406,13 @@ fun ExploreScreen(
         }
     }
 
+    val prioritizedDailyTop100 = remember(editorialFeed.dailyTop100) {
+        AppleMusicEditorialRepository.prioritizeDailyTop100(
+            items = editorialFeed.dailyTop100,
+            countryIso = AppleMusicEditorialRepository.resolveUserCountryCode(),
+        )
+    }
+
     CompositionLocalProvider(LocalExploreRowScrollController provides scrollController) {
         PullToRefresh(
         refreshing = refreshing,
@@ -355,7 +420,8 @@ fun ExploreScreen(
             onRefresh()
             if (editorialEnabled) {
                 scope.launch {
-                    editorialFeed = AppleMusicEditorialRepository.getEditorialFeed(forceRefresh = true)
+                    // SWR refresh: updates editorialFeedFlow only when valid non-empty data arrives
+                    AppleMusicEditorialRepository.getEditorialFeed(forceRefresh = true)
                 }
             }
         },
@@ -479,21 +545,15 @@ fun ExploreScreen(
                 }
 
                 // 4. Últimos lanzamientos (categoría NEW_RELEASES, inmediatamente debajo de Playlists actualizadas)
-                categoryShelvesMap[ExploreShelfCategory.NEW_RELEASES]?.let { releaseShelves ->
-                    val filteredReleases = releaseShelves.filter { shelf ->
-                        val l = shelf.title.lowercase()
-                        !l.contains("para ti") && !l.contains("for you")
-                    }
-                    if (filteredReleases.isNotEmpty()) {
-                        item(key = "explore-shelf-group-NEW_RELEASES") {
-                            ExploreShelfSection(
-                                title = stringResource(ExploreShelfCategory.NEW_RELEASES.titleRes),
-                                shelves = filteredReleases,
-                                onItemClick = onShelfItemClick,
-                                onMore = onShelfMore,
-                                sectionKey = "cat_NEW_RELEASES",
-                            )
-                        }
+                if (newReleaseShelves.isNotEmpty()) {
+                    item(key = "explore-shelf-group-NEW_RELEASES") {
+                        ExploreShelfSection(
+                            title = stringResource(ExploreShelfCategory.NEW_RELEASES.titleRes),
+                            shelves = newReleaseShelves,
+                            onItemClick = onShelfItemClick,
+                            onMore = onShelfMore,
+                            sectionKey = "cat_NEW_RELEASES",
+                        )
                     }
                 }
 
@@ -584,8 +644,8 @@ fun ExploreScreen(
                     }
                 }
 
-                // 10. Top 100 diario > (encabezado clicable con vista completa)
-                val top100 = editorialFeed.dailyTop100
+                // 10. Top 100 diario > (encabezado clicable con vista completa: Global primero + país real del usuario)
+                val top100 = prioritizedDailyTop100
                 if (top100.isNotEmpty()) {
                     item(key = "explore-editorial-top-100") {
                         val sectionTitle = stringResource(R.string.editorial_section_daily_top_100)
