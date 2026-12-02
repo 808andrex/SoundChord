@@ -1,6 +1,6 @@
 {
   "replay26": {
-    "enabled": false,
+    "enabled": true,
     "startDate": "2026-12-15",
     "year": 2026
   }
