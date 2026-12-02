@@ -13,11 +13,13 @@ import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.ReplayPeriod
 import com.music.bitchord.data.stats.ReplaySummary
 import com.music.bitchord.R
+import com.music.bitchord.ui.replay.year.buildReplayArtistResolveRequests
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -80,8 +82,18 @@ fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Un
         // the charts for the beat it takes to merge the files — that reads as
         // the page breaking rather than as it answering a different question.
         loading = summary == null
-        summary = ListeningStats.summary(period)
+        val loadedSummary = ListeningStats.summary(period)
+        summary = loadedSummary
         loading = false
+
+        if (!loadedSummary.isEmpty) {
+            val resolveRequests = buildReplayArtistResolveRequests(loadedSummary)
+            if (resolveRequests.isNotEmpty()) {
+                launch {
+                    ArtistFacts.resolveTopArtistsBatch(resolveRequests)
+                }
+            }
+        }
 
         // Artist pictures and pages arrive after the page has been built — see
         // [ArtistFacts.revision] — so the charts are rebuilt when they do.

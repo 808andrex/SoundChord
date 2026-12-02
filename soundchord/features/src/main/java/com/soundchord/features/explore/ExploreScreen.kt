@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,8 +53,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,11 +67,15 @@ import com.soundchord.features.editorial.data.AppleMusicEditorialItem
 import com.soundchord.features.editorial.data.AppleMusicEditorialRepository
 import com.soundchord.features.editorial.data.AppleMusicEditorialSong
 import com.soundchord.features.editorial.data.EditorialItemKind
+import com.soundchord.features.editorial.data.ExploreDatabaseCache
+import com.soundchord.features.editorial.data.hasAnyValidContent
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistRepository
 import com.soundchord.features.playlistimport.data.AppleMusicTrack
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.trackColumnWidth
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.rememberCoverTap
 import com.music.bitchord.data.model.CARD_ART_PX
@@ -79,8 +86,11 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.components.OrganicFluidBackground
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
+import com.music.bitchord.ui.components.ReplayYearFluidPalette
+import com.music.bitchord.ui.screens.LocalArtworkScrolling
 
 /** In-memory fallback and singleton store for Explore row scroll positions across compositions */
 object ExploreScrollStateHolder {
@@ -226,6 +236,10 @@ fun ExploreScreen(
     modifier: Modifier = Modifier,
     showTitle: Boolean = true,
     editorialEnabled: Boolean = true,
+    replay26Active: Boolean = false,
+    replayYear: Int = 2026,
+    replayActivatedAtMs: Long = 0L,
+    onOpenReplayYearDetail: () -> Unit = {},
     onOpenMoodsGenres: () -> Unit = {},
     onOpenCharts: () -> Unit = {},
     onPlaySong: ((Song) -> Unit)? = null,
@@ -266,21 +280,74 @@ fun ExploreScreen(
         )
     }
 
-    var editorialFeed by remember { mutableStateOf(AppleMusicEditorialRepository.getCachedFeedOrSeed()) }
+    // Instant 0ms SWR hydration from locale-keyed SQLite cache + reactive background updates
+    val initialCachedFeed = remember { AppleMusicEditorialRepository.getCachedFeedOrSeed() }
+    val flowFeed by AppleMusicEditorialRepository.editorialFeedFlow.collectAsState()
+    val editorialFeed = remember(flowFeed, initialCachedFeed) {
+        if (flowFeed.hasAnyValidContent()) flowFeed else initialCachedFeed
+    }
     var resolvingSongId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(editorialEnabled) {
         if (editorialEnabled) {
-            val freshFeed = AppleMusicEditorialRepository.getEditorialFeed()
-            if (freshFeed.heroItems.isNotEmpty() || freshFeed.newSongs.isNotEmpty()) {
-                editorialFeed = freshFeed
-            }
+            AppleMusicEditorialRepository.getEditorialFeed()
         }
     }
 
-    val filteredShelves = remember(shelves) {
+    // 0ms SWR hydration + deduplicated reuse of Apple Music Replay year-end playlists ("Top canciones de 2026")
+    val initialReplayTopSongs = remember(replay26Active, replayYear) {
+        if (replay26Active) {
+            AppleMusicEditorialRepository.getCachedReplayYearCharts(year = replayYear)
+        } else {
+            emptyList()
+        }
+    }
+    val replayChartsByYear by AppleMusicEditorialRepository.replayYearChartsFlow.collectAsState()
+    val replayTopSongs = remember(replay26Active, replayYear, replayChartsByYear, editorialFeed.replayYearCharts, initialReplayTopSongs) {
+        if (!replay26Active) {
+            emptyList()
+        } else {
+            val raw = replayChartsByYear[replayYear]?.takeIf { it.isNotEmpty() }
+                ?: editorialFeed.replayYearCharts.takeIf { it.isNotEmpty() }
+                ?: initialReplayTopSongs
+            raw.filter { AppleMusicEditorialRepository.isStrictYearEndAppleChart(it, replayYear) }
+        }
+    }
+
+    LaunchedEffect(editorialEnabled, replay26Active, replayYear) {
+        if (editorialEnabled && replay26Active) {
+            AppleMusicEditorialRepository.getReplayYearEditorialPlaylists(year = replayYear)
+        }
+    }
+
+    // Restore cached YTM Explore shelves immediately on cold start so NEW_RELEASES and
+    // MUSIC_VIDEOS never blink out while Home/Explore supplements are still in flight.
+    val cachedAllShelves = remember {
+        ExploreDatabaseCache.getYtmShelves(ExploreDatabaseCache.GROUP_ALL_SHELVES)
+    }
+    val cachedNewReleases = remember {
+        ExploreDatabaseCache.getYtmShelves(ExploreDatabaseCache.GROUP_NEW_RELEASES)
+    }
+    val cachedMusicVideos = remember {
+        ExploreDatabaseCache.getYtmShelves(ExploreDatabaseCache.GROUP_MUSIC_VIDEOS)
+    }
+
+    val liveFilteredShelves = remember(shelves) {
         shelves.filter { it.items.isNotEmpty() && !it.isExploreExcluded() }
+    }
+    LaunchedEffect(liveFilteredShelves) {
+        if (liveFilteredShelves.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                ExploreDatabaseCache.putYtmShelves(
+                    group = ExploreDatabaseCache.GROUP_ALL_SHELVES,
+                    shelves = liveFilteredShelves,
+                )
+            }
+        }
+    }
+    val filteredShelves = remember(liveFilteredShelves, cachedAllShelves) {
+        liveFilteredShelves.ifEmpty { cachedAllShelves }
     }
     val categoryShelvesMap = remember(filteredShelves) {
         ExploreShelfCategory.entries
@@ -295,15 +362,41 @@ fun ExploreScreen(
             .filterValues { it.isNotEmpty() }
     }
 
+    val rawNewReleaseShelves = categoryShelvesMap[ExploreShelfCategory.NEW_RELEASES]
+    LaunchedEffect(rawNewReleaseShelves) {
+        if (!rawNewReleaseShelves.isNullOrEmpty()) {
+            withContext(Dispatchers.IO) {
+                ExploreDatabaseCache.putYtmShelves(
+                    group = ExploreDatabaseCache.GROUP_NEW_RELEASES,
+                    shelves = rawNewReleaseShelves,
+                )
+            }
+        }
+    }
+    val newReleaseShelves = remember(rawNewReleaseShelves, cachedNewReleases) {
+        (rawNewReleaseShelves?.takeIf { it.isNotEmpty() } ?: cachedNewReleases).filter { shelf ->
+            val l = shelf.title.lowercase()
+            !l.contains("para ti") && !l.contains("for you")
+        }
+    }
+
     val rawVideoShelves = categoryShelvesMap[ExploreShelfCategory.MUSIC_VIDEOS]
     LaunchedEffect(rawVideoShelves) {
         if (!rawVideoShelves.isNullOrEmpty()) {
-            ExploreMusicVideosCache.updateIfNotEmpty(rawVideoShelves)
+            withContext(Dispatchers.IO) {
+                ExploreMusicVideosCache.updateIfNotEmpty(rawVideoShelves)
+                ExploreDatabaseCache.putYtmShelves(
+                    group = ExploreDatabaseCache.GROUP_MUSIC_VIDEOS,
+                    shelves = rawVideoShelves,
+                )
+            }
         }
     }
-    val videoShelves = remember(rawVideoShelves, editorialFeed) {
+    val videoShelves = remember(rawVideoShelves, cachedMusicVideos, editorialFeed) {
         val fromLive = rawVideoShelves?.takeIf { it.isNotEmpty() }
-        val fromCache = fromLive ?: ExploreMusicVideosCache.getOrRestore().takeIf { it.isNotEmpty() }
+        val fromCache = fromLive
+            ?: cachedMusicVideos.takeIf { it.isNotEmpty() }
+            ?: ExploreMusicVideosCache.getOrRestore().takeIf { it.isNotEmpty() }
         fromCache ?: run {
             // Resilient fallback from editorial songs / artist tracks so section is ALWAYS visible
             val fallbackCandidates = (editorialFeed.momentSongs + editorialFeed.trendingSongs).take(12)
@@ -348,14 +441,38 @@ fun ExploreScreen(
         }
     }
 
-    CompositionLocalProvider(LocalExploreRowScrollController provides scrollController) {
+    val prioritizedDailyTop100 = remember(editorialFeed.dailyTop100) {
+        AppleMusicEditorialRepository.prioritizeDailyTop100(
+            items = editorialFeed.dailyTop100,
+            countryIso = AppleMusicEditorialRepository.resolveUserCountryCode(),
+        )
+    }
+
+    val outerScrolling = LocalArtworkScrolling.current
+    val verticalScrolling = remember(outerScrolling, listState) {
+        { outerScrolling() || listState.isScrollInProgress }
+    }
+
+    CompositionLocalProvider(
+        LocalExploreRowScrollController provides scrollController,
+        LocalArtworkScrolling provides verticalScrolling,
+    ) {
         PullToRefresh(
         refreshing = refreshing,
         onRefresh = {
             onRefresh()
             if (editorialEnabled) {
                 scope.launch {
-                    editorialFeed = AppleMusicEditorialRepository.getEditorialFeed(forceRefresh = true)
+                    // SWR refresh: updates editorialFeedFlow only when valid non-empty data arrives
+                    AppleMusicEditorialRepository.getEditorialFeed(forceRefresh = true)
+                }
+                if (replay26Active) {
+                    scope.launch {
+                        AppleMusicEditorialRepository.getReplayYearEditorialPlaylists(
+                            year = replayYear,
+                            forceRefresh = true,
+                        )
+                    }
                 }
             }
         },
@@ -386,20 +503,58 @@ fun ExploreScreen(
             if (editorialEnabled) {
                 // --- INICIO / EXPLORAR v1.4 (APPLE MUSIC EDITORIAL) ---
 
-                // 1. Destacado (Hero Cards estilo Apple Music)
+                // 1. Destacado (Hero Cards estilo Apple Music + tarjeta Replay '26 controlada remotamente)
                 val heroCards = editorialFeed.heroItems
-                if (heroCards.isNotEmpty()) {
+                if (heroCards.isNotEmpty() || replay26Active) {
                     item(key = "explore-editorial-hero") {
                         AppleMusicEditorialHeroCarousel(
                             items = heroCards,
                             onItemClick = onEditorialItemClick,
                             sectionKey = "hero_featured",
+                            replay26Active = replay26Active,
+                            replayYear = replayYear,
+                            replayActivatedAtMs = replayActivatedAtMs,
+                            onOpenReplayYearDetail = onOpenReplayYearDetail,
                         )
                     }
                 } else {
                     // Skeleton placeholder para evitar parpadeo al cargar en frío
                     item(key = "explore-editorial-hero-skeleton") {
                         EditorialHeroSkeleton()
+                    }
+                }
+
+                // 1b. Estante editorial "Top canciones de 2026" (solo cuando Replay '26 está activo remotamente)
+                if (replay26Active && replayTopSongs.isNotEmpty()) {
+                    item(key = "explore-editorial-replay-top-songs-$replayYear") {
+                        val sectionTitle = stringResource(R.string.editorial_section_top_songs_of_year, replayYear)
+                        AppleMusicEditorialShelfSection(
+                            title = sectionTitle,
+                            items = replayTopSongs,
+                            onItemClick = onEditorialItemClick,
+                            onHeaderClick = {
+                                val shelfItems = replayTopSongs.map { item ->
+                                    val storefront = item.storefront.ifBlank { "us" }
+                                    val browseId = if (item.id.startsWith("MPREb") || item.id.startsWith("VL") || item.id.startsWith("PL") || item.id.startsWith("UC") || item.id.startsWith("apple:")) {
+                                        item.id
+                                    } else {
+                                        when (item.kind) {
+                                            EditorialItemKind.PLAYLIST -> "apple:playlist:$storefront:${item.id}"
+                                            EditorialItemKind.ALBUM -> "apple:album:$storefront:${item.id}"
+                                        }
+                                    }
+                                    ShelfItem(
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        thumbnailUrl = item.thumbnailUrl ?: item.wideImageUrl,
+                                        videoId = null,
+                                        browseId = browseId,
+                                    )
+                                }
+                                onShelfMore(HomeShelf(title = sectionTitle, items = shelfItems))
+                            },
+                            sectionKey = "replay_top_songs_$replayYear",
+                        )
                     }
                 }
 
@@ -479,21 +634,15 @@ fun ExploreScreen(
                 }
 
                 // 4. Últimos lanzamientos (categoría NEW_RELEASES, inmediatamente debajo de Playlists actualizadas)
-                categoryShelvesMap[ExploreShelfCategory.NEW_RELEASES]?.let { releaseShelves ->
-                    val filteredReleases = releaseShelves.filter { shelf ->
-                        val l = shelf.title.lowercase()
-                        !l.contains("para ti") && !l.contains("for you")
-                    }
-                    if (filteredReleases.isNotEmpty()) {
-                        item(key = "explore-shelf-group-NEW_RELEASES") {
-                            ExploreShelfSection(
-                                title = stringResource(ExploreShelfCategory.NEW_RELEASES.titleRes),
-                                shelves = filteredReleases,
-                                onItemClick = onShelfItemClick,
-                                onMore = onShelfMore,
-                                sectionKey = "cat_NEW_RELEASES",
-                            )
-                        }
+                if (newReleaseShelves.isNotEmpty()) {
+                    item(key = "explore-shelf-group-NEW_RELEASES") {
+                        ExploreShelfSection(
+                            title = stringResource(ExploreShelfCategory.NEW_RELEASES.titleRes),
+                            shelves = newReleaseShelves,
+                            onItemClick = onShelfItemClick,
+                            onMore = onShelfMore,
+                            sectionKey = "cat_NEW_RELEASES",
+                        )
                     }
                 }
 
@@ -584,8 +733,8 @@ fun ExploreScreen(
                     }
                 }
 
-                // 10. Top 100 diario > (encabezado clicable con vista completa)
-                val top100 = editorialFeed.dailyTop100
+                // 10. Top 100 diario > (encabezado clicable con vista completa: Global primero + país real del usuario)
+                val top100 = prioritizedDailyTop100
                 if (top100.isNotEmpty()) {
                     item(key = "explore-editorial-top-100") {
                         val sectionTitle = stringResource(R.string.editorial_section_daily_top_100)
@@ -849,113 +998,339 @@ private fun MoreToExploreRow(
     }
 }
 
+private const val MILLIS_PER_DAY = 86_400_000L
+private const val EXPLORE_REPLAY_ROTATION_CYCLE_DAYS = 5
+
+/**
+ * Computes the target insertion index for the Replay '26 Hero card inside Explore's top carousel.
+ *
+ * Uses a slow 5-day cycle measured in complete 24-hour days:
+ * - Day 1 of the cycle (`daySlot % 5 == 0`, full 24h — including the first 24 hours after activation
+ *   when [activatedAtMs] > 0): appears first at `index 0`.
+ * - Days 2..5 of the cycle (`daySlot % 5 != 0`, next 4 days): rotates to a secondary slot
+ *   (`index 3` when >= 4 editorial items exist, else `index 2`, capped to [editorialCount]).
+ */
+internal fun computeExploreReplayHeroSlotIndex(
+    editorialCount: Int,
+    nowMs: Long = System.currentTimeMillis(),
+    activatedAtMs: Long = 0L,
+): Int {
+    val daySlot = if (activatedAtMs > 0L) {
+        ((nowMs - activatedAtMs).coerceAtLeast(0L) / MILLIS_PER_DAY).toInt()
+    } else {
+        (nowMs / MILLIS_PER_DAY).toInt()
+    }
+    return if (daySlot % EXPLORE_REPLAY_ROTATION_CYCLE_DAYS == 0) {
+        0
+    } else {
+        val secondaryTarget = if (editorialCount >= 4) 3 else 2
+        secondaryTarget.coerceAtMost(editorialCount)
+    }
+}
+
 /**
  * Apple Music / Mornye editorial panoramic Hero carousel (Novedades destacadas).
+ * Injects the SoundChord Replay '26 Hero card when [replay26Active] is true, rotating on a 5-day cycle.
  */
 @Composable
 fun AppleMusicEditorialHeroCarousel(
     items: List<AppleMusicEditorialItem>,
     onItemClick: (AppleMusicEditorialItem) -> Unit,
     sectionKey: String = "hero_featured",
+    replay26Active: Boolean = false,
+    replayYear: Int = 2026,
+    replayActivatedAtMs: Long = 0L,
+    onOpenReplayYearDetail: () -> Unit = {},
 ) {
-    if (items.isEmpty()) return
+    if (items.isEmpty() && !replay26Active) return
 
     val rowState = rememberPersistentRowState(sectionKey)
+    val nowMs = System.currentTimeMillis()
+    val daySlot = if (replayActivatedAtMs > 0L) {
+        ((nowMs - replayActivatedAtMs).coerceAtLeast(0L) / MILLIS_PER_DAY).toInt()
+    } else {
+        (nowMs / MILLIS_PER_DAY).toInt()
+    }
+    val replaySlotIndex = remember(replay26Active, items.size, daySlot, replayActivatedAtMs) {
+        if (!replay26Active) {
+            -1
+        } else {
+            computeExploreReplayHeroSlotIndex(
+                editorialCount = items.size,
+                nowMs = nowMs,
+                activatedAtMs = replayActivatedAtMs,
+            )
+        }
+    }
+    val itemsBeforeReplay = remember(items, replaySlotIndex) {
+        if (replaySlotIndex > 0) items.take(replaySlotIndex) else emptyList()
+    }
+    val itemsAfterReplay = remember(items, replaySlotIndex) {
+        if (replaySlotIndex > 0) items.drop(replaySlotIndex) else items
+    }
 
-    LazyRow(
-        state = rowState,
-        contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.padding(bottom = 28.dp),
+    val outerScrolling = LocalArtworkScrolling.current
+    val horizontalScrolling = remember(outerScrolling, rowState) {
+        { outerScrolling() || rowState.isScrollInProgress }
+    }
+
+    CompositionLocalProvider(LocalArtworkScrolling provides horizontalScrolling) {
+        LazyRow(
+            state = rowState,
+            contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.padding(bottom = 28.dp),
+        ) {
+            if (itemsBeforeReplay.isNotEmpty()) {
+                items(
+                    items = itemsBeforeReplay,
+                    key = { "editorial-hero-${it.storefront}-${it.id}" },
+                    contentType = { "editorial_hero" },
+                ) { item ->
+                    EditorialHeroCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        modifier = Modifier.fillParentMaxWidth(0.88f),
+                    )
+                }
+            }
+            if (replay26Active) {
+                item(
+                    key = "explore-replay-hero-$replayYear",
+                    contentType = "explore_replay_hero",
+                ) {
+                    ExploreReplayHeroCard(
+                        year = replayYear,
+                        onClick = onOpenReplayYearDetail,
+                        modifier = Modifier.fillParentMaxWidth(0.88f),
+                    )
+                }
+            }
+            items(
+                items = itemsAfterReplay,
+                key = { "editorial-hero-${it.storefront}-${it.id}" },
+                contentType = { "editorial_hero" },
+            ) { item ->
+                EditorialHeroCard(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    modifier = Modifier.fillParentMaxWidth(0.88f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorialHeroCard(
+    item: AppleMusicEditorialItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
     ) {
-        items(
-            items = items,
-            key = { "editorial-hero-${it.storefront}-${it.id}" },
-            contentType = { "editorial_hero" },
-        ) { item ->
+        // Top header outside of image container with safe horizontal padding to prevent letter clipping
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+        ) {
+            item.badge?.takeIf { it.isNotBlank() }?.let { badge ->
+                Text(
+                    text = badge.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = item.subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+        }
+
+        // Large panoramic image card with 14.dp rounded corners
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(248.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            AsyncImage(
+                model = item.wideImageUrl ?: item.thumbnailUrl?.artworkAt(CARD_ART_PX * 2),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Dark gradient in lower half
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.45f to Color.Transparent,
+                            0.75f to Color.Black.copy(alpha = 0.55f),
+                            1f to Color.Black.copy(alpha = 0.88f),
+                        ),
+                    ),
+            )
+            // Superimposed editorial description (max 2 lines)
+            item.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                Text(
+                    text = desc,
+                    color = Color.White.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * SoundChord Replay '26 editorial Hero card tailored to Explore's top carousel hierarchy:
+ * uppercase eyebrow ("ESCUCHAR DE NUEVO" / "LISTEN AGAIN"), clean 2-line editorial title above,
+ * and a rounded fluid amber/orange-red panoramic card with SoundChord wave isotype and crisp centered display text.
+ */
+@Composable
+private fun ExploreReplayHeroCard(
+    year: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shortYear = remember(year) { (year % 100).toString().padStart(2, '0') }
+    val cardShape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.explore_replay_hero_eyebrow).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+            Text(
+                text = stringResource(R.string.explore_replay_hero_title),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 18.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(248.dp)
+                .clip(cardShape)
+                .background(Color(0xFFFF6B00)),
+        ) {
+            OrganicFluidBackground(
+                modifier = Modifier.fillMaxSize(),
+                colors = ReplayYearFluidPalette,
+                animationSpeed = 1.0f,
+            )
+
+            // Subtle depth scrim to keep white centered display typography crisp over peak gold highlights
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color.Black.copy(alpha = 0.08f),
+                            0.45f to Color.Transparent,
+                            0.75f to Color.Black.copy(alpha = 0.14f),
+                            1.00f to Color.Black.copy(alpha = 0.28f),
+                        ),
+                    ),
+            )
+
+            // SoundChord white wave isotype in the top-right corner
+            Icon(
+                painter = painterResource(R.drawable.ic_soundchord_logo),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.94f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 16.dp, end = 16.dp)
+                    .height(18.dp)
+                    .aspectRatio(720f / 497f),
+            )
+
+            // Centered crisp "Replay ’26" + "Escucha tu año de nuevo."
             Column(
                 modifier = Modifier
-                    .fillParentMaxWidth(0.88f)
-                    .clickable { onItemClick(item) },
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Top header outside of image container with safe horizontal padding to prevent letter clipping
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                ) {
-                    item.badge?.takeIf { it.isNotBlank() }?.let { badge ->
-                        Text(
-                            text = badge.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 2.dp),
-                        )
-                    }
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = item.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
-                }
-
-                // Large panoramic image card with 14.dp rounded corners
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(248.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                ) {
-                    AsyncImage(
-                        model = item.wideImageUrl ?: item.thumbnailUrl?.artworkAt(CARD_ART_PX * 2),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    // Dark gradient in lower half
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.45f to Color.Transparent,
-                                    0.75f to Color.Black.copy(alpha = 0.55f),
-                                    1f to Color.Black.copy(alpha = 0.88f),
-                                ),
-                            ),
-                    )
-                    // Superimposed editorial description (max 2 lines)
-                    item.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                        Text(
-                            text = desc,
-                            color = Color.White.copy(alpha = 0.92f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Normal,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = stringResource(R.string.explore_replay_hero_card_title, shortYear),
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = 42.sp,
+                        lineHeight = 46.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.8).sp,
+                    ),
+                    textAlign = TextAlign.Center,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.explore_replay_hero_card_subtitle),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    textAlign = TextAlign.Center,
+                    color = Color.White.copy(alpha = 0.94f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -1219,22 +1594,29 @@ fun AppleMusicEditorialCard(
             )
         }
 
-        Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
 
-        Text(
-            text = item.subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            Text(
+                text = item.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -2,6 +2,8 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.InfoAlert
+import com.music.bitchord.ui.components.Replay26AnimatedArtwork
+import com.music.bitchord.ui.components.replayYearFromPlaylistId
 import com.music.bitchord.data.canvas.PlaylistMotionStore
 import dev.chrisbanes.haze.HazeState
 import com.music.bitchord.ui.components.rememberCoverTap
@@ -393,11 +395,32 @@ fun DetailScreen(
     onLoadAlbumRelated: ((DetailPage) -> Unit)? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+    val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+    val motionStoreMap by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
+    val isCuratedPlaylist = remember(
+        page.browseId,
+        page.title,
+        page.subtitle,
+        page.type,
+        localPlaylists,
+        motionStoreMap,
+    ) {
+        page.type == BrowseType.PLAYLIST &&
+            com.music.bitchord.data.CuratedPlaylistClassifier.isCuratedNonEditable(
+                browseId = page.browseId,
+                title = page.title,
+                subtitle = page.subtitle,
+                localPlaylists = localPlaylists,
+                motionEntries = motionStoreMap,
+            )
+    }
     // A folder keeps its own sort — the one its top bar menu sets — rather
-    // than the per-page one a release takes.
+    // than the per-page one a release takes. Curated Replay / Apple Music
+    // playlists always preserve their canonical editorial order.
     val folderSort = folder?.sort
-    val songs = remember(rawSongs, songSort, folderSort) {
-        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(songSort)
+    val effectiveSongSort = if (isCuratedPlaylist) SongSort.DEFAULT else songSort
+    val songs = remember(rawSongs, effectiveSongSort, folderSort) {
+        if (folderSort != null) rawSongs.sortedForLibrary(folderSort) else rawSongs.sortedForDetail(effectiveSongSort)
     }
     // What a numbered row shows regardless of [songSort] — an album's track
     // numbers are the sleeve's own and must not relabel themselves to match
@@ -550,7 +573,6 @@ fun DetailScreen(
             canvas = null
         }
     }
-    val motionStoreMap by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
     val entryFromStore = motionStoreMap[page.browseId]
     LaunchedEffect(page.browseId, page.title, credit, canvasEnabled, prioritizeSpotifyCanvas, page.motionVideoUrl, entryFromStore) {
         // An artist's clip is set below, by the lookup that finds it.
@@ -648,7 +670,7 @@ fun DetailScreen(
                     )
                 }
 
-                if (reorder != null) {
+                if (reorder != null && !isCuratedPlaylist) {
                     reorder(palette)
                 } else LazyColumn(
                     state = listState,
@@ -674,8 +696,8 @@ fun DetailScreen(
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         releaseLibrary = releaseLibrary,
-                        onAddSongs = onAddSongs,
-                        isEditableUserPlaylist = isEditableUserPlaylist,
+                        onAddSongs = onAddSongs.takeUnless { isCuratedPlaylist },
+                        isEditableUserPlaylist = isEditableUserPlaylist && !isCuratedPlaylist,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                 }
@@ -1256,6 +1278,10 @@ private fun ReleaseHeader(
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
     val bleed = fullBleed && effectiveCover != null && !artFailed
+    val replayAnnualYear = remember(page.browseId, page.type) {
+        if (page.type == BrowseType.PLAYLIST) replayYearFromPlaylistId(page.browseId) else null
+    }
+    val isReplayAnimatedHeader = fullBleed && replayAnnualYear != null
     val isPlaylistWithMotion = fullBleed && page.type == BrowseType.PLAYLIST && canvas != null
 
     var showDescriptionDialog by remember { mutableStateOf(false) }
@@ -1452,7 +1478,7 @@ private fun ReleaseHeader(
         }
     }
 
-    if (isPlaylistWithMotion) {
+    if (isPlaylistWithMotion || isReplayAnimatedHeader) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1478,31 +1504,49 @@ private fun ReleaseHeader(
                     }
                     .background(palette.elevated),
             ) {
-                val staticCoverAlpha by animateFloatAsState(
-                    targetValue = if (canvas != null) 0f else 1f,
-                    animationSpec = tween(durationMillis = 400),
-                    label = "motion_cover_alpha",
-                )
-                AsyncImage(
-                    model = effectiveCover?.artworkAt(HEADER_ART_PX),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    onState = { artFailed = it is AsyncImagePainter.State.Error },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = staticCoverAlpha },
-                )
-                canvas?.let { clip ->
-                    CanvasArtworkPlayer(
-                        canvas = clip,
-                        isPlaying = true,
-                        contentMode = CanvasContentMode.CROP,
-                        bottomFade = FULL_BLEED_FADE_FRACTION,
+                if (isReplayAnimatedHeader && replayAnnualYear != null) {
+                    Replay26AnimatedArtwork(
+                        year = replayAnnualYear,
+                        speedMultiplier = 2.0f,
+                        contentTopPadding = topBarContentPadding() + 10.dp,
+                        contentBottomPadding = 224.dp,
+                        titleFontSize = 30.sp,
+                        yearFontSize = 128.sp,
+                        tickerFontSize = 22.sp,
                         modifier = Modifier.fillMaxSize(),
                     )
+                } else {
+                    val staticCoverAlpha by animateFloatAsState(
+                        targetValue = if (canvas != null) 0f else 1f,
+                        animationSpec = tween(durationMillis = 400),
+                        label = "motion_cover_alpha",
+                    )
+                    AsyncImage(
+                        model = effectiveCover?.artworkAt(HEADER_ART_PX),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onState = { artFailed = it is AsyncImagePainter.State.Error },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = staticCoverAlpha },
+                    )
+                    canvas?.let { clip ->
+                        CanvasArtworkPlayer(
+                            canvas = clip,
+                            isPlaying = true,
+                            contentMode = CanvasContentMode.CROP,
+                            bottomFade = FULL_BLEED_FADE_FRACTION,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
-            headerBody(Modifier.padding(top = topBarContentPadding() + 204.dp, bottom = 18.dp))
+            headerBody(
+                Modifier.padding(
+                    top = topBarContentPadding() + if (isReplayAnimatedHeader) 286.dp else 204.dp,
+                    bottom = 18.dp,
+                ),
+            )
         }
     } else {
         Column(

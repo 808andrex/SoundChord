@@ -326,6 +326,7 @@ object ReplaySync {
             device.manifest.recognitionHistory?.let { RecognitionHistoryStore.restore(it, context) }
             device.manifest.radioFavorites?.let { PreferencesRadioFavoritesStore(context).restore(it) }
             device.manifest.playlistCovers?.let { PlaylistCovers.importCovers(context, it) }
+            device.manifest.localPlaylists?.let { LocalPlaylistStore.importPlaylistsJson(it) }
             val files = listing.months[device.deviceId].orEmpty()
             val plan = SyncPlanner.pull(
                 listed = device.manifest.months.keys,
@@ -408,8 +409,8 @@ object ReplaySync {
 
         manifest.recognitionHistory?.let { RecognitionHistoryStore.restore(it, context) }
         manifest.radioFavorites?.let { PreferencesRadioFavoritesStore(context).restore(it) }
-        manifest.localPlaylists?.let { LocalPlaylistStore.importPlaylistsJson(it) }
         manifest.playlistCovers?.let { PlaylistCovers.importCovers(context, it) }
+        manifest.localPlaylists?.let { LocalPlaylistStore.importPlaylistsJson(it) }
         manifest.playlistMotion?.let {
             PlaylistMotionStore.importMotionList(it)
             PlaylistMotionStore.refreshAllImportedPlaylists()

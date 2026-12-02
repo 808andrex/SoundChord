@@ -29,6 +29,11 @@
     <string name="editorial_hero_badge_featured">FEATURED</string>
     <string name="editorial_hero_badge_soundtrack">SOUNDTRACK</string>
     <string name="editorial_hero_badge_exclusive">EXCLUSIVE</string>
+    <string name="explore_replay_hero_eyebrow">LISTEN AGAIN</string>
+    <string name="explore_replay_hero_title">Relive your year in music and go back to day one with All Time</string>
+    <string name="explore_replay_hero_card_title">Replay ’%1$s</string>
+    <string name="explore_replay_hero_card_subtitle">Listen to your year again.</string>
+    <string name="editorial_section_top_songs_of_year">Top Songs of %1$d</string>
     <string name="explore_moods_genres">Moods and genres</string>
     <string name="explore_new_releases">New releases</string>
     <string name="explore_programs_for_you">Shows</string>

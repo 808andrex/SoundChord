@@ -34,9 +34,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import com.soundchord.features.daypart.data.DaypartRepository
-import com.soundchord.features.daypart.data.DaypartDatabaseCache
+import com.soundchord.features.home.data.HomeHybridDatabaseCache
 import com.soundchord.features.stations.data.StationsForYouRepository
 import com.soundchord.features.playlists.data.PlaylistsForYouRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.ui.screens.NativeHomeShelvesHolder
 import com.music.bitchord.data.model.ArtistRef
@@ -136,6 +138,9 @@ import com.music.bitchord.data.stats.ReplayPeriod
 import com.music.bitchord.ui.replay.ReplayState
 import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.replay.ReplayScreen
+import com.music.bitchord.ui.replay.year.ReplayYear
+import com.music.bitchord.ui.replay.year.ReplayYearDetailScreen
+import com.music.bitchord.ui.screens.ReplayYearBadge
 import com.music.bitchord.ui.screens.AboutScreen
 import com.music.bitchord.ui.screens.AccountAndScrobblingScreen
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
@@ -244,6 +249,7 @@ data class AppNavigationScreenStates(
     val replay: ReplayState,
     val replayCards: List<ReplayHeroCard>,
     val replayLandingPage: ReplayStoryPage,
+    val replayYear: ReplayYear? = null,
     val detailActiveShelf: HomeShelf?,
     val detailSearching: Boolean,
     val isLocalDetail: Boolean,
@@ -318,6 +324,7 @@ internal fun rememberAppNavigationScreenStates(
     replay: ReplayState,
     replayCards: List<ReplayHeroCard>,
     replayLandingPage: ReplayStoryPage,
+    replayYear: ReplayYear? = null,
     detailActiveShelf: HomeShelf?,
     detailSearching: Boolean,
     isLocalDetail: Boolean,
@@ -389,6 +396,7 @@ internal fun rememberAppNavigationScreenStates(
     replay = replay,
     replayCards = replayCards,
     replayLandingPage = replayLandingPage,
+    replayYear = replayYear,
     detailActiveShelf = detailActiveShelf,
     detailSearching = detailSearching,
     isLocalDetail = isLocalDetail,
@@ -432,6 +440,7 @@ data class AppNavigationScreenActions(
     val onOpenReplayStory: (ReplayStoryPage) -> Unit,
     val onShareReplay: () -> Unit,
     val onOpenReplayLandingPage: (ReplayStoryPage) -> Unit,
+    val onOpenReplayYear: () -> Unit = {},
     val onStationActions: (StationMenuTarget) -> Unit,
     val onBlockedAddonSong: (Song) -> Unit,
     val onCreatingPlaylist: () -> Unit,
@@ -506,6 +515,7 @@ internal fun rememberAppNavigationScreenActions(
     onOpenReplayStory: (ReplayStoryPage) -> Unit,
     onShareReplay: () -> Unit,
     onOpenReplayLandingPage: (ReplayStoryPage) -> Unit,
+    onOpenReplayYear: () -> Unit = {},
     onStationActions: (StationMenuTarget) -> Unit,
     onBlockedAddonSong: (Song) -> Unit,
     onCreatingPlaylist: () -> Unit,
@@ -577,6 +587,7 @@ internal fun rememberAppNavigationScreenActions(
     onOpenReplayStory = onOpenReplayStory,
     onShareReplay = onShareReplay,
     onOpenReplayLandingPage = onOpenReplayLandingPage,
+    onOpenReplayYear = onOpenReplayYear,
     onStationActions = onStationActions,
     onBlockedAddonSong = onBlockedAddonSong,
     onCreatingPlaylist = onCreatingPlaylist,
@@ -668,9 +679,11 @@ internal fun AppNavigationHost(
 ) {
     val context = LocalContext.current
     com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+    HomeHybridDatabaseCache.init(context)
     DaypartRepository.init(context)
     StationsForYouRepository.init(context)
     PlaylistsForYouRepository.init(context)
+    val homeCacheKey = viewModel.currentHomeCacheKey()
     val scope = rememberCoroutineScope()
     val radioSort = AppSettings.librarySort.collectAsStateWithLifecycle().value
     val radioListState = lists.radioListState ?: rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -695,10 +708,21 @@ internal fun AppNavigationHost(
             if (hideHomeEditorial) emptyList() else PlaylistsForYouRepository.getCachedPlaylists(identity = states.account?.name).orEmpty()
         )
     }
-    LaunchedEffect(Unit) {
-        val cachedSongMixes = DaypartDatabaseCache.get("home_song_mixes_shelf")?.firstOrNull()?.takeIf { it.items.size >= 4 }
-        if (cachedSongMixes != null) {
-            NativeHomeShelvesHolder.lastValidSongMixes = cachedSongMixes
+    LaunchedEffect(homeCacheKey) {
+        val snapshot = withContext(Dispatchers.IO) {
+            HomeHybridDatabaseCache.getPinnedSnapshot(homeCacheKey)
+        }
+        if (NativeHomeShelvesHolder.lastValidSongMixes == null && snapshot.songMixes != null) {
+            NativeHomeShelvesHolder.lastValidSongMixes = snapshot.songMixes
+        }
+        if (NativeHomeShelvesHolder.lastValidDiscoveriesFavorites == null && snapshot.discoveriesFavorites != null) {
+            NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = snapshot.discoveriesFavorites
+        }
+        if (NativeHomeShelvesHolder.lastValidDailyDiscovery == null && snapshot.dailyDiscovery != null) {
+            NativeHomeShelvesHolder.lastValidDailyDiscovery = snapshot.dailyDiscovery
+        }
+        if (NativeHomeShelvesHolder.lastValidForgottenFavorites == null && snapshot.forgottenFavorites != null) {
+            NativeHomeShelvesHolder.lastValidForgottenFavorites = snapshot.forgottenFavorites
         }
     }
     LaunchedEffect(hideHomeEditorial) {
@@ -712,6 +736,7 @@ internal fun AppNavigationHost(
             return@LaunchedEffect
         }
         com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+        HomeHybridDatabaseCache.init(context)
         DaypartRepository.init(context)
         StationsForYouRepository.init(context)
         PlaylistsForYouRepository.init(context)
@@ -734,17 +759,30 @@ internal fun AppNavigationHost(
     }
     LaunchedEffect(states.visibleHomeState, homeEditorialShelves, states.topPicks, states.account, states.historyState, states.libraryState, hideHomeEditorial) {
         val homeShelves = (states.visibleHomeState as? UiState.Success)?.data.orEmpty()
-        val songMixesCandidate = homeShelves.firstOrNull { s ->
-            s.layout == com.music.bitchord.data.model.ShelfLayout.LIST ||
-                s.title.contains("mix", ignoreCase = true) ||
-                s.title.contains("picks", ignoreCase = true)
-        }?.let { raw ->
-            val clean = raw.items.filter { !it.isVideo && it.videoId != null }
-            if (clean.size >= 4) raw.copy(items = clean) else null
-        }
+        val songMixesCandidate = HomeHybridDatabaseCache.extractValidSongMixesShelf(homeShelves)
         if (songMixesCandidate != null) {
-            DaypartDatabaseCache.put("home_song_mixes_shelf", listOf(songMixesCandidate))
-            NativeHomeShelvesHolder.lastValidSongMixes = songMixesCandidate
+            val persisted = withContext(Dispatchers.IO) {
+                HomeHybridDatabaseCache.putSongMixes(homeCacheKey, songMixesCandidate)
+                HomeHybridDatabaseCache.getSongMixes(homeCacheKey) ?: songMixesCandidate
+            }
+            NativeHomeShelvesHolder.lastValidSongMixes = persisted
+        }
+        // Persist other valid pinned native shelves alongside Song Mixes in the hybrid Home cache
+        val pinnedDiscoveries = NativeHomeShelvesHolder.lastValidDiscoveriesFavorites
+        val pinnedDaily = NativeHomeShelvesHolder.lastValidDailyDiscovery
+        val pinnedForgotten = NativeHomeShelvesHolder.lastValidForgottenFavorites
+        if (pinnedDiscoveries != null || pinnedDaily != null || pinnedForgotten != null) {
+            withContext(Dispatchers.IO) {
+                pinnedDiscoveries?.let {
+                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_DISCOVERIES_FAVORITES, it)
+                }
+                pinnedDaily?.let {
+                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_DAILY_DISCOVERY, it)
+                }
+                pinnedForgotten?.let {
+                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_FORGOTTEN_FAVORITES, it)
+                }
+            }
         }
         if (hideHomeEditorial) {
             daypartShelves = emptyList()
@@ -1073,11 +1111,18 @@ internal fun AppNavigationHost(
                 )
             } else if (pageRoute is AppRoute.LibraryShowAll) {
                 val shelf = if (pageRoute.shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                    val savedReplayItems = rememberSavedReplayPlaylistItems(states.signedIn)
                     val liveLibrary = (states.libraryState as? UiState.Success)?.data
-                    if (liveLibrary == null) pageRoute.shelf
-                    else liveLibrary.shelves.firstOrNull {
-                        it.title == YtMusicRepository.PLAYLISTS_SHELF
-                    } ?: HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, emptyList())
+                    val baseShelf = if (liveLibrary == null) {
+                        pageRoute.shelf
+                    } else {
+                        liveLibrary.shelves.firstOrNull {
+                            it.title == YtMusicRepository.PLAYLISTS_SHELF
+                        } ?: HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, emptyList())
+                    }
+                    val mergedItems = (savedReplayItems + baseShelf.items)
+                        .distinctBy { it.browseId ?: it.title }
+                    baseShelf.copy(items = mergedItems)
                 } else pageRoute.shelf
                 shelf.let {
                     LibraryGridPage(
@@ -1174,6 +1219,50 @@ internal fun AppNavigationHost(
                     contentPadding = states.listPadding,
                     listState = lists.replayListState,
                     landingPage = states.replayLandingPage,
+                )
+            } else if (pageRoute == AppRoute.ReplayYearDetail) {
+                val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
+                ReplayYearDetailScreen(
+                    replayYear = states.replayYear,
+                    targetYear = states.replayYear?.year ?: replay26Config.year,
+                    currentSong = states.player.song,
+                    isPlaying = states.player.isPlaying,
+                    artworkMotion = states.artworkMotion,
+                    contentPadding = states.listPadding,
+                    onOpenStories = {
+                        if (states.replayYear != null) {
+                            actions.onOpenReplayYear()
+                        } else {
+                            navigator.push(AppRoute.Replay)
+                        }
+                    },
+                    onPlaySongs = { songs, index, queueTitle ->
+                        actions.onPlayFrom(
+                            songs,
+                            index,
+                            QueueSource(queueTitle, PlaybackSourceType.REPLAY),
+                            false,
+                            null,
+                        )
+                    },
+                    onSongMenu = actions.onOpenSongMenu,
+                    onOpenArtist = { id, name ->
+                        actions.onOpenByName(id, name, null, BrowseType.ARTIST, null)
+                    },
+                    onOpenAlbum = { id, title, artist, art ->
+                        actions.onOpenByName(id, title, artist, BrowseType.ALBUM, art)
+                    },
+                    onOpenPlaylist = { browseId, title, subtitle, thumbnailUrl ->
+                        viewModel.openDetail(
+                            browseId = browseId,
+                            title = title,
+                            subtitle = subtitle,
+                            thumbnailUrl = thumbnailUrl,
+                            type = BrowseType.PLAYLIST,
+                        )
+                    },
+                    onPlaylistLongPress = actions.onBrowseLongPress,
+                    onDriveNoticeNeeded = viewModel::triggerAppleMusicDriveNotice,
                 )
             } else if (pageRoute == AppRoute.Spotify) {
                 SpotifyLibraryScreen(
@@ -1429,8 +1518,8 @@ internal fun AppNavigationHost(
                     )
                 }
 
-                val reordering = states.reorderTarget?.takeIf { it.browseId == page.browseId }
-                val isExternal = viewModel.isExternalPlaylist(page.browseId)
+                val isExternal = viewModel.isExternalPlaylist(page.browseId, page.title, page.subtitle)
+                val reordering = states.reorderTarget?.takeIf { !isExternal && it.browseId == page.browseId }
                 val editablePlaylist = if (states.signedIn && page.type == BrowseType.PLAYLIST && !isExternal) {
                     viewModel.editablePlaylist(page.browseId)
                 } else {
@@ -1571,104 +1660,154 @@ internal fun AppNavigationHost(
                     onPlayResult = actions.onPlayRecognizedSong,
                 )
             } else when ((destination as? AppDestination.Tab)?.index ?: states.selectedTab) {
-                TAB_HOME -> HomeScreen(
-                    state = states.visibleHomeState,
-                    listState = lists.homeListState,
-                    currentSong = states.player.song,
-                    isPlaying = states.player.isPlaying,
-                    title = stringResource(R.string.listen_now),
-                    festiveLogo = states.diwaliFestive,
-                    onFestiveLogoClick = actions.onShowDiwali,
-                    signedIn = states.signedIn,
-                    onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
-                    onItemClick = onHomeItemClick,
-                    onItemLongPress = actions.onShelfLongPress,
-                    onRetry = viewModel::loadHome,
-                    refreshing = MainViewModel.Feed.HOME in states.refreshing,
-                    onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
-                    pullState = lists.homePull,
-                    contentPadding = states.listPadding,
-                    onLoadMore = viewModel::loadMoreHome,
-                    loadingMore = states.homeLoadingMore,
-                    recentlyPlayedLoading = states.homeRecentlyPlayedLoading && !states.hideRecents,
-                    topPicks = states.topPicks,
-                    topPicksLoading = states.topPicksLoading,
-                    listenerName = states.account?.name,
-                    onTopPickClick = actions.onOpenTopPick.takeUnless { states.hideTopPicks },
-                    onMoodClick = actions.onPlayMood.takeUnless { states.hideHomeMoods },
-                    onMoodsShowAll = { navigator.push(AppRoute.Moods) },
-                    artworkMotion = states.artworkMotion && !states.showDiwali,
-                    onTopPickLongPress = onHomeTopPickLongPress,
-                    editorialShelves = if (hideHomeEditorial) emptyList() else homeEditorialShelves,
-                    daypartShelves = if (hideHomeEditorial) emptyList() else daypartShelves,
-                    personalizedEssentialsShelf = if (hideHomeEditorial) null else personalizedEssentialsShelf,
-                    stationsForYou = if (hideHomeEditorial) null else stationsForYou,
-                    onStationClick = actions.onOpenTopPick.takeUnless { hideHomeEditorial },
-                    playlistsForYou = if (hideHomeEditorial) null else playlistsForYou,
-                    onPlaylistClick = actions.onOpenTopPick.takeUnless { hideHomeEditorial },
-                    editorialEnabled = !hideHomeEditorial,
-                )
-                TAB_EXPLORE -> states.selectedMoodGenre?.let { category ->
-                    MoodGenrePlaylistsScreen(
-                        title = category.title,
-                        state = states.moodGenreShelves,
-                        listState = lists.moodGenreListState,
-                        onItemClick = { item ->
-                            item.videoId?.let { videoId ->
-                                actions.onPlayRadio(
-                                    Song(
-                                        videoId = videoId,
-                                        title = item.title,
-                                        artist = InnertubeParser.artistFromSubtitle(item.subtitle),
-                                        thumbnailUrl = item.thumbnailUrl,
-                                        isVideo = item.isVideo,
-                                    ),
-                                    QueueSource(
-                                        category.title,
-                                        PlaybackSourceType.EXPLORE,
-                                        category.browseId,
-                                    ),
-                                )
-                            } ?: item.browseId?.let { browseId ->
-                                viewModel.openDetail(
-                                    browseId = browseId,
-                                    title = item.title,
-                                    subtitle = item.subtitle,
-                                    thumbnailUrl = item.thumbnailUrl,
-                                )
-                            }
-                        },
-                        onRetry = { viewModel.openMoodGenre(category) },
+                TAB_HOME -> {
+                    val isReplay26Active by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
+                    val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
+                    val replayYearNumber = states.replayYear?.year ?: replay26Config.year
+                    val replayYearDescription = if (isReplay26Active) {
+                        stringResource(R.string.replay_year_open, replayYearNumber.toString())
+                    } else {
+                        null
+                    }
+                    val replayYearBadge = remember(
+                        isReplay26Active,
+                        states.replayYear,
+                        replayYearNumber,
+                        replayYearDescription,
+                    ) {
+                        if (!isReplay26Active) {
+                            null
+                        } else {
+                            ReplayYearBadge(
+                                year = replayYearNumber,
+                                artworkUrl = states.replayYear?.data?.summary?.songs?.firstOrNull()?.song?.thumbnailUrl,
+                                contentDescription = replayYearDescription.orEmpty(),
+                                onOpen = {
+                                    if (states.replayYear != null) {
+                                        actions.onOpenReplayYear()
+                                    } else {
+                                        navigator.push(AppRoute.Replay)
+                                    }
+                                },
+                                onOpenDetail = {
+                                    navigator.push(AppRoute.ReplayYearDetail)
+                                },
+                            )
+                        }
+                    }
+                    HomeScreen(
+                        state = states.visibleHomeState,
+                        listState = lists.homeListState,
+                        currentSong = states.player.song,
+                        isPlaying = states.player.isPlaying,
+                        title = stringResource(R.string.listen_now),
+                        festiveLogo = states.diwaliFestive,
+                        onFestiveLogoClick = actions.onShowDiwali,
+                        signedIn = states.signedIn,
+                        onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
+                        onItemClick = onHomeItemClick,
+                        onItemLongPress = actions.onShelfLongPress,
+                        onRetry = viewModel::loadHome,
+                        refreshing = MainViewModel.Feed.HOME in states.refreshing,
+                        onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
+                        pullState = lists.homePull,
                         contentPadding = states.listPadding,
+                        onLoadMore = viewModel::loadMoreHome,
+                        loadingMore = states.homeLoadingMore,
+                        recentlyPlayedLoading = states.homeRecentlyPlayedLoading && !states.hideRecents,
+                        topPicks = states.topPicks,
+                        topPicksLoading = states.topPicksLoading,
+                        listenerName = states.account?.name,
+                        onTopPickClick = actions.onOpenTopPick.takeUnless { states.hideTopPicks },
+                        onMoodClick = actions.onPlayMood.takeUnless { states.hideHomeMoods },
+                        onMoodsShowAll = { navigator.push(AppRoute.Moods) },
+                        artworkMotion = states.artworkMotion && !states.showDiwali,
+                        onTopPickLongPress = onHomeTopPickLongPress,
+                        editorialShelves = if (hideHomeEditorial) emptyList() else homeEditorialShelves,
+                        daypartShelves = if (hideHomeEditorial) emptyList() else daypartShelves,
+                        personalizedEssentialsShelf = if (hideHomeEditorial) null else personalizedEssentialsShelf,
+                        stationsForYou = if (hideHomeEditorial) null else stationsForYou,
+                        onStationClick = actions.onOpenTopPick.takeUnless { hideHomeEditorial },
+                        playlistsForYou = if (hideHomeEditorial) null else playlistsForYou,
+                        onPlaylistClick = actions.onOpenTopPick.takeUnless { hideHomeEditorial },
+                        editorialEnabled = !hideHomeEditorial,
+                        replayYear = replayYearBadge,
                     )
-                } ?: ExploreScreen(
-                    moodState = states.exploreState,
-                    shelves = exploreShelves,
-                    listState = lists.exploreListState,
-                    onCategoryClick = viewModel::openMoodGenre,
-                    onShelfItemClick = onExploreShelfItemClick,
-                    onShelfMore = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
-                    onRetry = viewModel::loadExplore,
-                    refreshing = MainViewModel.Feed.EXPLORE in states.refreshing,
-                    onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
-                    pullState = lists.explorePull,
-                    contentPadding = states.listPadding,
-                    editorialEnabled = !hideHomeEditorial,
-                    onOpenMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
-                    onOpenCharts = { navigator.push(AppRoute.ExploreCharts) },
-                    onPlaySong = { song ->
-                        actions.onPlayRadio(
-                            song,
-                            QueueSource(
-                                if (java.util.Locale.getDefault().language == "es") "Canciones nuevas destacadas" else "Top New Songs",
-                                PlaybackSourceType.EXPLORE,
-                            ),
+                }
+                TAB_EXPLORE -> {
+                    val category = states.selectedMoodGenre
+                    if (category != null) {
+                        MoodGenrePlaylistsScreen(
+                            title = category.title,
+                            state = states.moodGenreShelves,
+                            listState = lists.moodGenreListState,
+                            onItemClick = { item ->
+                                item.videoId?.let { videoId ->
+                                    actions.onPlayRadio(
+                                        Song(
+                                            videoId = videoId,
+                                            title = item.title,
+                                            artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                            thumbnailUrl = item.thumbnailUrl,
+                                            isVideo = item.isVideo,
+                                        ),
+                                        QueueSource(
+                                            category.title,
+                                            PlaybackSourceType.EXPLORE,
+                                            category.browseId,
+                                        ),
+                                    )
+                                } ?: item.browseId?.let { browseId ->
+                                    viewModel.openDetail(
+                                        browseId = browseId,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        thumbnailUrl = item.thumbnailUrl,
+                                    )
+                                }
+                            },
+                            onRetry = { viewModel.openMoodGenre(category) },
+                            contentPadding = states.listPadding,
                         )
-                    },
-                    onSongMenu = actions.onOpenSongMenu,
-                    getRowScrollPosition = viewModel::getExploreRowScroll,
-                    onSaveRowScrollPosition = viewModel::saveExploreRowScroll,
-                )
+                    } else {
+                        val isReplay26Active by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
+                        val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
+                        val replay26ActivatedAtMs by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26ActivatedAtMs.collectAsStateWithLifecycle()
+                        val replayYearNumber = states.replayYear?.year ?: replay26Config.year
+                        ExploreScreen(
+                            moodState = states.exploreState,
+                            shelves = exploreShelves,
+                            listState = lists.exploreListState,
+                            onCategoryClick = viewModel::openMoodGenre,
+                            onShelfItemClick = onExploreShelfItemClick,
+                            onShelfMore = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                            onRetry = viewModel::loadExplore,
+                            refreshing = MainViewModel.Feed.EXPLORE in states.refreshing,
+                            onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
+                            pullState = lists.explorePull,
+                            contentPadding = states.listPadding,
+                            editorialEnabled = !hideHomeEditorial,
+                            replay26Active = isReplay26Active,
+                            replayYear = replayYearNumber,
+                            replayActivatedAtMs = replay26ActivatedAtMs,
+                            onOpenReplayYearDetail = { navigator.push(AppRoute.ReplayYearDetail) },
+                            onOpenMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
+                            onOpenCharts = { navigator.push(AppRoute.ExploreCharts) },
+                            onPlaySong = { song ->
+                                actions.onPlayRadio(
+                                    song,
+                                    QueueSource(
+                                        if (java.util.Locale.getDefault().language == "es") "Canciones nuevas destacadas" else "Top New Songs",
+                                        PlaybackSourceType.EXPLORE,
+                                    ),
+                                )
+                            },
+                            onSongMenu = actions.onOpenSongMenu,
+                            getRowScrollPosition = viewModel::getExploreRowScroll,
+                            onSaveRowScrollPosition = viewModel::saveExploreRowScroll,
+                        )
+                    }
+                }
                 TAB_RADIO -> RadioScreen(
                     listState = radioListState,
                     currentSong = states.player.song,
@@ -1867,37 +2006,53 @@ internal fun AppNavigationHost(
                         )
                     },
                 )
-                else -> LibraryScreen(
-                    signedIn = states.signedIn,
-                    state = states.libraryState,
-                    listState = lists.libraryListState,
-                    onShelfItemClick = onLibraryShelfClick,
-                    onShelfItemLongPress = actions.onBrowseLongPress,
-                    onNewPlaylist = actions.onCreatingPlaylist,
-                    onImportSpotifyPlaylist = actions.onShowSpotifyImport,
-                    onImportAppleMusicPlaylist = { AppleMusicImportController.showDialog = true },
-                    onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
-                    replay = {
-                        LibraryReplayEntry(
-                            cards = states.replayCards,
-                            loading = states.replay.loading,
-                            holder = states.account?.name.orEmpty(),
-                            memberSince = states.replay.memberSince,
-                            onOpenReplay = { page ->
-                                actions.onOpenReplayLandingPage(page)
-                                navigator.push(AppRoute.Replay)
-                            },
-                        )
-                    },
-                    onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
-                    onRetry = viewModel::loadLibrary,
-                    refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
-                    onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
-                    pullState = lists.libraryPull,
-                    contentPadding = states.listPadding,
-                    links = actions.onLibraryLinks(),
-                    deviceItems = actions.onLibraryDeviceItems(states.downloadedReleases) + states.localPlaylistItems,
-                )
+                else -> {
+                    val savedReplayPlaylistItems = rememberSavedReplayPlaylistItems(states.signedIn)
+                    val replayBrowseIds = remember(savedReplayPlaylistItems) {
+                        savedReplayPlaylistItems.mapNotNullTo(hashSetOf()) { it.browseId }
+                    }
+                    val allDeviceItems = actions.onLibraryDeviceItems(states.downloadedReleases)
+                    val filteredDeviceItems = remember(allDeviceItems, replayBrowseIds) {
+                        val base = if (replayBrowseIds.isNotEmpty()) {
+                            allDeviceItems.filterNot { it.browseId in replayBrowseIds }
+                        } else {
+                            allDeviceItems
+                        }
+                        base.distinctBy { it.browseId ?: it.title }
+                    }
+                    LibraryScreen(
+                        signedIn = states.signedIn,
+                        state = states.libraryState,
+                        listState = lists.libraryListState,
+                        onShelfItemClick = onLibraryShelfClick,
+                        onShelfItemLongPress = actions.onBrowseLongPress,
+                        onNewPlaylist = actions.onCreatingPlaylist,
+                        onImportSpotifyPlaylist = actions.onShowSpotifyImport,
+                        onImportAppleMusicPlaylist = { AppleMusicImportController.showDialog = true },
+                        onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                        replay = {
+                            LibraryReplayEntry(
+                                cards = states.replayCards,
+                                loading = states.replay.loading,
+                                holder = states.account?.name.orEmpty(),
+                                memberSince = states.replay.memberSince,
+                                onOpenReplay = { page ->
+                                    actions.onOpenReplayLandingPage(page)
+                                    navigator.push(AppRoute.Replay)
+                                },
+                            )
+                        },
+                        onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
+                        onRetry = viewModel::loadLibrary,
+                        refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
+                        onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                        pullState = lists.libraryPull,
+                        contentPadding = states.listPadding,
+                        links = actions.onLibraryLinks(),
+                        deviceItems = filteredDeviceItems,
+                        savedPlaylistItems = savedReplayPlaylistItems,
+                    )
+                }
             }
         }
 
@@ -1938,4 +2093,34 @@ internal fun AppNavigationHost(
 internal fun inPageOrder(shown: List<String>, page: List<String>): Boolean {
     val rest = page.iterator()
     return shown.all { key -> rest.asSequence().any { it == key } }
+}
+
+/**
+ * Live list of saved annual Replay playlists (e.g. `Replay ’26`) formatted for the
+ * main "Playlists" shelf and its "Show all" grid whenever YouTube Music or Google
+ * Drive is active. Returns an empty list in pure offline/device-only mode.
+ */
+@Composable
+private fun rememberSavedReplayPlaylistItems(signedIn: Boolean): List<ShelfItem> {
+    val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+    val driveSettings by com.music.bitchord.data.backup.DriveBackup.settings.collectAsStateWithLifecycle()
+    val replayInMainPlaylists = signedIn ||
+        (driveSettings.account != null && !driveSettings.needsSignIn)
+    if (!replayInMainPlaylists) return emptyList()
+    val replayPlaylists = remember(localPlaylists) {
+        localPlaylists.filter {
+            com.music.bitchord.data.spotify.LocalPlaylistStore.replayYearOf(it) != null
+        }
+    }
+    return replayPlaylists.map { playlist ->
+        ShelfItem(
+            title = playlist.title,
+            subtitle = stringResource(R.string.replay_playlist_card_subtitle, playlist.songs.size),
+            thumbnailUrl = playlist.customCoverUri
+                ?: playlist.coverUrl
+                ?: playlist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+            videoId = null,
+            browseId = playlist.browseId,
+        )
+    }
 }

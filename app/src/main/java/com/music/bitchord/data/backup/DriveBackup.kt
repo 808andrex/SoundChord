@@ -390,12 +390,14 @@ object DriveBackup {
     }
 
     /**
-     * Silently triggers a background backup sync if Google Drive backup is configured and active
-     * (connected account, device assigned, frequency != OFF).
+     * Silently triggers a background backup sync if Google Drive backup is configured and active.
+     * When [ignoreSchedule] is true, runs whenever an account and device are connected even if
+     * periodic schedule is set to [BackupFrequency.OFF].
      */
-    fun syncSilently(context: Context) {
+    fun syncSilently(context: Context, ignoreSchedule: Boolean = false) {
         val s = _settings.value
-        if (s.account == null || s.needsDevice || s.needsSignIn || s.frequency == BackupFrequency.OFF) return
+        if (s.account == null || s.needsDevice || s.needsSignIn) return
+        if (!ignoreSchedule && s.frequency == BackupFrequency.OFF) return
         val app = context.applicationContext
         scope.launch {
             runCatching { runSync(app, push = true) }

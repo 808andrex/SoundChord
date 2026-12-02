@@ -78,6 +78,32 @@ object Innertube {
     val currentRegion: String
         get() = com.music.bitchord.data.LocaleTags.ytGl(currentLocaleTag)
 
+    /**
+     * Live ISO-2 country code (lowercase, e.g. "us", "ec") geolocated by YouTube Music's
+     * servers for the active network/VPN IP (parsed from `ytcfg` `INNERTUBE_CONTEXT_GL` / `GL`).
+     * Null until the first network response arrives.
+     */
+    @Volatile
+    var detectedNetworkCountry: String? = null
+        private set
+
+    /**
+     * Proactively detects the active IP/VPN country code from an anonymous YouTube Music
+     * shell fetch (no session cookie so Google geolocates strictly by network IP rather than
+     * saved account locale). Updates [detectedNetworkCountry] on success.
+     */
+    suspend fun probeNetworkCountry(): String? = runCatching {
+        val html = client.get("$MUSIC_ORIGIN/") {
+            header("User-Agent", WEB_USER_AGENT)
+            header("Accept-Language", acceptLanguageHeader)
+        }.bodyAsText()
+        CONFIG_GL.find(html)?.groupValues?.get(1)
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { it.length == 2 && it.all(Char::isLetter) }
+            ?.also { detectedNetworkCountry = it }
+    }.getOrNull()
+
     /** [currentRegion] for search, where null lets YouTube place us — see [LocaleTags.ytSearchGl]. */
     private val searchRegion: String?
         get() = com.music.bitchord.data.LocaleTags.ytSearchGl(currentLocaleTag)
@@ -432,6 +458,11 @@ object Innertube {
         // sending it would 401 every request in the app.
         val signedIn = CONFIG_LOGGED_IN.find(html)?.groupValues?.get(1) == "true"
         val clientVersion = CONFIG_CLIENT_VERSION.find(html)?.groupValues?.get(1)
+        CONFIG_GL.find(html)?.groupValues?.get(1)
+            ?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.takeIf { it.length == 2 && it.all(Char::isLetter) }
+            ?.let { if (detectedNetworkCountry == null) detectedNetworkCountry = it }
         if (!signedIn) {
             Log.w(TAG, "music.youtube.com served a signed-out shell; not scoping requests")
             // Still worth the client version — that part is true either way.
@@ -465,6 +496,7 @@ object Innertube {
     private val CONFIG_SESSION_INDEX = Regex(""""SESSION_INDEX"\s*:\s*"?(\d+)""")
     private val CONFIG_VISITOR_DATA = Regex(""""VISITOR_DATA"\s*:\s*"([^"]+)"""")
     private val CONFIG_CLIENT_VERSION = Regex(""""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"""")
+    private val CONFIG_GL = Regex(""""(?:INNERTUBE_CONTEXT_GL|GL)"\s*:\s*"([A-Za-z]{2})"""")
 
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +

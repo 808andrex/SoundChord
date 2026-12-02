@@ -19,7 +19,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.music.bitchord.ui.components.Replay26AnimatedArtwork
 import com.music.bitchord.ui.components.TrackTextSwitch
+import com.music.bitchord.ui.components.replayYearFromPlaylistId
 import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
@@ -1543,6 +1545,10 @@ fun NowPlayingScreen(
         spotifyCanvasOnPhone ||
             (fullBleedArt && playerFillsWindow(windowWidth))
         )
+    val replayAnnualYear = remember(song.playbackSourceId) {
+        replayYearFromPlaylistId(song.playbackSourceId)
+    }
+    val showReplay26Hero = heroMode && fullBleedArt && replayAnnualYear != null
 
     // Whether there's a still image to blow out — a placeholder tile is a card
     // or it is nothing, and going full-bleed with one would just tint the top
@@ -1626,7 +1632,7 @@ fun NowPlayingScreen(
     // its opacity on exactly what is mounted here: both are decided in the same
     // composition pass, so the still art is whole again in the very frame the
     // clip goes, rather than a frame later with no artwork anywhere.
-    val heroClip = canvas?.takeIf { heroMode && !collapsePastHalf }
+    val heroClip = if (showReplay26Hero) null else canvas?.takeIf { heroMode && !collapsePastHalf }
     val spotifyCanvasFullscreen = spotifyCanvasOnPhone &&
         heroClip?.source == CanvasSource.SPOTIFY
     val spotifyCanvasPresentation = spotifyCanvasFullscreen && canvasRendered
@@ -1644,7 +1650,7 @@ fun NowPlayingScreen(
     // [heroClip], which has gone by the time it is still lingering: re-read
     // off that, its last few frames would resize the view and rebuild its
     // fade for a picture nobody can see.
-    val heroClipMounted = canvas?.takeIf {
+    val heroClipMounted = if (showReplay26Hero) null else canvas?.takeIf {
         heroMode && (!(lyricsOpen || queueOpen) || !collapseDone)
     }
     val clipFullscreen = spotifyCanvasOnPhone &&
@@ -1697,7 +1703,7 @@ fun NowPlayingScreen(
         targetValue = if (
             // Latched first, so a clip coming and going isn't listened for
             // once the banner has settled — see [heroSettled].
-            heroMode && (heroSettled || art.loaded || canvasRendered)
+            heroMode && (heroSettled || art.loaded || canvasRendered || showReplay26Hero)
         ) 1f else 0f,
         animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "heroCanvas",
@@ -2698,6 +2704,43 @@ fun NowPlayingScreen(
                 // Mount once, behind the controls. A known portrait aspect changes the
                 // invisible view to full-player bounds before its first frame is shown.
                 if (heroMode && heroHeight > 0.dp) {
+                    if (showReplay26Hero && replayAnnualYear != null) {
+                        val statusBarTopDp = with(density) { stableStatusBarInsets().getTop(density).toDp() }
+                        Replay26AnimatedArtwork(
+                            year = replayAnnualYear,
+                            speedMultiplier = 2.0f,
+                            paused = lyricsOpen || queueOpen || queueDragging ||
+                                collapseStarted || dockMoving || overlayOpen.value,
+                            contentTopPadding = statusBarTopDp + 18.dp,
+                            contentBottomPadding = heroHeight * 0.14f,
+                            titleFontSize = 32.sp,
+                            yearFontSize = 144.sp,
+                            tickerFontSize = 23.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .height(heroHeight)
+                                .graphicsLayer {
+                                    alpha = (1f - 2f * p()).coerceIn(0f, 1f) * dockFade()
+                                    compositingStrategy = CompositingStrategy.Offscreen
+                                }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                                val t = i / FADE_CURVE_STOPS.toFloat()
+                                                t to Color.Black.copy(alpha = 1f - smootherStep(t))
+                                            },
+                                            startY = size.height * (1f - HERO_FADE_FRACTION),
+                                            endY = size.height,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                                .hazeSource(playerHaze),
+                        )
+                    }
                     heroClipMounted?.let { clip ->
                         val stillStart = remember(clip.url) { stillAtMount() }
                         CanvasArtworkPlayer(
@@ -3520,6 +3563,9 @@ fun NowPlayingScreen(
                                     // Whole while the clip's still is standing in for it.
                                     alpha = (
                                         if (stillTakesOver()) 1f
+                                        else if (showReplay26Hero) {
+                                            if (docking()) 1f else (p() * 2f).coerceIn(0f, 1f)
+                                        }
                                         else if (heroClip != null) 1f - canvasCover.floatValue
                                         else 1f
                                         ) *

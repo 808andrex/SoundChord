@@ -859,6 +859,8 @@
     <string name="song_cache_limit_subtitle">Conserva el audio descargado para búsquedas instantáneas y nuevas reproducciones</string>
     <string name="replay_genres_enabled_subtitle">Consulta en Last.fm los géneros de un artista. Solo se envía el nombre del artista.</string>
     <string name="replay_genres_disabled_subtitle">El gráfico de géneros de Replay permanece oculto mientras esta opción está desactivada</string>
+    <string name="show_home_replay_shortcut">Acceso directo de Replay ’%1$s en Inicio</string>
+    <string name="show_home_replay_shortcut_subtitle">Muestra la píldora y la tarjeta destacada de Replay en Inicio</string>
     <string name="swipe_plays_next">Al deslizar una canción, se reproduce a continuación</string>
     <string name="swipe_adds_to_queue">Cuando está desactivado, deslizar añade la canción al final de la cola</string>
     <string name="import_backup_warning">Esto reemplaza los ajustes y el historial de reproducción de este dispositivo con el contenido del archivo. Exporta primero los datos actuales si quieres conservarlos.</string>
@@ -1949,4 +1951,26 @@
     <string name="replay_year_summary_minutes">Minutos escuchados</string>
     <string name="replay_year_mute">Silenciar la historia</string>
     <string name="replay_year_unmute">Activar el sonido de la historia</string>
+    <string name="replay_year_playlist_setup">Tu playlist del año está lista</string>
+    <string name="replay_year_playlist_save">Guardar playlist en Biblioteca</string>
+    <string name="replay_year_playlist_saving">Guardando playlist…</string>
+    <string name="replay_year_playlist_saved">✓ Guardada en Biblioteca</string>
+    <string name="replay_year_playlist_tap_to_open">Toca para abrir en tu Biblioteca</string>
+    <string name="replay_year_playlist_description">Repasa tu año %1$s con tus canciones más escuchadas en SoundChord.</string>
+    <string name="replay_playlist_card_subtitle">SoundChord · %1$d canciones</string>
+    <string name="replay_detail_hero_title">Tu Replay del año</string>
+    <string name="replay_detail_hero_subtitle">Tu %1$s en música</string>
+    <string name="replay_detail_watch_stories">Ver historias</string>
+    <string name="replay_detail_top_artists">Tus artistas principales de %1$s</string>
+    <string name="replay_detail_top_songs">Tus canciones principales de %1$s</string>
+    <string name="replay_detail_top_albums">Tus álbumes principales de %1$s</string>
+    <string name="replay_detail_apple_charts">Top canciones de %1$s</string>
+    <string name="replay_detail_ytm_playlists">Listas de YouTube Music</string>
+    <string name="replay_detail_listening_habits">Tus hábitos de reproducción</string>
+    <plurals name="replay_detail_minutes_listened">
+        <item quantity="one">%1$s minuto</item>
+        <item quantity="many">%1$s minutos</item>
+        <item quantity="other">%1$s minutos</item>
+    </plurals>
+    <string name="replay_detail_empty_stats">Sigue escuchando música para desbloquear tus estadísticas de Replay %1$s.</string>
 </resources>

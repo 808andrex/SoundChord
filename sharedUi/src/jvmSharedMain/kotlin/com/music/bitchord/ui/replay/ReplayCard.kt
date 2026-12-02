@@ -268,26 +268,59 @@ fun RankBadge(rank: Int, accent: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * A stand-in cover for a row that has no artwork — a genre, which is a word
- * rather than a release. Its initial on a colour derived from the word itself,
- * so the same genre is the same colour every time the page is opened.
+ * Extracts crisp 1–2 character initials for typographic avatar fallbacks
+ * (e.g. `"Fuerza Regida"` -> `"FR"`, `"Bad Bunny"` -> `"BB"`, `"Drake"` -> `"D"`).
+ */
+fun replayInitials(text: String): String {
+    val tokens = text.trim()
+        .split(INITIAL_SEPARATORS)
+        .map { token -> token.filter { it.isLetterOrDigit() } }
+        .filter { it.isNotEmpty() }
+    return when {
+        tokens.isEmpty() -> text.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty()
+        tokens.size == 1 -> tokens[0].first().uppercaseChar().toString()
+        else -> "${tokens[0].first().uppercaseChar()}${tokens[1].first().uppercaseChar()}"
+    }
+}
+
+private val INITIAL_SEPARATORS = Regex("""[\s\-_/]+""")
+
+/**
+ * A stand-in cover for a row that has no artwork — a genre, or an independent
+ * artist with no profile photo. Its initials sit on a smooth deterministic
+ * gradient derived from the name itself, so the same entry keeps its palette
+ * every time the page is opened.
  */
 @Composable
 fun InitialTile(text: String, size: Dp, shape: Shape) {
-    val hue = (text.hashCode().toFloat() % 360f + 360f) % 360f
-    val color = Color.hsl(hue, 0.55f, 0.45f)
+    val normalized = text.trim().lowercase(Locale.ROOT)
+    val hue = (normalized.hashCode().toFloat() % 360f + 360f) % 360f
+    val topColor = Color.hsl(hue, 0.50f, 0.44f)
+    val bottomColor = Color.hsl((hue + 28f) % 360f, 0.56f, 0.24f)
+    val initials = replayInitials(text)
+    val fontSize = (size.value * if (initials.length > 1) 0.34f else 0.40f).coerceIn(16f, 76f).sp
     Box(
         Modifier
             .size(size)
             .clip(shape)
-            .background(Brush.linearGradient(listOf(color, color.copy(alpha = 0.55f)))),
+            .background(Brush.linearGradient(listOf(topColor, bottomColor))),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = text.take(1).uppercase(Locale.ROOT),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.W800,
-            color = Color.White,
+            text = initials,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = fontSize,
+                lineHeight = fontSize,
+                fontWeight = FontWeight.W800,
+                letterSpacing = (-0.5).sp,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.28f),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 6f,
+                ),
+            ),
+            color = Color.White.copy(alpha = 0.94f),
+            maxLines = 1,
         )
     }
 }

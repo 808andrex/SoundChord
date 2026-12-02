@@ -84,12 +84,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
+import com.music.bitchord.data.CuratedPlaylistClassifier
 import com.music.bitchord.data.backup.DriveBackup
+import com.music.bitchord.data.canvas.PlaylistMotionStore
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.InfoAlert
@@ -134,6 +137,7 @@ fun PlaylistPickerSheet(
     offline: Boolean = false,
     onOpenDriveBackup: (() -> Unit)? = null,
     headerTitle: String? = null,
+    ownedPlaylists: Map<String, Boolean> = emptyMap(),
 ) {
     var creating by remember { mutableStateOf(startCreating) }
     // By id rather than by value: the list is re-fetched under an open sheet,
@@ -142,6 +146,24 @@ fun PlaylistPickerSheet(
     // Find a playlist: narrows the list as it's typed. Ticks on playlists it
     // hides are kept, so a search can't quietly drop one already chosen.
     var query by remember { mutableStateOf("") }
+
+    val localPlaylists by LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
+    val motionEntries by PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
+    val editablePlaylists = remember(playlists, localPlaylists, motionEntries, ownedPlaylists) {
+        CuratedPlaylistClassifier.filterEditableUserPlaylists(
+            playlists = playlists,
+            localPlaylists = localPlaylists,
+            motionEntries = motionEntries,
+            ownedPlaylists = ownedPlaylists,
+        )
+    }
+
+    LaunchedEffect(editablePlaylists) {
+        val validIds = editablePlaylists.mapTo(HashSet()) { it.playlistId }
+        if (selected.any { it !in validIds }) {
+            selected = selected.filterTo(LinkedHashSet()) { it in validIds }
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -199,7 +221,7 @@ fun PlaylistPickerSheet(
                         pluralStringResource(R.plurals.add_to_playlists_count, selected.size, selected.size)
                     },
                     confirmEnabled = selected.isNotEmpty(),
-                    onConfirm = { closeAfter { onAdd(playlists.filter { it.playlistId in selected }) } },
+                    onConfirm = { closeAfter { onAdd(editablePlaylists.filter { it.playlistId in selected }) } },
                 )
                 if (song != null) {
                     SheetTrackHeader(song, title = headerTitle)
@@ -220,7 +242,7 @@ fun PlaylistPickerSheet(
                     // Only while there is nothing to show: re-fetching under a
                     // list that is already up would replace it with a spinner
                     // for no gain.
-                    loading && playlists.isEmpty() -> Box(
+                    loading && editablePlaylists.isEmpty() -> Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(120.dp),
@@ -232,7 +254,7 @@ fun PlaylistPickerSheet(
                         )
                     }
 
-                    playlists.isEmpty() -> Text(
+                    editablePlaylists.isEmpty() -> Text(
                         text = stringResource(R.string.no_playlists_yet),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -241,7 +263,9 @@ fun PlaylistPickerSheet(
 
                     else -> {
                         PlaylistSearchField(query = query, onQueryChange = { query = it })
-                        val shown = remember(playlists, query) { filterPlaylists(playlists, query) { it.title } }
+                        val shown = remember(editablePlaylists, query) {
+                            filterPlaylists(editablePlaylists, query) { it.title }
+                        }
                         if (shown.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.no_playlists_match, query.trim()),

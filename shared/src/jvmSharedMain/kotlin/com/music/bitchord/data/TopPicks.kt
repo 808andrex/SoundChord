@@ -89,6 +89,14 @@ object TopPicks {
     @Volatile
     var editorialHeroResolver: (suspend (LocalDateTime, List<String>) -> List<TopPick>)? = null
 
+    /**
+     * Resolves the Hero's "Featured playlist" card backed by the user's live Library
+     * (remote YouTube playlists + `LocalPlaylistStore`), respecting custom/official covers,
+     * real curators, and exclusions for already-selected catalog editorial picks.
+     */
+    @Volatile
+    var libraryPlaylistHeroResolver: (suspend (LocalDateTime, Set<String>) -> TopPick?)? = null
+
     @Volatile
     var onEditorialHeroUpdated: (() -> Unit)? = null
 
@@ -138,7 +146,16 @@ object TopPicks {
         val personalCard = personalStation(mixes, history, local)
         val discoveryCard = discoveryStation(mixes, artists, history)
         val moodCard = moodPick(now, local)
-        val userPlaylistCard = userCreatedPlaylist(now)
+        val excludedEditorialKeys = buildSet {
+            listOfNotNull(applePlaylist1, applePlaylist2).forEach { pick ->
+                pick.browseId?.let { bid ->
+                    add(bid.trim().lowercase(Locale.ROOT))
+                    if (bid.contains(":")) add(bid.substringAfterLast(":").trim().lowercase(Locale.ROOT))
+                }
+                pick.title.trim().takeIf { it.isNotEmpty() }?.let { add(it.lowercase(Locale.ROOT)) }
+            }
+        }
+        val userPlaylistCard = userCreatedPlaylist(now, excludedEditorialKeys)
 
         // Artist stations (should never be first in the carousel)
         val artistPicks = buildList {
@@ -729,20 +746,27 @@ object TopPicks {
         return resolvedFromRepo.distinctBy { it.browseId ?: it.title }.take(limit)
     }
 
-    private suspend fun userCreatedPlaylist(now: LocalDateTime): TopPick? {
+    private suspend fun userCreatedPlaylist(
+        now: LocalDateTime,
+        excludedKeys: Set<String> = emptySet(),
+    ): TopPick? {
+        libraryPlaylistHeroResolver?.let { resolver ->
+            return runCatching { resolver(now, excludedKeys) }.getOrNull()
+        }
         val playlists = runCatching { YtMusicRepository.userPlaylists().getOrNull() }.getOrNull().orEmpty()
         if (playlists.isEmpty()) return null
         val slot2Hours = (now.dayOfYear * 12 + (now.hour / 2))
         val index = slot2Hours % playlists.size
         val chosen = playlists[index]
-        val art = chosen.thumbnailUrl ?: return null
-        val sub = chosen.subtitle.ifBlank { "Playlist" }
+        val art = chosen.thumbnailUrl?.takeIf { it.isNotBlank() } ?: return null
+        val sub = chosen.subtitle.trim()
         return TopPick(
             kind = TopPickKind.EDITORIAL_PLAYLIST,
             title = chosen.title,
             subtitle = sub,
             images = listOf(art),
             browseId = chosen.browseId,
+            isLibraryPlaylist = true,
         )
     }
 

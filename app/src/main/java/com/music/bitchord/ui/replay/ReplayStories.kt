@@ -72,6 +72,7 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ReplaySummary
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MeshPalette
@@ -261,7 +262,7 @@ fun ReplayStories(
  * edge of the screen on the exact devices most likely to be running this.
  */
 @Composable
-private fun StoryFrame(content: @Composable () -> Unit) {
+internal fun StoryFrame(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val fitsByWidth = maxWidth / maxHeight < STORY_ASPECT
         Box(
@@ -431,7 +432,7 @@ private fun StoryChrome(
 }
 
 @Composable
-private fun Segment(fraction: Float, modifier: Modifier = Modifier) {
+internal fun Segment(fraction: Float, modifier: Modifier = Modifier) {
     Box(
         modifier
             .height(2.5.dp)
@@ -798,7 +799,7 @@ private fun RecapLine(label: String, value: String) {
 // ── Pieces ──────────────────────────────────────────────────────────────────
 
 @Composable
-private fun Cover(
+internal fun Cover(
     url: String?,
     fallbackText: String,
     size: Dp,
@@ -811,13 +812,28 @@ private fun Cover(
         .size(size)
         .let { if (elevated) it.shadow(18.dp, shape, clip = false) else it }
         .clip(shape)
+    val modelUrl = remember(url, px, shape) {
+        if (url.isNullOrBlank()) null
+        else if (shape == CircleShape) ArtistFacts.formatArtistPortraitUrl(url, px, px)
+        else url.artworkAt(px)
+    }
+    var loaded by remember(modelUrl) { mutableStateOf(false) }
+    var failed by remember(modelUrl) { mutableStateOf(false) }
+
     when {
-        url != null -> AsyncImage(
-            model = url.artworkAt(px),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = base,
-        )
+        modelUrl != null && !failed -> Box(base) {
+            if (!loaded && fallbackText.isNotBlank() && shape == CircleShape) {
+                InitialTile(fallbackText, size, shape)
+            }
+            AsyncImage(
+                model = modelUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         fallbackText.isNotBlank() -> Box(base) { InitialTile(fallbackText, size, shape) }
         else -> Box(base.background(Color.White.copy(alpha = 0.10f)))
     }
@@ -895,7 +911,7 @@ private fun ArtworkCollage(summary: ReplaySummary, modifier: Modifier = Modifier
 }
 
 /** [this] with every colour turned [degrees] around the wheel, tone untouched. */
-private fun MeshPalette.rotated(degrees: Float): MeshPalette {
+internal fun MeshPalette.rotated(degrees: Float): MeshPalette {
     if (degrees == 0f) return this
     return MeshPalette(
         colors.map { color ->
@@ -912,7 +928,7 @@ private fun MeshPalette.rotated(degrees: Float): MeshPalette {
  * segments and the two words, measured rather than guessed at because the
  * chrome is drawn over the pager and cannot push anything down.
  */
-private val CHROME_HEIGHT = 96.dp
+internal val CHROME_HEIGHT = 96.dp
 
 /** How far down a chart a card goes. */
 private const val STORY_ROWS = 5
@@ -927,4 +943,4 @@ private const val STORY_ASPECT = 9f / 16f
 private const val PAGE_MILLIS = 14_000f
 
 /** The share of the width that means "back" — the left edge, as everywhere else. */
-private const val BACK_ZONE = 0.32f
+internal const val BACK_ZONE = 0.32f

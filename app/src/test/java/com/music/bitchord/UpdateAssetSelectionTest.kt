@@ -49,4 +49,49 @@ class UpdateAssetSelectionTest {
         assertEquals(false, AppUpdateChecker.isExpectedPackage("com.music.bitchord", "com.dev.bitchord"))
         assertEquals(false, AppUpdateChecker.isExpectedPackage(null, "com.music.bitchord"))
     }
+
+    @Test
+    fun `hyphenated SoundChord ABI splits and universal APK are selected properly`() {
+        val soundChordRelease = Json.parseToJsonElement(
+            """
+            {"assets":[
+              {"name":"SoundChord-v1.3.2-universal.apk","browser_download_url":"https://x/universal","state":"uploaded","digest":"sha256:${"a".repeat(64)}","size":120},
+              {"name":"SoundChord-v1.3.2-arm64-v8a.apk","browser_download_url":"https://x/arm64","state":"uploaded","digest":"sha256:${"b".repeat(64)}","size":80},
+              {"name":"SoundChord-v1.3.2-armeabi-v7a.apk","browser_download_url":"https://x/armv7","state":"uploaded","digest":"sha256:${"c".repeat(64)}","size":75},
+              {"name":"SoundChord-v1.3.2-x86_64.apk","browser_download_url":"https://x/x86_64","state":"uploaded","digest":"sha256:${"d".repeat(64)}","size":85}
+            ]}
+            """.trimIndent(),
+        ).jsonObject
+
+        assertEquals(
+            "SoundChord-v1.3.2-arm64-v8a.apk",
+            AppUpdateChecker.selectUpdateApk(soundChordRelease, listOf("arm64-v8a", "armeabi-v7a"), "SoundChord-")?.name,
+        )
+        assertEquals(
+            "SoundChord-v1.3.2-armeabi-v7a.apk",
+            AppUpdateChecker.selectUpdateApk(soundChordRelease, listOf("armeabi-v7a"), "SoundChord-")?.name,
+        )
+        assertEquals(
+            "SoundChord-v1.3.2-x86_64.apk",
+            AppUpdateChecker.selectUpdateApk(soundChordRelease, listOf("x86_64"), "SoundChord-")?.name,
+        )
+        assertEquals(
+            "SoundChord-v1.3.2-universal.apk",
+            AppUpdateChecker.selectUpdateApk(soundChordRelease, listOf("x86"), "SoundChord-")?.name,
+        )
+    }
+
+    @Test
+    fun `does not fall back to wrong hyphenated ABI split when no universal asset exists`() {
+        val splitsOnlyRelease = Json.parseToJsonElement(
+            """
+            {"assets":[
+              {"name":"SoundChord-v1.3.2-arm64-v8a.apk","browser_download_url":"https://x/arm64","state":"uploaded","size":80},
+              {"name":"SoundChord-v1.3.2-armeabi-v7a.apk","browser_download_url":"https://x/armv7","state":"uploaded","size":75}
+            ]}
+            """.trimIndent(),
+        ).jsonObject
+
+        assertNull(AppUpdateChecker.selectUpdateApk(splitsOnlyRelease, listOf("x86_64"), "SoundChord-"))
+    }
 }

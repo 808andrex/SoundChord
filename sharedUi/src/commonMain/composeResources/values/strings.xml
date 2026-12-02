@@ -248,6 +248,16 @@
     <string name="top_pick_favorites_subtitle">Your favorite music · Dynamic mix</string>
     <string name="top_pick_new_music_mix">New Music</string>
     <string name="top_pick_new_music_subtitle">Recent releases from your artists</string>
+    <string name="replay_hero_title">Replay’%1$s</string>
+    <string name="replay_hero_centered_subtitle">Listen back to your year.</string>
+    <string name="replay_hero_eyebrow">Recommended for You</string>
+    <string name="replay_hero_bottom_title">Replay %1$s</string>
+    <string name="replay_hero_bottom_description">Look back at your %1$s and go back to day one with All Time.</string>
+    <string name="replay_art_your_replay">Your Replay</string>
+    <string name="replay_art_ticker_1">Your songs of the year.</string>
+    <string name="replay_art_ticker_2">Your favorite artists.</string>
+    <string name="replay_art_ticker_3">The albums you lived in.</string>
+    <string name="replay_art_ticker_4">Relive your %1$s.</string>
     <string name="shelf_album_item">Album</string>
     <string name="playlist_label">Playlist</string>
     <string name="artist_label">Artist</string>

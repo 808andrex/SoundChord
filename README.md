@@ -134,7 +134,7 @@ Special thanks to the open-source developer community and projects that make thi
 
 <h1><a id="privacy"></a>Privacy</h1>
 
-SoundChord stores your *Replay* history, downloads, and preferences locally on your device. Optional Google Drive backups strictly use the restricted `drive.file` scope to manage only the files created by the application itself.
+SoundChord stores your *Replay* history, downloads, and preferences locally on your device. Optional Google Drive backups strictly use the restricted `drive.appdata` (`https://www.googleapis.com/auth/drive.appdata`) scope to store backups exclusively in the application's hidden private folder (`appDataFolder`), with no access to your personal files.
 
 For more details, read the full [Privacy Policy (`PRIVACY.md`)](https://github.com/808andrex/SoundChord/blob/main/PRIVACY.md).
 

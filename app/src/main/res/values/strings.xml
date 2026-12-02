@@ -1098,6 +1098,8 @@
     <string name="song_cache_limit_subtitle">Keeps downloaded audio on disk for instant seeking and replays</string>
     <string name="replay_genres_enabled_subtitle">Asks Last.fm for an artist’s genres. Only the artist name is sent.</string>
     <string name="replay_genres_disabled_subtitle">The Replay genre chart stays hidden while this is off</string>
+    <string name="show_home_replay_shortcut">Replay ’%1$s shortcut on Home</string>
+    <string name="show_home_replay_shortcut_subtitle">Show the Replay pill and featured card on Home</string>
     <string name="swipe_plays_next">Swiping a song plays it next</string>
     <string name="swipe_adds_to_queue">When disabled, swiping adds the song to the end of the queue</string>
     <string name="import_backup_warning">This replaces this device’s settings and listening history with the contents of the file. Export the current data first if you want to keep it.</string>
@@ -1826,4 +1828,25 @@
     <string name="replay_year_summary_minutes">Minutes listened</string>
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
+    <string name="replay_year_playlist_setup">Your playlist of the year is ready</string>
+    <string name="replay_year_playlist_save">Save playlist to Library</string>
+    <string name="replay_year_playlist_saving">Saving playlist…</string>
+    <string name="replay_year_playlist_saved">✓ Saved to Library</string>
+    <string name="replay_year_playlist_tap_to_open">Tap to open in Library</string>
+    <string name="replay_year_playlist_description">Look back at your %1$s with your most played songs on SoundChord.</string>
+    <string name="replay_playlist_card_subtitle">SoundChord · %1$d songs</string>
+    <string name="replay_detail_hero_title">Replay your year</string>
+    <string name="replay_detail_hero_subtitle">Your %1$s in music</string>
+    <string name="replay_detail_watch_stories">Watch stories</string>
+    <string name="replay_detail_top_artists">Your Top Artists of %1$s</string>
+    <string name="replay_detail_top_songs">Your Top Songs of %1$s</string>
+    <string name="replay_detail_top_albums">Your Top Albums of %1$s</string>
+    <string name="replay_detail_apple_charts">Top Songs of %1$s</string>
+    <string name="replay_detail_ytm_playlists">YouTube Music Playlists</string>
+    <string name="replay_detail_listening_habits">Your listening habits</string>
+    <plurals name="replay_detail_minutes_listened">
+        <item quantity="one">%1$s minute</item>
+        <item quantity="other">%1$s minutes</item>
+    </plurals>
+    <string name="replay_detail_empty_stats">Keep listening to unlock your %1$s Replay highlights.</string>
 </resources>

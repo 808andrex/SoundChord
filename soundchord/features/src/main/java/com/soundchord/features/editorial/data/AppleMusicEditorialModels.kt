@@ -51,6 +51,7 @@ data class AppleMusicEditorialFeed(
     val topSongs: List<AppleMusicEditorialSong> = emptyList(),
     val topAlbums: List<AppleMusicEditorialItem> = emptyList(),
     val topVideos: List<AppleMusicEditorialItem> = emptyList(),
+    val replayYearCharts: List<AppleMusicEditorialItem> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
 )
 
@@ -63,4 +64,10 @@ data class AppleMusicHomeDiscoveryFeed(
     val partyPlaylists: List<AppleMusicEditorialItem> = emptyList(),
     val feelGoodPlaylists: List<AppleMusicEditorialItem> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class ReplayChartsCachePayload(
+    val timestamp: Long = System.currentTimeMillis(),
+    val items: List<AppleMusicEditorialItem> = emptyList(),
 )

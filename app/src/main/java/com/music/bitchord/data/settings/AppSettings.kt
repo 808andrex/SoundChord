@@ -230,6 +230,7 @@ object AppSettings {
     const val FEATURE_PLAYER_SHUFFLE_REPEAT = "player_shuffle_repeat"
     const val FEATURE_ALBUM_GAPLESS_PLAYBACK = "album_gapless_playback"
     const val FEATURE_HOME_EDITORIAL = "home_editorial"
+    const val FEATURE_HOME_REPLAY_SHORTCUT = "show_home_replay_shortcut"
 
     private lateinit var prefs: SharedPreferences
 
@@ -792,6 +793,24 @@ object AppSettings {
      */
     val replayGenres = MutableStateFlow(true)
 
+    /** Show the Replay 'XX year-story pill and Hero card on Home (mirrors effective state or user override). */
+    val showHomeReplayShortcut = MutableStateFlow(false)
+
+    /**
+     * Explicit user override for Replay '26 on Home:
+     * - `null`: follows remote `feature-flags.json` (`enabled` or `startDate`).
+     * - `true`: local preview override enabled manually by the user.
+     * - `false`: manually hidden by the user even when remotely active.
+     */
+    val homeReplayShortcutOverride = MutableStateFlow<Boolean?>(null)
+
+    /** Cached remote Replay '26 flags synced from GitHub `feature-flags.json`. */
+    val remoteReplay26Enabled = MutableStateFlow(false)
+    val remoteReplay26StartDate = MutableStateFlow(RemoteFeatureFlags.DEFAULT_REPLAY26_START_DATE)
+    val remoteReplay26Year = MutableStateFlow(RemoteFeatureFlags.DEFAULT_REPLAY26_YEAR)
+    /** Epoch millis when Replay '26 first became active (anchors Explore's 5-day Hero rotation). */
+    val remoteReplay26ActivatedAtMs = MutableStateFlow(0L)
+
     // ── Library ─────────────────────────────────────────────────────────────
 
     /** Hides short clips, recorder output and non-music formats from Local Music. */
@@ -1284,6 +1303,25 @@ object AppSettings {
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
+        remoteReplay26Enabled.value = prefs.getBoolean(KEY_REMOTE_REPLAY26_ENABLED, false)
+        remoteReplay26StartDate.value = prefs.getString(
+            KEY_REMOTE_REPLAY26_START_DATE,
+            RemoteFeatureFlags.DEFAULT_REPLAY26_START_DATE,
+        ).orEmpty().ifBlank { RemoteFeatureFlags.DEFAULT_REPLAY26_START_DATE }
+        remoteReplay26Year.value = prefs.getInt(
+            KEY_REMOTE_REPLAY26_YEAR,
+            RemoteFeatureFlags.DEFAULT_REPLAY26_YEAR,
+        )
+        remoteReplay26ActivatedAtMs.value = prefs.getLong(KEY_REMOTE_REPLAY26_ACTIVATED_AT_MS, 0L)
+        val hasHomeReplayOverride = prefs.getBoolean(KEY_HOME_REPLAY_SHORTCUT_OVERRIDE_SET, false)
+        val overrideValue = if (hasHomeReplayOverride) {
+            prefs.getBoolean(KEY_SHOW_HOME_REPLAY_SHORTCUT, false)
+        } else {
+            null
+        }
+        homeReplayShortcutOverride.value = overrideValue
+        showHomeReplayShortcut.value = overrideValue ?: false
+        RemoteFeatureFlags.init()
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
         localMusicSort.value = readLocalMusicSort(KEY_LOCAL_MUSIC_SORT)
         downloadedMusicSort.value = readLocalMusicSort(KEY_DOWNLOADED_MUSIC_SORT)
@@ -2255,6 +2293,39 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_REPLAY_GENRES, value).apply()
     }
 
+    fun setShowHomeReplayShortcut(value: Boolean) {
+        homeReplayShortcutOverride.value = value
+        showHomeReplayShortcut.value = value
+        prefs.edit()
+            .putBoolean(KEY_HOME_REPLAY_SHORTCUT_OVERRIDE_SET, true)
+            .putBoolean(KEY_SHOW_HOME_REPLAY_SHORTCUT, value)
+            .apply()
+        RemoteFeatureFlags.recompute()
+    }
+
+    internal fun syncEffectiveHomeReplayShortcut(effective: Boolean) {
+        showHomeReplayShortcut.value = effective
+    }
+
+    internal fun setRemoteReplay26Flags(enabled: Boolean, startDate: String, year: Int) {
+        remoteReplay26Enabled.value = enabled
+        remoteReplay26StartDate.value = startDate
+        remoteReplay26Year.value = year
+        prefs.edit()
+            .putBoolean(KEY_REMOTE_REPLAY26_ENABLED, enabled)
+            .putString(KEY_REMOTE_REPLAY26_START_DATE, startDate)
+            .putInt(KEY_REMOTE_REPLAY26_YEAR, year)
+            .apply()
+    }
+
+    internal fun setRemoteReplay26ActivatedAtMs(timestampMs: Long) {
+        if (remoteReplay26ActivatedAtMs.value == timestampMs) return
+        remoteReplay26ActivatedAtMs.value = timestampMs
+        prefs.edit()
+            .putLong(KEY_REMOTE_REPLAY26_ACTIVATED_AT_MS, timestampMs)
+            .apply()
+    }
+
     fun setFilterNonMusicAudio(value: Boolean) {
         filterNonMusicAudio.value = value
         prefs.edit().putBoolean(KEY_FILTER_NON_MUSIC_AUDIO, value).apply()
@@ -2652,6 +2723,12 @@ object AppSettings {
     private const val KEY_LYRICS_SOURCE_ORDER = "lyrics_source_order"
     private const val KEY_PRIORITIZE_SYLLABLE_SYNC = "prioritize_syllable_sync"
     private const val KEY_REPLAY_GENRES = "replay_genres"
+    private const val KEY_SHOW_HOME_REPLAY_SHORTCUT = "show_home_replay_shortcut"
+    private const val KEY_HOME_REPLAY_SHORTCUT_OVERRIDE_SET = "home_replay_shortcut_override_set"
+    private const val KEY_REMOTE_REPLAY26_ENABLED = "remote_replay26_enabled"
+    private const val KEY_REMOTE_REPLAY26_START_DATE = "remote_replay26_start_date"
+    private const val KEY_REMOTE_REPLAY26_YEAR = "remote_replay26_year"
+    private const val KEY_REMOTE_REPLAY26_ACTIVATED_AT_MS = "remote_replay26_activated_at_ms"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_SHOW_CACHE_FOLDER = "show_cache_folder"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"

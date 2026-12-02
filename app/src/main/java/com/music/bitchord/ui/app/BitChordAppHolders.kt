@@ -83,6 +83,7 @@ import com.music.bitchord.ui.replay.ReplayHeroCard
 import com.music.bitchord.data.stats.ReplayPeriod
 import com.music.bitchord.ui.replay.ReplayState
 import com.music.bitchord.ui.replay.ReplayStoryPage
+import com.music.bitchord.ui.replay.year.ReplayYear
 import com.music.bitchord.ui.screens.DiscordDialog
 import com.music.bitchord.ui.screens.DriveBackupAlerts
 import com.music.bitchord.ui.screens.LibraryLink
@@ -150,6 +151,7 @@ internal class BitChordNavState(
     val onSetReplayPeriod: (ReplayPeriod) -> Unit,
     val replayCards: List<ReplayHeroCard>,
     val replayLandingPage: ReplayStoryPage,
+    val replayYear: ReplayYear? = null,
     val detailActiveShelf: HomeShelf?,
     val detailSearching: Boolean,
     val isLocalDetail: Boolean,
@@ -280,6 +282,8 @@ internal class BitChordSheetsUiState(
     val replayStory: ReplayStoryPage?,
     val showReplayShare: Boolean,
     val replaySharePage: ReplayStoryPage?,
+    val replayYear: ReplayYear? = null,
+    val yearStoryOpen: Boolean = false,
     val account: Account?,
     val playlistTarget: Song?,
     val creatingPlaylist: Boolean,
@@ -398,6 +402,7 @@ internal class BitChordAppActions(
     val onShowReplayShareChange: (Boolean) -> Unit,
     val onReplaySharePageChange: (ReplayStoryPage?) -> Unit,
     val onReplayLandingPageChange: (ReplayStoryPage) -> Unit,
+    val onYearStoryOpenChange: (Boolean) -> Unit = {},
     val onShowSpotifyCanvasAuthChange: (Boolean) -> Unit,
     val onEditingSourceChange: (SourceConfig?) -> Unit,
     val onChoosingSourceQualityChange: (SourceConfig?) -> Unit,
@@ -469,6 +474,7 @@ internal class BitChordSheetStateHolder {
     var replayStory by mutableStateOf<ReplayStoryPage?>(null)
     var showReplayShare by mutableStateOf(false)
     var replaySharePage by mutableStateOf<ReplayStoryPage?>(null)
+    var yearStoryOpen by mutableStateOf(false)
     var showSpotifyCanvasAuth by mutableStateOf(false)
     var editingSource by mutableStateOf<SourceConfig?>(null)
     var choosingSourceQuality by mutableStateOf<SourceConfig?>(null)
@@ -540,6 +546,7 @@ internal fun rememberBitChordSheetsUiState(
     reduceDynamicBlur: Boolean,
     playerRaised: Boolean,
     replay: ReplayState,
+    replayYear: ReplayYear? = null,
     account: Account?,
     playlists: List<UserPlaylist>,
     playlistsLoading: Boolean,
@@ -577,6 +584,8 @@ internal fun rememberBitChordSheetsUiState(
     replayStory = sheetHolder.replayStory,
     showReplayShare = sheetHolder.showReplayShare,
     replaySharePage = sheetHolder.replaySharePage,
+    replayYear = replayYear,
+    yearStoryOpen = sheetHolder.yearStoryOpen,
     account = account,
     playlistTarget = sheetHolder.playlistTarget,
     creatingPlaylist = sheetHolder.creatingPlaylist,

@@ -158,4 +158,25 @@ data class TopPick(
     val exclude: List<String> = emptyList(),
     /** Words that steer a mood station toward the listener's own scene, e.g. "bollywood". */
     val hints: List<String> = emptyList(),
-)
+    /** True when this Hero card represents a playlist sourced from the user's Library. */
+    val isLibraryPlaylist: Boolean = false,
+) {
+    /**
+     * True when this card is a featured playlist backed by the user's Library (either explicitly
+     * flagged or identified by a local/YouTube playlist browseId on legacy cached snapshots) rather
+     * than a live Apple Music catalog recommendation.
+     */
+    val isLibraryFeaturedPlaylist: Boolean
+        get() = kind == TopPickKind.EDITORIAL_PLAYLIST && (
+            isLibraryPlaylist || (
+                browseId != null &&
+                    !browseId.startsWith("apple:") &&
+                    (
+                        browseId.startsWith("VL") ||
+                            browseId.startsWith("PL") ||
+                            browseId.startsWith("local:playlist:") ||
+                            browseId.startsWith("local:offline:")
+                        )
+                )
+            )
+}
