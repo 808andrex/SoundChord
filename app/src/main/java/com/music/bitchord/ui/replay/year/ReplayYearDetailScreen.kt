@@ -93,6 +93,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.spotify.LocalPlaylistStore
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.RankedEntry
@@ -1129,12 +1131,23 @@ private fun ReplayFeaturedPlaylistBlock(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clip(pillShape)
-                .background(buttonBg)
-                .border(
-                    width = if (isSaved) 0.75.dp else 0.dp,
-                    color = if (isSaved) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else Color.Transparent,
-                    shape = pillShape,
+                .then(
+                    if (isSaved) {
+                        Modifier.liquidGlassControlSurface(
+                            shape = pillShape,
+                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                            useLightOnDarkVeil = dark,
+                            darkFillAlpha = 0.50f,
+                            lightFillAlpha = 0.72f,
+                            castShadow = true,
+                            editorialFallbackColor = buttonBg,
+                            editorialBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        )
+                    } else {
+                        Modifier
+                            .clip(pillShape)
+                            .background(buttonBg)
+                    },
                 )
                 .clickable(enabled = !saving) {
                     if (savedPlaylist != null) {

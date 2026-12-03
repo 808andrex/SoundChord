@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import com.music.bitchord.R
 import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
@@ -1032,12 +1034,21 @@ private fun ColumnScope.PlaylistSlide(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
-                    .clip(pillShape)
-                    .background(pillFill)
-                    .border(
-                        width = if (isSaved) 0.75.dp else 0.dp,
-                        color = if (isSaved) Color.White.copy(alpha = 0.34f) else Color.Transparent,
-                        shape = pillShape,
+                    .then(
+                        if (isSaved) {
+                            Modifier.liquidGlassControlSurface(
+                                shape = pillShape,
+                                preset = OpticalLensPreset.PLAYER_CONTROL,
+                                useLightOnDarkVeil = true,
+                                castShadow = true,
+                                editorialFallbackColor = pillFill,
+                                editorialBorderColor = Color.White.copy(alpha = 0.34f),
+                            )
+                        } else {
+                            Modifier
+                                .clip(pillShape)
+                                .background(pillFill)
+                        },
                     )
                     .clickable(enabled = !saving) {
                         if (savedPlaylist != null) {

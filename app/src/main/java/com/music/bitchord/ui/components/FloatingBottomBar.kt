@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -232,21 +233,22 @@ fun FloatingBottomBar(
         selectedIndex * tabStepPx + dragOffset
     } else 0f
 
-    val animatedPillOffset by animateFloatAsState(
+    val animatedPillOffsetState = animateFloatAsState(
         targetValue = pillTargetPx,
         animationSpec = glassSpec,
         label = "pillOffset",
     )
 
-    // How much of a tab's stride is still ahead of the indicator: 0 at rest,
-    // toward 1 in the middle of a move or under a drag that has run away from
-    // it. The stretch below is a function of this and nothing else, which is
-    // what keeps it honest — the shape can only be deformed while it is
-    // actually behind where it is going.
-    val lag = if (tabStepPx > 0f) {
-        (abs(pillTargetPx - animatedPillOffset) / tabStepPx).coerceIn(0f, 1f)
-    } else {
-        0f
+    // Keep spring reads deferred to graphicsLayer and expose only a discrete lifted flag
+    // to composition so the bar doesn't recompose on every frame of the spring motion.
+    val pillLifted by remember(pillTargetPx, tabStepPx) {
+        derivedStateOf {
+            if (tabStepPx > 0f) {
+                (abs(pillTargetPx - animatedPillOffsetState.value) / tabStepPx) > 0.08f
+            } else {
+                false
+            }
+        }
     }
 
     var lastHapticTab by remember { mutableIntStateOf(selectedIndex) }
@@ -311,7 +313,7 @@ fun FloatingBottomBar(
                     .opticalLiquidGlassLens(
                         shape = pillShape,
                         preset = OpticalLensPreset.SELECTION_PILL,
-                        isLifted = lag > 0.08f,
+                        isLifted = pillLifted,
                         enableRuntimeLens = false,
                     )
             } else {
@@ -325,14 +327,20 @@ fun FloatingBottomBar(
                     .width(with(density) { tabWidthPx.toDp() })
                     .height(with(density) { rowSize.height.toDp() })
                     .graphicsLayer {
-                        translationX = animatedPillOffset
+                        val currentOffset = animatedPillOffsetState.value
+                        val currentLag = if (tabStepPx > 0f) {
+                            (abs(pillTargetPx - currentOffset) / tabStepPx).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        translationX = currentOffset
                         // Around its own centre, so the indicator draws out
                         // both ways rather than growing a tail off one edge —
                         // a leading edge that ran ahead of the glyph it is
                         // meant to be behind would read as two things moving,
                         // not one thing stretching.
-                        scaleX = 1f + lag * STRETCH
-                        scaleY = 1f - lag * STRETCH * SQUASH
+                        scaleX = 1f + currentLag * STRETCH
+                        scaleY = 1f - currentLag * STRETCH * SQUASH
                     }
                     .then(pillSurface),
             )

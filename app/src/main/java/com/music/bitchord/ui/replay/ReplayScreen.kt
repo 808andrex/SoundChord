@@ -62,11 +62,15 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ReplayPeriod
 import com.music.bitchord.data.stats.ReplaySummary
+import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.PAGE_GUTTER
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.rememberArtworkColors
 import com.music.bitchord.ui.theme.AccentRed
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 
 /** Whether the Replay page is being shown in dark mode (vs light). */
 @Composable
@@ -300,22 +304,33 @@ private fun Heading(state: ReplayState, onPeriodChange: (ReplayPeriod) -> Unit, 
 @Composable
 private fun PeriodPicker(selected: ReplayPeriod, onSelect: (ReplayPeriod) -> Unit, dark: Boolean) {
     val context = LocalContext.current
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
     val textColor = if (dark) Color.White else Color.Black
+    val capsuleShape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 22.dp else 12.dp) }
+    val chipShape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 19.dp else 10.dp) }
     // Four equal shares of the full width, each held to one line. Sized to
     // their labels instead, the chips ran past the edge on a narrow phone and
     // the last was squeezed into whatever was left, one letter to a line.
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(textColor.copy(alpha = 0.10f))
+            .liquidGlassControlSurface(
+                shape = capsuleShape,
+                preset = OpticalLensPreset.FLOATING_BAR,
+                useLightOnDarkVeil = dark,
+                darkFillAlpha = 0.44f,
+                lightFillAlpha = 0.70f,
+                editorialFallbackColor = textColor.copy(alpha = 0.10f),
+                editorialBorderColor = Color.Transparent,
+            )
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         ReplayPeriod.entries.forEach { period ->
             val active = period == selected
             val background by animateColorAsState(
-                if (active) textColor.copy(alpha = 0.92f) else Color.Transparent,
+                if (active) textColor.copy(alpha = 0.94f) else Color.Transparent,
                 tween(160),
                 label = "periodChip",
             )
@@ -323,13 +338,13 @@ private fun PeriodPicker(selected: ReplayPeriod, onSelect: (ReplayPeriod) -> Uni
                 text = period.localizedTab(context),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.W700,
-                color = if (active) if (dark) Color.Black else Color.White else textColor.copy(alpha = 0.75f),
+                color = if (active) if (dark) Color.Black else Color.White else textColor.copy(alpha = 0.78f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(chipShape)
                     .background(background)
                     .clickable { onSelect(period) }
                     .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -412,8 +427,15 @@ private fun ReplayActionRow(icon: ImageVector, label: String, dark: Boolean, onC
         Modifier
             .padding(horizontal = PAGE_GUTTER + 4.dp, vertical = 18.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(textColor.copy(alpha = 0.12f))
+            .liquidGlassControlSurface(
+                shape = RoundedCornerShape(16.dp),
+                preset = OpticalLensPreset.PLAYER_CONTROL,
+                useLightOnDarkVeil = dark,
+                darkFillAlpha = 0.46f,
+                lightFillAlpha = 0.72f,
+                editorialFallbackColor = textColor.copy(alpha = 0.12f),
+                editorialBorderColor = Color.Transparent,
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

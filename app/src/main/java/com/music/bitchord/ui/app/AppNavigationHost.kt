@@ -772,94 +772,175 @@ internal fun AppNavigationHost(
             playlistsForYou = cachedPlaylists
         }
     }
-    LaunchedEffect(states.visibleHomeState, homeEditorialShelves, states.topPicks, states.account, states.historyState, states.libraryState, hideHomeEditorial) {
+    var lastMixesSnapshot by remember(homeCacheKey) { mutableStateOf<HomeShelf?>(null) }
+    var lastPinnedSnapshot by remember(homeCacheKey) { mutableStateOf<List<Pair<String, HomeShelf>>?>(null) }
+    var resolvedUserTaste by remember { mutableStateOf<Pair<List<String>, List<String>>?>(null) }
+
+    // Home data gets published in several small batches. Normalize it off the UI
+    // thread and only write a snapshot when its derived rows actually changed.
+    LaunchedEffect(states.visibleHomeState, homeCacheKey) {
         val homeShelves = (states.visibleHomeState as? UiState.Success)?.data.orEmpty()
-        val songMixesCandidate = HomeHybridDatabaseCache.extractValidSongMixesShelf(homeShelves)
-        if (songMixesCandidate != null) {
-            val persisted = withContext(Dispatchers.IO) {
-                HomeHybridDatabaseCache.putSongMixes(homeCacheKey, songMixesCandidate)
-                HomeHybridDatabaseCache.getSongMixes(homeCacheKey) ?: songMixesCandidate
+        val mixes = withContext(Dispatchers.Default) {
+            HomeHybridDatabaseCache.extractValidSongMixesShelf(homeShelves)
+        }
+        if (mixes != null && mixes != lastMixesSnapshot) {
+            lastMixesSnapshot = mixes
+            val cached = withContext(Dispatchers.IO) { HomeHybridDatabaseCache.getSongMixes(homeCacheKey) }
+            val persisted = if (mixes == cached) {
+                cached
+            } else {
+                withContext(Dispatchers.IO) {
+                    HomeHybridDatabaseCache.putSongMixes(homeCacheKey, mixes)
+                    HomeHybridDatabaseCache.getSongMixes(homeCacheKey) ?: mixes
+                }
             }
             NativeHomeShelvesHolder.lastValidSongMixes = persisted
         }
-        // Persist other valid pinned native shelves alongside Song Mixes in the hybrid Home cache
-        val pinnedDiscoveries = NativeHomeShelvesHolder.lastValidDiscoveriesFavorites
-        val pinnedDaily = NativeHomeShelvesHolder.lastValidDailyDiscovery
-        val pinnedForgotten = NativeHomeShelvesHolder.lastValidForgottenFavorites
-        if (pinnedDiscoveries != null || pinnedDaily != null || pinnedForgotten != null) {
-            withContext(Dispatchers.IO) {
-                pinnedDiscoveries?.let {
-                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_DISCOVERIES_FAVORITES, it)
-                }
-                pinnedDaily?.let {
-                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_DAILY_DISCOVERY, it)
-                }
-                pinnedForgotten?.let {
-                    HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, HomeHybridDatabaseCache.SLOT_FORGOTTEN_FAVORITES, it)
+    }
+
+    LaunchedEffect(homeCacheKey) {
+        val cached = withContext(Dispatchers.IO) { HomeHybridDatabaseCache.getPinnedSnapshot(homeCacheKey) }
+        if (NativeHomeShelvesHolder.lastValidDiscoveriesFavorites == null) {
+            NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = cached.discoveriesFavorites
+        }
+        if (NativeHomeShelvesHolder.lastValidDailyDiscovery == null) {
+            NativeHomeShelvesHolder.lastValidDailyDiscovery = cached.dailyDiscovery
+        }
+        if (NativeHomeShelvesHolder.lastValidForgottenFavorites == null) {
+            NativeHomeShelvesHolder.lastValidForgottenFavorites = cached.forgottenFavorites
+        }
+        val pinned = withContext(Dispatchers.Default) {
+            listOfNotNull(
+                NativeHomeShelvesHolder.lastValidDiscoveriesFavorites?.let { HomeHybridDatabaseCache.SLOT_DISCOVERIES_FAVORITES to it },
+                NativeHomeShelvesHolder.lastValidDailyDiscovery?.let { HomeHybridDatabaseCache.SLOT_DAILY_DISCOVERY to it },
+                NativeHomeShelvesHolder.lastValidForgottenFavorites?.let { HomeHybridDatabaseCache.SLOT_FORGOTTEN_FAVORITES to it },
+            )
+        }
+        if (pinned.isNotEmpty() && pinned != lastPinnedSnapshot) {
+            val changed = pinned.filter { (slot, shelf) ->
+                when (slot) {
+                    HomeHybridDatabaseCache.SLOT_DISCOVERIES_FAVORITES -> shelf != cached.discoveriesFavorites
+                    HomeHybridDatabaseCache.SLOT_DAILY_DISCOVERY -> shelf != cached.dailyDiscovery
+                    HomeHybridDatabaseCache.SLOT_FORGOTTEN_FAVORITES -> shelf != cached.forgottenFavorites
+                    else -> true
                 }
             }
+            if (changed.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    changed.forEach { (slot, shelf) -> HomeHybridDatabaseCache.putPinnedShelf(homeCacheKey, slot, shelf) }
+                }
+            }
+            lastPinnedSnapshot = pinned
         }
+    }
+
+    LaunchedEffect(hideHomeEditorial) {
         if (hideHomeEditorial) {
             daypartShelves = emptyList()
             personalizedEssentialsShelf = null
             stationsForYou = emptyList()
             playlistsForYou = emptyList()
+            TopPicks.editorialHeroResolver = { _, _ -> emptyList() }
             return@LaunchedEffect
         }
-        val currentDaypart = com.soundchord.features.daypart.model.Daypart.current()
-        val userRealArtists = UserArtistPoolResolver.resolveUserRealArtists(
-            historyState = states.historyState,
-            libraryState = states.libraryState,
-            savedCollections = states.savedCollections,
+        com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+        HomeHybridDatabaseCache.init(context)
+        DaypartRepository.init(context)
+        StationsForYouRepository.init(context)
+        PlaylistsForYouRepository.init(context)
+        TopPicks.editorialHeroResolver = { now, genres ->
+            if (AppSettings.hideHomeEditorial.value) emptyList()
+            else com.soundchord.features.editorial.data.AppleMusicEditorialRepository.resolveHeroTopPicks(now, genres)
+        }
+        homeEditorialShelves = com.soundchord.features.editorial.data.AppleMusicEditorialRepository.getHomeDiscoveryShelves()
+    }
+
+    LaunchedEffect(states.account, hideHomeEditorial) {
+        if (hideHomeEditorial) return@LaunchedEffect
+        val cachedStations = withContext(Dispatchers.IO) {
+            StationsForYouRepository.getCachedStations(identity = states.account?.name)
+        }
+        if (!cachedStations.isNullOrEmpty()) stationsForYou = cachedStations
+        val cachedPlaylists = withContext(Dispatchers.IO) {
+            PlaylistsForYouRepository.getCachedPlaylists(identity = states.account?.name)
+        }
+        if (!cachedPlaylists.isNullOrEmpty()) playlistsForYou = cachedPlaylists
+    }
+
+    LaunchedEffect(
+        states.historyState,
+        states.libraryState,
+        states.savedCollections,
+        states.topPicks,
+        states.visibleHomeState,
+        hideHomeEditorial,
+    ) {
+        if (hideHomeEditorial) return@LaunchedEffect
+        val homeShelves = (states.visibleHomeState as? UiState.Success)?.data.orEmpty()
+        resolvedUserTaste = withContext(Dispatchers.Default) {
+            val resolvedArtists = UserArtistPoolResolver.resolveUserRealArtists(
+                historyState = states.historyState,
+                libraryState = states.libraryState,
+                savedCollections = states.savedCollections,
+                topPicks = states.topPicks,
+                homeShelves = homeShelves,
+            )
+            resolvedArtists to UserArtistPoolResolver.resolveUserGenreKeywords(
+                historyState = states.historyState,
+                libraryState = states.libraryState,
+                homeShelves = homeShelves,
+            )
+        }
+    }
+
+    LaunchedEffect(
+        states.account,
+        resolvedUserTaste,
+        states.visibleHomeState,
+        states.topPicks,
+        homeEditorialShelves,
+        hideHomeEditorial,
+    ) {
+        if (hideHomeEditorial) return@LaunchedEffect
+        val (artists, genres) = resolvedUserTaste ?: return@LaunchedEffect
+        val homeShelves = (states.visibleHomeState as? UiState.Success)?.data.orEmpty()
+        val personalizedDaypart = DaypartRepository.getDaypartShelves(
+            homeShelves = homeShelves,
+            editorialShelves = homeEditorialShelves,
+            daypart = com.soundchord.features.daypart.model.Daypart.current(),
+            userArtists = artists,
+            userGenreKeywords = genres,
+            identity = states.account?.name,
+        )
+        if (personalizedDaypart.isNotEmpty()) daypartShelves = personalizedDaypart
+        DaypartRepository.getPersonalizedEssentialsShelf(
+            homeShelves = homeShelves,
+            editorialShelves = homeEditorialShelves,
+            userArtists = artists,
+            userGenreKeywords = genres,
+            identity = states.account?.name,
+        )?.let { personalizedEssentialsShelf = it }
+        val cachedPlaylists = PlaylistsForYouRepository.getPlaylistsForYou(
+            homeShelves = homeShelves,
+            editorialShelves = homeEditorialShelves,
+            identity = states.account?.name,
             topPicks = states.topPicks,
-            homeShelves = homeShelves,
+            localArtists = AppSettings.onboardingArtists.value.map { ArtistRef(name = it.name, browseId = it.browseId) },
+            userArtists = artists,
         )
-        val userGenreKeywords = UserArtistPoolResolver.resolveUserGenreKeywords(
-            historyState = states.historyState,
-            libraryState = states.libraryState,
-            homeShelves = homeShelves,
-        )
-        val resolved = DaypartRepository.getDaypartShelves(
-            homeShelves = homeShelves,
-            editorialShelves = homeEditorialShelves,
-            daypart = currentDaypart,
-            userArtists = userRealArtists,
-            userGenreKeywords = userGenreKeywords,
-            identity = states.account?.name,
-        )
-        if (resolved.isNotEmpty()) {
-            daypartShelves = resolved
-        }
-        val resolvedEssentials = DaypartRepository.getPersonalizedEssentialsShelf(
-            homeShelves = homeShelves,
-            editorialShelves = homeEditorialShelves,
-            userArtists = userRealArtists,
-            userGenreKeywords = userGenreKeywords,
-            identity = states.account?.name,
-        )
-        if (resolvedEssentials != null) {
-            personalizedEssentialsShelf = resolvedEssentials
-        }
+        if (cachedPlaylists.isNotEmpty()) playlistsForYou = cachedPlaylists
+    }
+
+    LaunchedEffect(states.account, states.visibleHomeState) {
+        if (hideHomeEditorial) return@LaunchedEffect
+        val homeShelves = (states.visibleHomeState as? UiState.Success)?.data.orEmpty()
         val resolvedStations = StationsForYouRepository.getStationsForYou(
             homeShelves = homeShelves,
             identity = states.account?.name,
             listenerName = states.account?.name,
             localArtists = AppSettings.onboardingArtists.value.map { ArtistRef(name = it.name, browseId = it.browseId) },
         )
-        if (resolvedStations.isNotEmpty()) {
-            stationsForYou = resolvedStations
-        }
-        val resolvedPlaylists = PlaylistsForYouRepository.getPlaylistsForYou(
-            homeShelves = homeShelves,
-            editorialShelves = homeEditorialShelves,
-            identity = states.account?.name,
-            topPicks = states.topPicks,
-            localArtists = AppSettings.onboardingArtists.value.map { ArtistRef(name = it.name, browseId = it.browseId) },
-            userArtists = userRealArtists,
-        )
-        if (resolvedPlaylists.isNotEmpty()) {
-            playlistsForYou = resolvedPlaylists
-        }
+        if (resolvedStations.isNotEmpty()) stationsForYou = resolvedStations
     }
 
     SharedTransitionLayout {
@@ -959,28 +1040,37 @@ internal fun AppNavigationHost(
                 fadeIn(tween(180)) togetherWith fadeOut(tween(180))
             }
         },
-        modifier = modifier
-            .then(
-                if (visualConfig.blurEnabled) {
-                    Modifier.hazeSource(hazeState)
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (visualConfig.isLiquidGlass && visualConfig.glassChromeEnabled && glassActive && glassSamplesBackdrop) {
-                    Modifier.layerBackdrop(appBackdrop)
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (visualConfig.isLiquidGlass) {
-                    Modifier.nestedScroll(navBarScroll)
-                } else {
-                    Modifier
-                },
-            ),
+        modifier = run {
+            val useAppBackdrop = visualConfig.isLiquidGlass &&
+                visualConfig.glassChromeEnabled &&
+                glassActive &&
+                glassSamplesBackdrop
+            modifier
+                .then(
+                    // Avoid double full-screen offscreen recording on Android 12+ LIQUID_GLASS:
+                    // all chrome & dialogs sample `appBackdrop` directly; keep root `hazeSource`
+                    // only when `appBackdrop` is inactive (e.g. Android 10–11 fallback).
+                    if (visualConfig.blurEnabled && !useAppBackdrop) {
+                        Modifier.hazeSource(hazeState)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (useAppBackdrop) {
+                        Modifier.layerBackdrop(appBackdrop)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (visualConfig.isLiquidGlass) {
+                        Modifier.nestedScroll(navBarScroll)
+                    } else {
+                        Modifier
+                    },
+                )
+        },
         label = "content",
     ) { destination ->
         val key = destination.key

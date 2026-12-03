@@ -46,6 +46,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -284,8 +286,13 @@ internal fun AndroidLyricsShareSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(PlainFill)
+                    .liquidGlassControlSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        useLightOnDarkVeil = true,
+                        editorialFallbackColor = PlainFill,
+                        editorialBorderColor = Color.Transparent,
+                    )
                     .toggleable(
                         value = showLogo,
                         role = Role.Switch,

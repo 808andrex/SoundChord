@@ -183,13 +183,6 @@ fun FloatingCard(
             val barsTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val barsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-            val canBlur = !reduceDynamicBlur && hazeState != null
-            val glassSurface = if (dark) {
-                Color(0xFF141418).copy(alpha = 0.82f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-            }
-
             Column(
                 modifier = Modifier
                     .padding(top = barsTop, bottom = barsBottom)
@@ -206,51 +199,10 @@ fun FloatingCard(
                         scaleY = s
                         alpha = anim.value.coerceIn(0f, 1f)
                     }
-                    .then(
-                        if (!canBlur) {
-                            Modifier.shadow(
-                                elevation = 24.dp,
-                                shape = shape,
-                                ambientColor = MaterialTheme.colorScheme.scrim,
-                                spotColor = MaterialTheme.colorScheme.scrim,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clip(shape)
-                    .then(
-                        if (canBlur) {
-                            Modifier
-                                .optimizedHazeEffect(
-                                    state = hazeState,
-                                    style = HazeMaterials.regular(glassSurface),
-                                )
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to Color.White.copy(alpha = if (dark) 0.08f else 0.18f),
-                                        0.35f to Color.White.copy(alpha = 0f),
-                                    ),
-                                )
-                                .border(
-                                    1.dp,
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = if (dark) 0.22f else 0.50f),
-                                            Color.White.copy(alpha = 0.04f),
-                                        ),
-                                    ),
-                                    shape,
-                                )
-                        } else {
-                            Modifier
-                                .background(if (dark) Color(0xFF16161B) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                    shape,
-                                )
-                        },
+                    .liquidGlassDialogSurface(
+                        shape = shape,
+                        hazeState = hazeState,
+                        inOwnWindow = hazeState == null,
                     )
                     .pointerInput(Unit) { detectTapGestures { /* consume clicks on card */ } }
                     .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 14.dp),
@@ -347,8 +299,15 @@ fun FloatingCard(
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                        .liquidGlassControlSurface(
+                                            shape = CircleShape,
+                                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                                            useLightOnDarkVeil = dark,
+                                            darkFillAlpha = 0.44f,
+                                            lightFillAlpha = 0.68f,
+                                            editorialFallbackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                            editorialBorderColor = Color.Transparent,
+                                        )
                                         .clickable(
                                             onClickLabel = stringResource(R.string.close),
                                             role = Role.Button,

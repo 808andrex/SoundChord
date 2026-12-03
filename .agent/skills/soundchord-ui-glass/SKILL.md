@@ -42,17 +42,24 @@ Todo menú contextual o de ordenamiento (*Orden predeterminado*, *Alfabético (A
 
 ---
 
-## 2. Diálogos de Confirmación y Avisos Estilo iOS (`AccountAlerts.kt` / `GlobalSheetsHost.kt`)
-Cualquier alerta informativa o de confirmación (ej. *Portada guardada localmente*, confirmaciones de eliminación, *Borrar historial* o avisos de sesión) debe prescindir de los cuadros de diálogo genéricos de Material 3 y utilizar el patrón `AlertScaffold` (`InfoAlert` / `ConfirmationAlert` / `CleanConfirmationAlert`). Queda estrictamente prohibido el uso de `AlertDialog` genéricos de Material 3 en toda la app.
+## 2. Diálogos de Confirmación, Selectores y Avisos (`LiquidGlassDialog.kt` / `AccountAlerts.kt` / `GlobalSheetsHost.kt`)
 
-- **Diseño Exacto (Referencia "Portada guardada localmente"):**
-  - **Tarjeta Modal Centrada:** Tarjeta oscura flotante en el centro de la pantalla con esquinas redondeadas continuas estándar iOS (`ALERT_CORNER = 14.dp`), superficie limpia sin bordes perimetrales de 1dp (`MaterialTheme.colorScheme.surface`) y scrim suave (`Color.Black.copy(alpha = 0.65f)` en oscuro o `0.25f` en claro).
-  - **Dimensiones Exactas:** Ancho fijo nativo (`ALERT_WIDTH = 270.dp`).
+> **Regla obligatoria (persistente):** Todo nuevo diálogo modal, alerta de confirmación o selector emergente en SoundChord debe usar el contenedor `LiquidGlassDialog` / superficie óptica (`Modifier.liquidGlassDialogSurface` o `opticalLiquidGlassLens` en `:soundchord:features`) cuando `visualTheme == AppVisualTheme.LIQUID_GLASS` y respetar `EditorialDialog` (superficie sólida con borde hairline `0.5.dp` y 0 % shaders/Haze/LayerBackdrop) cuando `visualTheme == AppVisualTheme.EDITORIAL_MINIMAL`; nunca usar `AlertDialog` opacos por defecto.
+
+Cualquier alerta informativa, de confirmación, de entrada de texto o selector emergente (ej. *Portada guardada localmente*, *¿Eliminar el modelo de Automix?*, *¿Borrar el historial de reconocimiento?*, *¿Eliminar la copia de dispositivo?*, *Importar playlist de Apple Music*, *Información de la canción*, *Idioma de la aplicación*, *Flujo de procesamiento de audio*, *Enviar a*) debe prescindir de los `AlertDialog` genéricos de Material 3 y utilizar `LiquidGlassDialog`, `AlertScaffold` (`InfoAlert` / `ConfirmationAlert` / `CleanConfirmationAlert`) o `Modifier.liquidGlassDialogSurface(...)`.
+
+> **Contenedor modal unificado:** Todas las etapas de un flujo multi-paso (incluidos pegar enlace, vista previa y ajustes de privacidad en importadores Apple Music / Spotify) permanecen dentro de la misma superficie Liquid Glass y conservan su geometría, blur Haze real del fondo, tinte ahumado oscuro suficiente para separar el texto y borde especular biselado. Cambiar de etapa reemplaza solo el contenido interior; no se debe abrir una tarjeta nueva, quitar el tinte ni presentar una vista previa fuera del modal. Las confirmaciones de desconexión, borrado de historial, eliminación de modelos, importación de backup y borrado de playlists/emisoras deben reutilizar exactamente el mismo shell (`AlertScaffold` / `liquidGlassDialogSurface` o su pareja óptica en `:soundchord:features`), manteniendo las acciones y el texto destructivo legibles sobre cualquier pantalla.
+
+- **Superficie Dual-Theme:**
+  - **`AppVisualTheme.LIQUID_GLASS`:** Esquinas curvas (`22.dp` vía `liquidGlassDialogShape()`), interior cristalino ahumado translúcido, refracción óptica / dispersión cromática sutil en bordes curvos y brillo especular biselado superior/inferior (mismo lenguaje óptico que `FrostedLibrarySortMenu` / *Orden predeterminado*). En diálogos in-tree (`inOwnWindow = false`) muestrea `LocalAppBackdrop` con `liquidGlass` / `opticalGlassBackdropSurface`; en ventanas `Dialog` propias (`inOwnWindow = true`) combina relleno ahumado translúcido con `opticalLiquidGlassLens(OpticalLensPreset.MENU_PANEL, isLifted = true, enableRuntimeLens = false)` para evitar auto-refracción del texto.
+  - **`AppVisualTheme.EDITORIAL_MINIMAL` (`EditorialDialog`):** Superficie sólida limpia (`visualConfig.solidBarSurface`), esquinas `14.dp` (`ALERT_CORNER`), borde hairline `0.5.dp` (`visualConfig.solidBarBorder`) y **0 %** `Haze` / `LayerBackdrop` / shaders AGSL.
+- **Dimensiones, Tipografía y Divisores:**
+  - **Dimensiones Exactas:** Ancho fijo nativo (`ALERT_WIDTH = 270.dp`, o `290.dp` en formularios de texto / `320.dp` en `AudioPopupCard`).
   - **Espaciado y Jerarquía Tipográfica:**
     - Contenedor de texto: `padding(horizontal = 16.dp, vertical = 19.dp)`.
     - **Título:** Centrado, peso seminegrita (17sp, `FontWeight.W600`, color `MaterialTheme.colorScheme.onSurface`, `TextAlign.Center`).
     - **Cuerpo / Descripción:** Centrado debajo con `padding(top = 4.dp)`, tamaño secundario legible (13sp, interlineado de 17sp, color `MaterialTheme.colorScheme.onSurface`, `TextAlign.Center`).
-  - **Líneas Divisoras Hairline:** Separadores horizontales finos a ancho completo (`AlertRule()` o `HorizontalDivider`, grosor exacto `0.5.dp`, color `MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)`) debajo de la descripción y entre botones.
+  - **Líneas Divisoras Hairline:** Separadores horizontales finos a ancho completo (`AlertRule()`, `LiquidGlassDialogDivider()` o `HorizontalDivider`, grosor exacto `0.5.dp`, color `MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f..0.16f)`) debajo de la descripción y entre botones.
   - **Distribución de 2 Acciones Apiladas a Ancho Completo:**
     Cuando un diálogo requiera 2 acciones (como `Cancelar` + `Eliminar` / `Elegir archivo`):
     1. **Divisor horizontal fino a ancho completo** (`0.5.dp`) tras la descripción.
@@ -77,19 +84,23 @@ Los modales para añadir canciones a listas de reproducción o a la cola deben c
 
 ---
 
-## 4. Cabeceras de Detalle, Búsqueda Interna y Controles Cápsula (`DetailScreen.kt`)
-En pantallas de colección (Playlists, Álbumes, Estaciones de Artista):
+## 4. Cabeceras de Detalle, Campos de Búsqueda, Selectores Segmentados, Paneles de Control y Toasts (`DetailScreen.kt` / `SearchField.kt` / `OpticalLiquidGlassLens.kt` / `PlayerDrawer.kt` / `QueueActionNotice.kt`)
+
+> **Regla obligatoria (persistente):**
+> - Todos los **botones circulares** (cierre `X`, *Aleatorio*, *Favorito*, *Silenciar/Audio*, *Compartir* en Historias de Replay, cierre de selección en Cola), **píldoras secundarias** (*✓ Guardada en Biblioteca*, *Guardar* en *Compartir la letra*, *Cancelar* en selección de letras, acciones secundarias en Replay), **barras de acción flotantes** (selección de letras, selección de cola *+ Playlist / Quitar / Descargar*), **tarjetas destacadas** (*Álbum reciente*, privacidad y portada en *Nueva lista*) y **toasts/snackbars flotantes** (*Se quitó [canción] · Deshacer* y avisos generales) deben usar los modificadores/superficies Liquid Glass (`Modifier.liquidGlassControlSurface`, `Modifier.playerBarSurface` o `Modifier.zenithGlassBarSurface`) cuando `visualTheme == AppVisualTheme.LIQUID_GLASS` — **nunca** fondos grises opacos planos (`#1C1C1E`, `#2C2C2E`, `#282828`) — y respetar la variante limpia sólida (0 % shaders/Haze/LayerBackdrop) cuando `visualTheme == AppVisualTheme.EDITORIAL_MINIMAL`.
+> - Todos los **campos de búsqueda** (`SearchField`, `DetailSearchField`, `PlaylistSearchField`, `AddSongsDialog`, *Historial de reconocimiento*, Radio), **selectores segmentados** (`GlassSegmentedControl`, `PeriodPicker` / `SegmentedRow` en Replay) y **tarjetas de paneles de control del reproductor** (`PlayerDrawer` / *Salida de audio*, `AudioPopupCard`) deben reutilizar el componente/modificador óptico `LiquidGlass` (`liquidGlassControlSurface` / `opticalLiquidGlassLens`) cuando `visualTheme == AppVisualTheme.LIQUID_GLASS` y respetar `EDITORIAL_MINIMAL` sin shaders ni Haze.
+> - La tarjeta flotante `SoundChordAudioOutputSheet` debe conservar su blur del `HazeState` existente y añadir el bisel elevado `opticalLiquidGlassLens(MENU_PANEL)` en `LIQUID_GLASS`; no instalar otro `hazeSource` ni otra captura de pantalla para el panel.
+
+En pantallas de colección (Playlists, Álbumes, Artistas, Estaciones):
 - **Botón Atrás Esmerilado:** Botón circular translúcido (`<`, `CircleIconButton`) ubicado en la esquina superior izquierda sobre la carátula o degradado.
 - **Cápsula de Acciones Agrupada:** En la barra superior derecha, agrupar las acciones en una cápsula flotante o fila de botones discretos:
   - Búsqueda / Cerrar búsqueda (`Search` / `Close`).
   - Ordenar canciones (`Sort`).
   - Menú de más opciones (`•••`, `MoreHoriz`).
 - **Buscador Interno de Lista:** Al activar la búsqueda, desplegar `DetailSearchField` justo bajo la cabecera: contenedor redondeado con borde tenue y texto *"Buscar en esta lista"*.
-- **Fila Principal de Reproducción:**
-  - **Botón Central Ancho:** Cápsula principal `ActionPill` (*▶ Reproducir*) en blanco/alto contraste.
-  - **Botones Laterales Flanqueantes:** Dos botones circulares de `50.dp` (`RELEASE_SIDE_BUTTON`):
-    - A la izquierda: Botón circular de *Aleatorio / Shuffle*.
-    - A la derecha: Botón circular de *Añadir a biblioteca / Guardar* (`+` / `✓`).
+- **Fila Principal de Reproducción y Artista:**
+  - En álbumes/playlists: cápsula principal `ActionPill` (*▶ Reproducir*) en blanco/alto contraste flanqueada por dos `CircleIconButton` de `50.dp` (`RELEASE_SIDE_BUTTON`) con `liquidGlassControlSurface`.
+  - En artistas (`ActionRow` + `TopReleaseCard`): botones circulares *Aleatorio* y *Favorito* con `liquidGlassControlSurface`, botón central `PlayCircle` con borde óptico especular en `LIQUID_GLASS`, y **separación vertical obligatoria de `20.dp`–`26.dp`** entre la fila de botones del artista y la tarjeta destacada de *Álbum reciente* (`TopReleaseCard`) para que nunca se toquen visualmente.
 
 ---
 

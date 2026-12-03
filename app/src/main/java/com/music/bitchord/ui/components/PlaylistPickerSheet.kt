@@ -74,11 +74,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +99,8 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.InfoAlert
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import java.util.Locale
 import kotlinx.coroutines.launch
 import dev.chrisbanes.haze.HazeState
@@ -299,11 +303,21 @@ fun PlaylistPickerSheet(
 /** Find a playlist: the search box over the picker's list. */
 @Composable
 private fun PlaylistSearchField(query: String, onQueryChange: (String) -> Unit) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 22.dp, vertical = 8.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+            .liquidGlassControlSurface(
+                shape = if (isLiquidGlass) CircleShape else RoundedCornerShape(11.dp),
+                preset = OpticalLensPreset.PLAYER_CONTROL,
+                useLightOnDarkVeil = visualConfig.darkTheme,
+                darkFillAlpha = 0.44f,
+                lightFillAlpha = 0.72f,
+                editorialFallbackColor = MaterialTheme.colorScheme.surfaceVariant,
+                editorialBorderColor = Color.Transparent,
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -505,13 +519,25 @@ private fun NewPlaylistForm(
         )
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
+        val visualConfig = LocalSoundChordVisualConfig.current
+        val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+        val coverShape = remember { RoundedCornerShape(24.dp) }
         Box(
             modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                    Modifier.size(176.dp).clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                    Modifier
+                        .size(176.dp)
+                        .liquidGlassControlSurface(
+                            shape = coverShape,
+                            preset = OpticalLensPreset.MENU_PANEL,
+                            useLightOnDarkVeil = visualConfig.darkTheme,
+                            darkFillAlpha = 0.42f,
+                            lightFillAlpha = 0.70f,
+                            editorialFallbackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            editorialBorderColor = Color.Transparent,
+                        )
                         .clickable {
                             pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
@@ -552,16 +578,43 @@ private fun NewPlaylistForm(
         )
 
         if (!offline) {
+            val privacyCardShape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 18.dp else 14.dp) }
+            val createButtonShape = remember { RoundedCornerShape(28.dp) }
+            val createEnabled = name.isNotBlank()
             SheetHeading(stringResource(R.string.who_can_see_it).uppercase(Locale.getDefault()))
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlaylistPrivacy.entries.forEach { option ->
+                    val isSelected = option == selectedPrivacy
+                    val cardModifier = if (isLiquidGlass && visualConfig.blurEnabled) {
+                        val cardTint = when {
+                            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = if (visualConfig.darkTheme) 0.18f else 0.14f)
+                            visualConfig.darkTheme -> Color.White.copy(alpha = 0.10f)
+                            else -> Color(0xFFF6F6FA).copy(alpha = 0.72f)
+                        }
+                        Modifier.opticalLiquidGlassLens(
+                            shape = privacyCardShape,
+                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                            isLifted = isSelected,
+                            tintOverride = cardTint,
+                            enableRuntimeLens = false,
+                        )
+                    } else {
+                        Modifier
+                            .clip(privacyCardShape)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                            )
+                    }
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(if (option == selectedPrivacy) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { selectedPrivacy = option }.padding(horizontal = 14.dp, vertical = 10.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .then(cardModifier)
+                            .clickable { selectedPrivacy = option }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(option.icon, null, tint = if (option == selectedPrivacy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(option.icon, null, tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(option.titleRes), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
@@ -569,16 +622,60 @@ private fun NewPlaylistForm(
                         }
                         IconButton(onClick = { selectedPrivacy = option }) {
                             Icon(
-                                if (option == selectedPrivacy) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                 contentDescription = stringResource(option.titleRes),
-                                tint = if (option == selectedPrivacy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
             }
-            Button(onClick = submit, enabled = name.isNotBlank(), shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 20.dp).height(52.dp)) {
-                Text(stringResource(R.string.create_playlist))
+            val createSurface = when {
+                isLiquidGlass && createEnabled && visualConfig.blurEnabled -> Modifier
+                    .clip(createButtonShape)
+                    .background(MaterialTheme.colorScheme.primary, createButtonShape)
+                    .opticalLiquidGlassLens(
+                        shape = createButtonShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        isLifted = true,
+                        tintOverride = Color.Transparent,
+                        enableRuntimeLens = false,
+                    )
+                isLiquidGlass -> Modifier.liquidGlassControlSurface(
+                    shape = createButtonShape,
+                    preset = OpticalLensPreset.PLAYER_CONTROL,
+                    useLightOnDarkVeil = visualConfig.darkTheme,
+                    darkFillAlpha = 0.42f,
+                    lightFillAlpha = 0.68f,
+                    editorialFallbackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    editorialBorderColor = Color.Transparent,
+                )
+                else -> Modifier
+                    .clip(createButtonShape)
+                    .background(
+                        if (createEnabled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 20.dp)
+                    .height(52.dp)
+                    .then(createSurface)
+                    .clickable(enabled = createEnabled, onClick = submit),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.create_playlist),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (createEnabled) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                    },
+                )
             }
         }
 

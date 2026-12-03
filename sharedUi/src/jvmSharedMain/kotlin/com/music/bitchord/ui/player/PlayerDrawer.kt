@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,7 +57,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.components.MENU_FROST_ALPHA
 import com.music.bitchord.ui.components.MenuFrostDark
+import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.liveMenuFrost
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.roundToInt
@@ -198,6 +203,29 @@ fun PlayerDrawer(
             enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it },
             exit = slideOutVertically(tween(180)) { it },
         ) {
+        val visualConfig = LocalSoundChordVisualConfig.current
+        val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+        val drawerSurface = when {
+            !isLiquidGlass -> Modifier
+                .clip(DRAWER_SHAPE)
+                .background(MenuFrostDark, DRAWER_SHAPE)
+                .border(0.5.dp, Color.White.copy(alpha = 0.12f), DRAWER_SHAPE)
+            visualConfig.blurEnabled -> Modifier
+                .clip(DRAWER_SHAPE)
+                .playerMenuSurface(DRAWER_SHAPE, hazeState)
+                .opticalLiquidGlassLens(
+                    shape = DRAWER_SHAPE,
+                    preset = OpticalLensPreset.MENU_PANEL,
+                    isLifted = true,
+                    tintOverride = Color.Transparent,
+                    enableRuntimeLens = false,
+                    castLiftedShadow = true,
+                )
+            else -> Modifier
+                .clip(DRAWER_SHAPE)
+                .background(MenuFrostDark.copy(alpha = 0.88f), DRAWER_SHAPE)
+                .border(0.75.dp, Color.White.copy(alpha = 0.16f), DRAWER_SHAPE)
+        }
         Column(
             modifier = Modifier
                 // Capped so a phone full of rows scrolls inside the drawer
@@ -210,10 +238,7 @@ fun PlayerDrawer(
                 .fillMaxWidth()
                 .onSizeChanged { height = it.height }
                 .offset { IntOffset(0, offset.roundToInt()) }
-                .clip(DRAWER_SHAPE)
-                // The ⋯ menu's frost, so the drawers and the menu read as one
-                // material over the player — see [playerMenuSurface].
-                .playerMenuSurface(DRAWER_SHAPE, hazeState)
+                .then(drawerSurface)
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },

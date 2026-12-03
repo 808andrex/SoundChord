@@ -855,8 +855,10 @@ private fun SharedTransitionScope.ExpandedTabs(
                 scaleY = 1f + 0.06f * swell
             }
     ) {
-        // The bar's glass is exported for the lens to refract.
-        CompositionLocalProvider(LocalGlassExport provides barGlass) {
+        // Export the bar's glass and record the tab row only while the lifted lens is active
+        // (!pill.isFlat) so normal scrolling avoids 2 extra offscreen LayerBackdrop passes per frame.
+        val activeGlassExport = if (glassPill && !pill.isFlat) barGlass else null
+        CompositionLocalProvider(LocalGlassExport provides activeGlassExport) {
             Box(
                 modifier = Modifier
                     .shadow(
@@ -874,7 +876,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                 if (showPill && (!glassPill || pill.isFlat || pill.flatVisible)) {
                     FlatSelectionPill(
                         color = colors.indicatorColor,
-                        barGlass = barGlass,
+                        barGlass = activeGlassExport,
                         modifier = Modifier
                             .matchParentSize()
                             .pillPlacement(
@@ -890,7 +892,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                         .animateContentSize()
                         .fillMaxWidth()
                         .onSizeChanged { rowSize = it }
-                        .layerBackdrop(tabRow)
+                        .then(if (glassPill && !pill.isFlat) Modifier.layerBackdrop(tabRow) else Modifier)
                         // Lift the liquid droplet immediately when touching the active tab.
                         .pointerInput(Unit) {
                             val slop = viewConfiguration.touchSlop

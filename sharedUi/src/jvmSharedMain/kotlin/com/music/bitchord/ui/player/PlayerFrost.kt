@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -20,7 +22,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.components.MENU_FROST_ALPHA
 import com.music.bitchord.ui.components.MenuFrostDark
+import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.liveMenuFrost
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -154,9 +160,30 @@ fun Modifier.playerMenuSurface(
  */
 @Composable
 fun Modifier.playerBarSurface(shape: Shape, hazeState: HazeState?): Modifier {
+    val visualConfig = LocalSoundChordVisualConfig.current
     val plain by PlayerSettings.disableBlendEffects.collectAsStateWithLifecycle()
+    if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS) {
+        return this
+            .clip(shape)
+            .background(MenuFrostDark, shape)
+            .border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
+    }
+    val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(18.dp)
+    if (!visualConfig.blurEnabled) {
+        return this
+            .clip(cornerShape)
+            .background(MenuFrostDark.copy(alpha = 0.86f), cornerShape)
+            .border(0.75.dp, Color.White.copy(alpha = 0.16f), cornerShape)
+    }
     // Thinner than the menu's 60%: the menu's frost also draws the colour up 1.8×,
     // which haze can't, so the same slab here reads as near-solid charcoal.
-    return playerMenuSurface(shape, hazeState, slabAlpha = if (plain) 0.70f else 0.45f)
-        .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+    return playerMenuSurface(cornerShape, hazeState, slabAlpha = if (plain) 0.70f else 0.44f)
+        .opticalLiquidGlassLens(
+            shape = cornerShape,
+            preset = OpticalLensPreset.FLOATING_BAR,
+            isLifted = true,
+            tintOverride = Color.Transparent,
+            enableRuntimeLens = false,
+            castLiftedShadow = true,
+        )
 }

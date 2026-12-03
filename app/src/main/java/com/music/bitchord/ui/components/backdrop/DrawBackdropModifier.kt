@@ -193,6 +193,9 @@ private class DrawBackdropElement(
     }
 
     override fun update(node: DrawBackdropNode) {
+        val effectsChanged = node.effects != effects ||
+            node.shapeProvider != shapeProvider ||
+            node.backdropScale != backdropScale
         node.backdrop = backdrop
         node.shapeProvider = shapeProvider
         node.effects = effects
@@ -206,7 +209,9 @@ private class DrawBackdropElement(
         node.onDrawSurface = onDrawSurface
         node.onDrawFront = onDrawFront
         node.backdropScale = backdropScale
-        node.invalidateDrawCache()
+        if (effectsChanged) {
+            node.invalidateDrawCache()
+        }
     }
 
     override fun InspectorInfo.inspectableProperties() {

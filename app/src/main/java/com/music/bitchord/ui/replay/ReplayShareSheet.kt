@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -57,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.music.bitchord.data.stats.ReplaySummary
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -237,14 +240,31 @@ internal fun ShareAction(
         plainFill != null -> Color.White
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val actionShape = RoundedCornerShape(14.dp)
+    val fallbackBg = if (plainFill != null && !accent) {
+        background.copy(alpha = background.alpha * if (enabled) 1f else 0.4f)
+    } else {
+        background.copy(alpha = if (enabled) 1f else 0.4f)
+    }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (plainFill != null && !accent) {
-                    background.copy(alpha = background.alpha * if (enabled) 1f else 0.4f)
+            .then(
+                if (accent) {
+                    Modifier
+                        .clip(actionShape)
+                        .background(fallbackBg)
                 } else {
-                    background.copy(alpha = if (enabled) 1f else 0.4f)
+                    Modifier
+                        .alpha(if (enabled) 1f else 0.45f)
+                        .liquidGlassControlSurface(
+                            shape = actionShape,
+                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                            useLightOnDarkVeil = plainFill != null,
+                            darkFillAlpha = 0.48f,
+                            lightFillAlpha = 0.72f,
+                            editorialFallbackColor = fallbackBg,
+                            editorialBorderColor = Color.Transparent,
+                        )
                 },
             )
             .clickable(enabled = enabled, onClick = onClick)

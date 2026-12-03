@@ -100,6 +100,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -177,6 +178,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val homeSeenTitles = mutableSetOf<String>()
     private var homeCachedBaseline: List<HomeShelf> = emptyList()
     private val homeFreshAccumulator = mutableListOf<HomeShelf>()
+    private var homeLastPersistedSnapshot: List<HomeShelf>? = null
     private var homeContinuationFailures = 0
     private var homeEmptyContinuationHops = 0
     private var networkCountrySyncJob: Job? = null
@@ -3008,6 +3010,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         NativeHomeShelvesHolder.lastValidForgottenFavorites = pinnedSnapshot.forgottenFavorites
 
         homeCachedBaseline = cachedNative
+        homeLastPersistedSnapshot = cachedNative.filter { it.items.isNotEmpty() }.take(24)
         if (cachedNative.isNotEmpty()) {
             _home.value = UiState.Success(withPlaylistCovers(cachedNative))
         } else {
@@ -3030,8 +3033,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // (4×4) and lower native shelves arrive reliably without manual reload or scrolling.
                         var nextToken = feed.continuation
                         var autoPages = 0
+                        val contPageShelves = mutableListOf<HomeShelf>()
                         while (nextToken != null && autoPages < 2 && isCurrentHomeLoad(identity, generation)) {
-                            val currentShelves = (_home.value as? UiState.Success)?.data.orEmpty()
+                            val currentShelves = (_home.value as? UiState.Success)?.data.orEmpty() + contPageShelves
                             val currentSongMixes = HomeHybridDatabaseCache.extractValidSongMixesShelf(currentShelves)
                             val hasFullSongMixes = currentSongMixes != null &&
                                 currentSongMixes.items.size >= HomeHybridDatabaseCache.SONG_MIXES_MAX_ITEMS
@@ -3040,15 +3044,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val pageResult = fetchHomeContinuationWithRetry(nextToken)
                             if (!isCurrentHomeLoad(identity, generation)) break
                             val contFeed = pageResult?.getOrNull() ?: break
-                            val added = publishHomeShelves(contFeed.shelves, accountKey = accountKey)
+                            val added = contFeed.shelves.withoutRepeatsOf(currentShelves)
                             val advancedToken = contFeed.continuation?.takeIf { it != nextToken }
                             if (added.isEmpty() && advancedToken == null) {
                                 homeContinuation = null
                                 break
                             }
+                            contPageShelves.addAll(added)
                             homeContinuation = advancedToken
                             nextToken = advancedToken
                             autoPages++
+                        }
+                        if (contPageShelves.isNotEmpty() && isCurrentHomeLoad(identity, generation)) {
+                            publishHomeShelves(contPageShelves, accountKey = accountKey)
                         }
 
                         // Enrich "Mixes de canciones" up to 20 unique tracks (5 full columns × 4 rows)
@@ -3075,20 +3083,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     homeShelfRequestSettled(identity, generation, accountKey)
                 }
             }
-            YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.forEach { browseId ->
-                launch {
-                    try {
-                        withTimeoutOrNull(10_000L) {
-                            YtMusicRepository.homeSupplement(browseId)
-                        }?.onSuccess { shelves ->
-                            if (isCurrentHomeLoad(identity, generation)) {
-                                publishHomeShelves(shelves, accountKey = accountKey)
-                            }
-                        }
-                    } finally {
-                        homeShelfRequestSettled(identity, generation, accountKey)
+            val supplementGate = Semaphore(2)
+            val completedSupplements = mutableListOf<List<HomeShelf>>()
+            val supplementJobs = YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.map { browseId ->
+                async {
+                    val shelves = try {
+                        supplementGate.withPermit {
+                            withTimeoutOrNull(10_000L) { YtMusicRepository.homeSupplement(browseId) }
+                        }?.getOrNull()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (shelves != null && isCurrentHomeLoad(identity, generation)) {
+                        synchronized(completedSupplements) { completedSupplements.add(shelves) }
                     }
                 }
+            }
+            supplementJobs.awaitAll()
+            synchronized(completedSupplements) {
+                if (isCurrentHomeLoad(identity, generation)) {
+                    completedSupplements.forEach { shelves -> publishHomeShelves(shelves, accountKey = accountKey) }
+                }
+            }
+            repeat(YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size) {
+                homeShelfRequestSettled(identity, generation, accountKey)
             }
         }
     }
@@ -3377,7 +3397,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _homePendingShelves.value = remaining
         if (remaining == 0 && homeFreshAccumulator.isNotEmpty()) {
             val snapshot = (_home.value as? UiState.Success)?.data.orEmpty()
-            if (snapshot.isNotEmpty()) {
+                .filter { it.items.isNotEmpty() }
+                .take(24)
+            if (snapshot.isNotEmpty() && snapshot != homeLastPersistedSnapshot) {
+                homeLastPersistedSnapshot = snapshot
                 viewModelScope.launch(Dispatchers.IO) {
                     HomeHybridDatabaseCache.putNativeShelves(accountKey, snapshot)
                 }
@@ -3426,13 +3449,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val combined = homeFreshAccumulator + cachedTail
         if (combined.isNotEmpty()) {
             _home.value = UiState.Success(withPlaylistCovers(combined))
-            // Persist valid "Mixes de canciones" (4×4) immediately as soon as it lands
-            val freshSongMixes = HomeHybridDatabaseCache.extractValidSongMixesShelf(homeFreshAccumulator)
-            if (freshSongMixes != null) {
-                viewModelScope.launch(Dispatchers.IO) {
-                    HomeHybridDatabaseCache.putSongMixes(accountKey, freshSongMixes)
-                }
-            }
         }
         return added
     }

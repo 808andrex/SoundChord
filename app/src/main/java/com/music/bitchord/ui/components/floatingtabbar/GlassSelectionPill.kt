@@ -368,46 +368,68 @@ internal fun FlatSelectionPill(
     }
     val page = LocalAppBackdrop.current
     val darkGlass = glassContentColor() == Color.White
-    val blurPx = with(LocalDensity.current) {
+    val density = LocalDensity.current
+    val blurPx = with(density) {
         (INDICATOR_BLUR * if (darkGlass) 0.43f else 1.0f).toPx()
-    }
+    } * PILL_BACKDROP_SCALE
+    val lensHeightPx = with(density) {
+        PILL_LENS_HEIGHT.toPx() * if (darkGlass) 0.66f else 1.40f
+    } * PILL_BACKDROP_SCALE
+    val lensAmountPx = with(density) {
+        PILL_LENS_AMOUNT.toPx() * if (darkGlass) 1.13f else 1.60f
+    } * PILL_BACKDROP_SCALE
     val backdrop = remember(page, barGlass) { PageAndBarBackdrop(page, barGlass) }
+    val shapeLambda = remember(shape) { { shape } }
+    val effectsBlock = remember<com.music.bitchord.ui.components.backdrop.BackdropEffectScope.() -> Unit>(
+        darkGlass,
+        blurPx,
+        lensHeightPx,
+        lensAmountPx,
+    ) {
+        {
+            colorControls(
+                brightness = INDICATOR_BRIGHTNESS * if (darkGlass) 1.57f else 1.0f,
+                saturation = INDICATOR_SATURATION * if (darkGlass) 0.63f else 2.16f,
+            )
+            blur(blurPx)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                lens(
+                    refractionHeight = lensHeightPx,
+                    refractionAmount = lensAmountPx,
+                    depthEffect = true,
+                    chromaticAberration = false,
+                )
+            }
+        }
+    }
+    val highlightSpec = remember(darkGlass) {
+        Highlight.Ambient.copy(
+            width = 1.dp,
+            alpha = if (darkGlass) REST_RIM_ALPHA_DARK else REST_RIM_ALPHA_LIGHT,
+        )
+    }
+    val highlightBlock = remember(highlightSpec) { { highlightSpec } }
+    val innerShadowSpec = remember(darkGlass) {
+        InnerShadow(
+            radius = REST_INNER_RADIUS,
+            offset = DpOffset(0.dp, 0.dp),
+            alpha = if (darkGlass) REST_INNER_ALPHA_DARK else REST_INNER_ALPHA_LIGHT,
+        )
+    }
+    val innerShadowBlock = remember(innerShadowSpec) { { innerShadowSpec } }
+    val surfaceBlock = remember<DrawScope.() -> Unit>(color) {
+        { drawRect(color = color, size = size) }
+    }
     Box(
         modifier.drawBackdrop(
             backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                colorControls(
-                    brightness = INDICATOR_BRIGHTNESS * if (darkGlass) 1.57f else 1.0f,
-                    saturation = INDICATOR_SATURATION * if (darkGlass) 0.63f else 2.16f,
-                )
-                blur(blurPx)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    lens(
-                        refractionHeight = PILL_LENS_HEIGHT.toPx() * if (darkGlass) 0.66f else 1.40f,
-                        refractionAmount = PILL_LENS_AMOUNT.toPx() * if (darkGlass) 1.13f else 1.60f,
-                        depthEffect = true,
-                        chromaticAberration = false,
-                    )
-                }
-            },
-            highlight = {
-                Highlight.Ambient.copy(
-                    width = 1.dp,
-                    alpha = if (darkGlass) REST_RIM_ALPHA_DARK else REST_RIM_ALPHA_LIGHT,
-                )
-            },
+            shape = shapeLambda,
+            effects = effectsBlock,
+            highlight = highlightBlock,
             shadow = null,
-            innerShadow = {
-                InnerShadow(
-                    radius = REST_INNER_RADIUS,
-                    offset = DpOffset(0.dp, 0.dp),
-                    alpha = if (darkGlass) REST_INNER_ALPHA_DARK else REST_INNER_ALPHA_LIGHT,
-                )
-            },
-            onDrawSurface = {
-                drawRect(color = color, size = size)
-            },
+            innerShadow = innerShadowBlock,
+            onDrawSurface = surfaceBlock,
+            backdropScale = PILL_BACKDROP_SCALE,
         ),
     )
 }
@@ -458,47 +480,65 @@ internal fun GlassSelectionPill(
     }
     val restRim = if (darkGlass) REST_RIM_ALPHA_DARK else REST_RIM_ALPHA_LIGHT
     val restInner = if (darkGlass) REST_INNER_ALPHA_DARK else REST_INNER_ALPHA_LIGHT
+    val shapeLambda = remember(shape) { { shape } }
+    val effectsBlock = remember<com.music.bitchord.ui.components.backdrop.BackdropEffectScope.() -> Unit>(
+        glassPerformance,
+        darkGlass,
+        motion,
+    ) {
+        {
+            if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val restHeight = PILL_LENS_HEIGHT.toPx() * (if (darkGlass) 0.66f else 1.40f) * PILL_BACKDROP_SCALE
+                val restAmount = PILL_LENS_AMOUNT.toPx() * (if (darkGlass) 1.13f else 1.60f) * PILL_BACKDROP_SCALE
+                val liftHeight = PILL_LENS_HEIGHT.toPx() * 0.48f * PILL_BACKDROP_SCALE
+                val liftAmount = PILL_LENS_AMOUNT.toPx() * 0.93f * PILL_BACKDROP_SCALE
+                lens(
+                    refractionHeight = restHeight + (liftHeight - restHeight) * motion.glassPresence,
+                    refractionAmount = restAmount + (liftAmount - restAmount) * motion.material,
+                    depthEffect = true,
+                    chromaticAberration = true,
+                    chromaticStrength = PILL_CHROMATIC_STRENGTH * motion.material,
+                )
+            }
+        }
+    }
+    val highlightBlock = remember<() -> Highlight?>(motion, restRim) {
+        {
+            val live = motion.material * rimOf(motion.glassPresence)
+            Highlight.Ambient.copy(
+                width = 1.dp,
+                alpha = restBlend(restRim, live),
+            )
+        }
+    }
+    val shadowBlock = remember<() -> Shadow?>(motion) {
+        {
+            val alpha = motion.material * rimOf(motion.glassPresence)
+            if (alpha > 0f) PILL_SHADOW.copy(alpha = alpha) else null
+        }
+    }
+    val innerShadowBlock = remember<() -> InnerShadow?>(motion, restInner) {
+        {
+            val live = motion.material * rimOf(motion.glassPresence)
+            InnerShadow(
+                radius = REST_INNER_RADIUS + (LIFT_INNER_RADIUS - REST_INNER_RADIUS) * live,
+                offset = DpOffset(0.dp, 0.dp),
+                alpha = restBlend(restInner, live),
+            )
+        }
+    }
     Box(
         modifier
             .graphicsLayer { alpha = (1f - motion.blurMix).coerceIn(0f, 1f) }
             .drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val restHeight = PILL_LENS_HEIGHT.toPx() * if (darkGlass) 0.66f else 1.40f
-                    val restAmount = PILL_LENS_AMOUNT.toPx() * if (darkGlass) 1.13f else 1.60f
-                    val liftHeight = PILL_LENS_HEIGHT.toPx() * 0.48f
-                    val liftAmount = PILL_LENS_AMOUNT.toPx() * 0.93f
-                    lens(
-                        refractionHeight = restHeight + (liftHeight - restHeight) * motion.glassPresence,
-                        refractionAmount = restAmount + (liftAmount - restAmount) * motion.material,
-                        depthEffect = true,
-                        chromaticAberration = true,
-                        chromaticStrength = PILL_CHROMATIC_STRENGTH * motion.material,
-                    )
-                }
-            },
-            highlight = {
-                val live = motion.material * rimOf(motion.glassPresence)
-                Highlight.Ambient.copy(
-                    width = 1.dp,
-                    alpha = restBlend(restRim, live),
-                )
-            },
-            shadow = {
-                val alpha = motion.material * rimOf(motion.glassPresence)
-                if (alpha > 0f) PILL_SHADOW.copy(alpha = alpha) else null
-            },
-            innerShadow = {
-                val live = motion.material * rimOf(motion.glassPresence)
-                InnerShadow(
-                    radius = REST_INNER_RADIUS + (LIFT_INNER_RADIUS - REST_INNER_RADIUS) * live,
-                    offset = DpOffset(0.dp, 0.dp),
-                    alpha = restBlend(restInner, live),
-                )
-            },
-        ),
+                backdrop = backdrop,
+                shape = shapeLambda,
+                effects = effectsBlock,
+                highlight = highlightBlock,
+                shadow = shadowBlock,
+                innerShadow = innerShadowBlock,
+                backdropScale = PILL_BACKDROP_SCALE,
+            ),
     )
 }
 
@@ -509,6 +549,7 @@ private fun rimOf(presence: Float): Float = ((presence - 0.45f) / 0.55f).coerceI
 private fun restBlend(rest: Float, live: Float): Float = (rest + (1f - rest) * live).coerceIn(0f, 1f)
 
 private val INDICATOR_BLUR = 10.dp
+private const val PILL_BACKDROP_SCALE = 0.33f
 private const val INDICATOR_SATURATION = 2.4f
 private const val INDICATOR_BRIGHTNESS = 0.05f
 private const val REST_RIM_ALPHA_DARK = 0.48f

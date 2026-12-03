@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -39,6 +40,8 @@ import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.cancel
 import com.music.bitchord.sharedui.resources.lyrics_share_pick_limit
 import com.music.bitchord.sharedui.resources.share
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -393,10 +396,26 @@ private fun RowScope.PickAction(
     } else {
         Color.White.copy(alpha = if (enabled) 0.85f else 0.4f)
     }
+    val buttonShape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(background)
+            .then(
+                if (accent) {
+                    Modifier
+                        .clip(buttonShape)
+                        .background(background)
+                } else {
+                    Modifier
+                        .alpha(if (enabled) 1f else 0.45f)
+                        .liquidGlassControlSurface(
+                            shape = buttonShape,
+                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                            useLightOnDarkVeil = true,
+                            editorialFallbackColor = background,
+                            editorialBorderColor = Color.Transparent,
+                        )
+                },
+            )
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 15.dp),
         horizontalArrangement = Arrangement.Center,

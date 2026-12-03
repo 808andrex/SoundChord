@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 
 /**
  * True where a search field sits on a surface its host draws — the top bar's
@@ -65,6 +68,8 @@ fun SearchField(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
     // Both ways of saying "search this" do the same two things, so they're
     // written once here rather than twice.
     val submit = {
@@ -81,7 +86,15 @@ fun SearchField(
                     // Fixed height prevents the row from growing when text is entered
                     Modifier
                         .height(46.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                        .liquidGlassControlSurface(
+                            shape = if (isLiquidGlass) CircleShape else RoundedCornerShape(11.dp),
+                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                            useLightOnDarkVeil = visualConfig.darkTheme,
+                            darkFillAlpha = 0.44f,
+                            lightFillAlpha = 0.72f,
+                            editorialFallbackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            editorialBorderColor = Color.Transparent,
+                        )
                 },
             )
             // Asymmetric: the magnifier is a button now and wants a real touch

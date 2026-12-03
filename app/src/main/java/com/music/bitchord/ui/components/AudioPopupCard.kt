@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.utils.containSheetGestures
 import com.music.bitchord.ui.player.LocalPlayerFrost
 import com.music.bitchord.ui.player.PlayerBackHandler
@@ -80,6 +83,9 @@ internal fun AudioPopupCard(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val cardShape = liquidGlassDialogShape(ALERT_CORNER)
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val frost = LocalPlayerFrost.current
     val visibility = remember { MutableTransitionState(false) }
@@ -124,15 +130,35 @@ internal fun AudioPopupCard(
                 Column(
                     modifier = Modifier
                         .width(POPUP_WIDTH)
-                        .clip(POPUP_CARD_SHAPE)
+                        .clip(cardShape)
                         .then(
                             when {
-                                reduceDynamicBlur -> Modifier.background(MenuFrostDark)
+                                !isLiquidGlass || !visualConfig.blurEnabled || reduceDynamicBlur -> Modifier
+                                    .background(MenuFrostDark, cardShape)
+                                    .border(0.5.dp, Color.White.copy(alpha = 0.14f), cardShape)
                                 frost != null -> with(frost) {
-                                    Modifier.frostPanel(POPUP_CARD_SHAPE, MenuFrostDark.copy(alpha = MENU_FROST_ALPHA))
+                                    Modifier
+                                        .frostPanel(cardShape, Color(0xFF16161C).copy(alpha = 0.62f))
+                                        .opticalLiquidGlassLens(
+                                            shape = cardShape,
+                                            preset = OpticalLensPreset.MENU_PANEL,
+                                            isLifted = true,
+                                            tintOverride = Color.Transparent,
+                                            enableRuntimeLens = false,
+                                            castLiftedShadow = false,
+                                        )
                                 }
-                                else -> Modifier.liveMenuFrost(hazeState, MenuFrostDark)
-                            }
+                                else -> Modifier
+                                    .liveMenuFrost(hazeState, Color(0xFF16161C))
+                                    .opticalLiquidGlassLens(
+                                        shape = cardShape,
+                                        preset = OpticalLensPreset.MENU_PANEL,
+                                        isLifted = true,
+                                        tintOverride = Color.Transparent,
+                                        enableRuntimeLens = false,
+                                        castLiftedShadow = false,
+                                    )
+                            },
                         )
                         .clickable(
                             indication = null,

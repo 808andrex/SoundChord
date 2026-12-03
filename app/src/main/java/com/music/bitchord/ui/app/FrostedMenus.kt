@@ -598,12 +598,10 @@ internal fun historyDialogSurface(hazeState: HazeState, reduceDynamicBlur: Boole
                     .background(visualConfig.solidBarSurface)
                     .border(0.5.dp, visualConfig.solidBarBorder, shape)
             } else {
-                Modifier.opticalGlassBackdropSurface(
-                    shape = shape,
-                    preset = OpticalLensPreset.MENU_PANEL,
-                    hazeState = hazeState,
-                    castShadow = true,
-                )
+                val opaqueSmoke = if (visualConfig.darkTheme) Color(0xFF16161C) else Color(0xFFF6F6FA)
+                Modifier
+                    .background(opaqueSmoke, shape)
+                    .border(0.5.dp, visualConfig.solidBarBorder, shape)
             },
         )
 }
@@ -787,7 +785,7 @@ internal fun BitChordChrome(
     val useDetailFade = isLiquidGlassDetail || artistListState != null
     val fadeStart = if (useDetailFade) TOP_FADE_START else 0f
     val fadeRamp = if (useDetailFade) TOP_FADE_RAMP else 1f
-    val topFadeAlpha by remember(headerListState, fadeStart, fadeRamp) {
+    val topFadeAlphaState = remember(headerListState, fadeStart, fadeRamp) {
         derivedStateOf {
             val list = headerListState ?: return@derivedStateOf 1f
             if (list.firstVisibleItemIndex > 0) return@derivedStateOf 1f
@@ -822,13 +820,18 @@ internal fun BitChordChrome(
 
     Box(modifier) {
         if (!isEditorialRootTab) {
-            if (!visualConfig.blurEnabled || state.reduceDynamicBlur || !state.glassActive || !state.progressiveBlur) {
+            val useScrimOnlyTopFade = !visualConfig.blurEnabled ||
+                state.reduceDynamicBlur ||
+                !state.glassActive ||
+                !state.progressiveBlur ||
+                (visualConfig.isLiquidGlass && visualConfig.glassChromeEnabled)
+            if (useScrimOnlyTopFade) {
                 BottomFadeScrim(
                     pageColor = chromePageColor,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .rotate(180f)
-                        .graphicsLayer { alpha = topFadeAlpha },
+                        .graphicsLayer { alpha = topFadeAlphaState.value },
                 )
             } else {
                 TopFadeBlur(
@@ -836,7 +839,7 @@ internal fun BitChordChrome(
                     pageColor = chromePageColor,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .graphicsLayer { alpha = topFadeAlpha },
+                        .graphicsLayer { alpha = topFadeAlphaState.value },
                 )
             }
 

@@ -48,13 +48,7 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
     }
     val onSurface = MaterialTheme.colorScheme.onSurface
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier
-                .width(ALERT_WIDTH)
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .background(MaterialTheme.colorScheme.surface),
-        ) {
+    LiquidGlassDialog(onDismissRequest = onDismiss) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -125,7 +119,6 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
                 AlertRule()
             }
             AlertAction(label = stringResource(R.string.done), emphasised = true, onClick = onDismiss)
-        }
     }
 }
 

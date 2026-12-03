@@ -186,7 +186,9 @@ import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.libraryGrid
+import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.lightweightLiquidGlass
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.detailSkeleton
 import com.music.bitchord.ui.components.topBarContentPadding
@@ -1963,9 +1965,13 @@ private fun DetailSearchField(
             .padding(horizontal = HEADER_GUTTER)
             .padding(bottom = 10.dp)
             .height(46.dp)
-            .clip(PILL_SHAPE)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), PILL_SHAPE)
+            .liquidGlassControlSurface(
+                shape = PILL_SHAPE,
+                preset = OpticalLensPreset.PLAYER_CONTROL,
+                useLightOnDarkVeil = true,
+                editorialFallbackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                editorialBorderColor = Color.White.copy(alpha = 0.10f),
+            )
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2362,7 +2368,8 @@ private fun ActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = HEADER_GUTTER),
+            .padding(horizontal = HEADER_GUTTER)
+            .padding(bottom = bottomSpace),
         horizontalArrangement = Arrangement.spacedBy(ARTIST_ACTION_GAP, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2401,7 +2408,6 @@ private fun ActionRow(
             )
         }
     }
-    Spacer(Modifier.height(bottomSpace))
 }
 
 /**
@@ -2433,10 +2439,14 @@ private fun ActionPill(
                 if (filled) {
                     Modifier.background(Color.White)
                 } else {
-                    Modifier
-                        .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
-                        .liquidGlassRim(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
+                    Modifier.liquidGlassControlSurface(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        useLightOnDarkVeil = true,
+                        castShadow = false,
+                        editorialFallbackColor = Color.White.copy(alpha = LIGHT_FILL_ALPHA),
+                        editorialBorderColor = Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA),
+                    )
                 },
             )
             .clickable {
@@ -2478,11 +2488,13 @@ private fun PlayCircle(
 ) {
     val haptics = rememberHaptics()
     val description = stringResource(R.string.play)
+    val isLiquidGlass = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS
     Box(
         modifier = Modifier
             .glassJelly()
             .size(size)
             .clip(CircleShape)
+            .then(if (isLiquidGlass) Modifier.liquidGlassRim(CircleShape) else Modifier)
             .clickable {
                 haptics.play(Haptic.Resume)
                 onClick()
@@ -2513,6 +2525,18 @@ private fun PlayCircle(
                     ),
                     blendMode = BlendMode.Clear,
                 )
+                if (isLiquidGlass) {
+                    val strokePx = 1.15.dp.toPx()
+                    drawCircle(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.72f),
+                            0.45f to Color.White.copy(alpha = 0.14f),
+                            1.0f to Color.White.copy(alpha = 0.30f),
+                        ),
+                        radius = (this.size.minDimension - strokePx) * 0.5f,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx),
+                    )
+                }
             }
             .semantics { contentDescription = description },
     )
@@ -2543,12 +2567,14 @@ private fun CircleIconButton(
             .then(if (enabled) Modifier.glassJelly() else Modifier)
             .size(size)
             .alpha(if (enabled) 1f else DISABLED_ACTION_ALPHA)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
-            // The glass rim the floating bars wear, with Liquid Glass on. Rim
-            // only: over the page's flat tint a blurred fill would look the same.
-            .liquidGlassRim(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
+            .liquidGlassControlSurface(
+                shape = CircleShape,
+                preset = OpticalLensPreset.PLAYER_CONTROL,
+                useLightOnDarkVeil = true,
+                castShadow = false,
+                editorialFallbackColor = Color.White.copy(alpha = LIGHT_FILL_ALPHA),
+                editorialBorderColor = Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA),
+            )
             .clickable(enabled = enabled) {
                 haptics.play(haptic)
                 onClick()
@@ -3006,13 +3032,15 @@ private fun TopReleaseCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = ARTIST_CONTENT_GUTTER)
-            .padding(bottom = 22.dp)
-            // A light veil rather than the dark glass: Apple's containers read
-            // slightly white against the page, and a dark panel reads as a hole.
-            .clip(shape)
-            .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), shape)
-            .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), shape)
-            .clip(shape)
+            .padding(top = 4.dp, bottom = 22.dp)
+            .liquidGlassControlSurface(
+                shape = shape,
+                preset = OpticalLensPreset.MENU_PANEL,
+                useLightOnDarkVeil = true,
+                castShadow = false,
+                editorialFallbackColor = Color.White.copy(alpha = LIGHT_FILL_ALPHA),
+                editorialBorderColor = Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA),
+            )
             .longPressMenuClickable(onClick = openCard, onLongClick = onLongPress)
             .padding(
                 start = TOP_RELEASE_INSET,
@@ -3068,9 +3096,13 @@ private fun TopReleaseCard(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA), CircleShape)
-                    .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
+                    .liquidGlassControlSurface(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        useLightOnDarkVeil = true,
+                        editorialFallbackColor = Color.White.copy(alpha = LIGHT_FILL_ALPHA),
+                        editorialBorderColor = Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA),
+                    )
                     .clickable {
                         haptics.play(if (saved) Haptic.ToggleOff else Haptic.ToggleOn)
                         onToggleSaved()

@@ -117,16 +117,10 @@ fun TranslationLanguageDialog(
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
-                .clip(shape)
-                .then(
-                    if (reduceDynamicBlur) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
-                    } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
-                        )
-                    },
+                .liquidGlassDialogSurface(
+                    shape = liquidGlassDialogShape(),
+                    hazeState = hazeState,
+                    inOwnWindow = false,
                 )
                 .clickable(
                     indication = null,

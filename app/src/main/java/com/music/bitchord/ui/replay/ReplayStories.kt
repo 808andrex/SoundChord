@@ -73,6 +73,8 @@ import com.music.bitchord.data.model.HEADER_ART_PX
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.stats.ArtistFacts
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.data.stats.ReplaySummary
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MeshPalette
@@ -373,16 +375,26 @@ private fun StoryChrome(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.close_replay),
-                tint = Color.White,
+            Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClose)
-                    .padding(4.dp),
-            )
+                    .size(34.dp)
+                    .liquidGlassControlSurface(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        useLightOnDarkVeil = true,
+                        editorialFallbackColor = Color.White.copy(alpha = 0.14f),
+                        editorialBorderColor = Color.Transparent,
+                    )
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.close_replay),
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -490,8 +502,14 @@ private fun StoryPage(
             Box(
                 Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.18f))
+                    .liquidGlassControlSurface(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        useLightOnDarkVeil = true,
+                        castShadow = true,
+                        editorialFallbackColor = Color.White.copy(alpha = 0.18f),
+                        editorialBorderColor = Color.Transparent,
+                    )
                     .clickable { onShare(page) },
                 contentAlignment = Alignment.Center,
             ) {

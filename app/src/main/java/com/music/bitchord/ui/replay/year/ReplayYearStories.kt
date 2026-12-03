@@ -73,6 +73,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.MeshGradientBackground
@@ -314,8 +316,14 @@ fun ReplayYearStories(
                             .align(Alignment.BottomEnd)
                             .padding(end = 20.dp, bottom = 18.dp)
                             .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
+                            .liquidGlassControlSurface(
+                                shape = CircleShape,
+                                preset = OpticalLensPreset.PLAYER_CONTROL,
+                                useLightOnDarkVeil = true,
+                                castShadow = true,
+                                editorialFallbackColor = Color.White.copy(alpha = 0.18f),
+                                editorialBorderColor = Color.Transparent,
+                            )
                             .clickable { onShare(slide) },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -423,19 +431,47 @@ private fun YearChrome(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                contentDescription = stringResource(if (muted) R.string.replay_year_unmute else R.string.replay_year_mute),
-                tint = Color.White,
-                modifier = Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onMute).padding(4.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .liquidGlassControlSurface(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        useLightOnDarkVeil = true,
+                        editorialFallbackColor = Color.White.copy(alpha = 0.14f),
+                        editorialBorderColor = Color.Transparent,
+                    )
+                    .clickable(onClick = onMute),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = stringResource(if (muted) R.string.replay_year_unmute else R.string.replay_year_mute),
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
             Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.close_replay),
-                tint = Color.White,
-                modifier = Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onClose).padding(4.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .liquidGlassControlSurface(
+                        shape = CircleShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        useLightOnDarkVeil = true,
+                        editorialFallbackColor = Color.White.copy(alpha = 0.14f),
+                        editorialBorderColor = Color.Transparent,
+                    )
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.close_replay),
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = controls) {

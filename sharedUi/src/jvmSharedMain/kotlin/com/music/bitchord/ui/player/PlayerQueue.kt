@@ -4,6 +4,8 @@ import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.ui.components.ExplicitSongTitle
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.liquidGlassControlSurface
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -544,8 +546,26 @@ internal fun InlineQueue(
                 ) {
                     Text(stringResource(Res.string.queue_select_all), color = Color.White)
                 }
-                IconButton(onClick = selectionState::clear) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.queue_close_selection), tint = Color.White)
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .liquidGlassControlSurface(
+                            shape = CircleShape,
+                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                            useLightOnDarkVeil = true,
+                            editorialFallbackColor = Color.White.copy(alpha = 0.12f),
+                            editorialBorderColor = Color.Transparent,
+                        )
+                        .clickable(onClick = selectionState::clear),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(Res.string.queue_close_selection),
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             } else if (selection != null) {
                 Text(

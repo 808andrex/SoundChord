@@ -227,13 +227,29 @@ fun Modifier.opticalGlassBackdropSurface(
             color = Color.White.copy(alpha = if (dark) 0.12f else 0.28f),
         )
 
-        // Single unified optical backdrop pass (refraction, blur, specular bevel, inner glow,
-        // and outer shadow) — never stack a second opticalLiquidGlassLens draw pass on top,
-        // which would clip the drop shadow and cause double-layer compositing flicker on drag.
-        return this.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
+        val shadowSpec = remember(castShadow, dark, liftProgress) {
+            if (castShadow) {
+                Shadow(
+                    radius = lerp(14f, 20f, liftProgress).dp,
+                    offset = DpOffset(0.dp, lerp(2f, 5f, liftProgress).dp),
+                    color = Color.Black.copy(
+                        alpha = (if (dark) 0.30f else 0.15f) * lerp(0.90f, 1.25f, liftProgress),
+                    ),
+                )
+            } else {
+                null
+            }
+        }
+        val shapeLambda = remember(shape) { { shape } }
+        val effectsBlock = remember<com.music.bitchord.ui.components.backdrop.BackdropEffectScope.() -> Unit>(
+            clarity.saturation,
+            blurPx,
+            effectiveScale,
+            lensHeightPx,
+            lensAmountPx,
+            chromaticStrength,
+        ) {
+            {
                 colorControls(saturation = clarity.saturation)
                 blur(blurPx)
                 if (effectiveScale > 0.04f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -245,23 +261,26 @@ fun Modifier.opticalGlassBackdropSurface(
                         chromaticStrength = chromaticStrength,
                     )
                 }
-            },
-            highlight = { highlightSpec },
-            shadow = if (castShadow) {
-                {
-                    Shadow(
-                        radius = lerp(14f, 20f, liftProgress).dp,
-                        offset = DpOffset(0.dp, lerp(2f, 5f, liftProgress).dp),
-                        color = Color.Black.copy(
-                            alpha = (if (dark) 0.30f else 0.15f) * lerp(0.90f, 1.25f, liftProgress),
-                        ),
-                    )
-                }
-            } else {
-                null
-            },
-            innerShadow = { innerGlow },
-            onDrawSurface = { drawRect(surfaceTint) },
+            }
+        }
+        val highlightBlock = remember(highlightSpec) { { highlightSpec } }
+        val shadowBlock = remember(shadowSpec) { shadowSpec?.let { spec -> { spec } } }
+        val innerGlowBlock = remember(innerGlow) { { innerGlow } }
+        val surfaceBlock = remember<androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit>(surfaceTint) {
+            { drawRect(surfaceTint) }
+        }
+
+        // Single unified optical backdrop pass (refraction, blur, specular bevel, inner glow,
+        // and outer shadow) — never stack a second opticalLiquidGlassLens draw pass on top,
+        // which would clip the drop shadow and cause double-layer compositing flicker on drag.
+        return this.drawBackdrop(
+            backdrop = backdrop,
+            shape = shapeLambda,
+            effects = effectsBlock,
+            highlight = highlightBlock,
+            shadow = shadowBlock,
+            innerShadow = innerGlowBlock,
+            onDrawSurface = surfaceBlock,
             exportedBackdrop = exportedBackdrop,
             backdropScale = resolution,
         )

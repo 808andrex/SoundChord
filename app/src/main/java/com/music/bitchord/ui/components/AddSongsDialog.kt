@@ -80,6 +80,8 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.sharedui.resources.Res as SharedRes
 import com.music.bitchord.sharedui.resources.add_songs_done
 import com.music.bitchord.sharedui.resources.add_songs_suggested
@@ -245,13 +247,22 @@ fun AddSongsDialog(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                val visualConfig = LocalSoundChordVisualConfig.current
+                val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
                 Row(
                     Modifier
                         .padding(horizontal = 16.dp)
                         .fillMaxWidth()
                         .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.pressed)
+                        .liquidGlassControlSurface(
+                            shape = if (isLiquidGlass) CircleShape else RoundedCornerShape(14.dp),
+                            preset = OpticalLensPreset.PLAYER_CONTROL,
+                            useLightOnDarkVeil = colors.dark,
+                            darkFillAlpha = 0.44f,
+                            lightFillAlpha = 0.72f,
+                            editorialFallbackColor = colors.pressed,
+                            editorialBorderColor = Color.Transparent,
+                        )
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

@@ -21,12 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -308,12 +309,19 @@ fun Modifier.liquidGlass(
     }
 
     val chromaticStrength = if (visualConfig.reduceMotion) 0f else maxOf(clarity.chromaticStrength, 0.16f)
-
-    return drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            colorControls(saturation = if (glassPerformance) 1.15f else clarity.saturation)
+    val saturation = if (glassPerformance) 1.15f else clarity.saturation
+    val shapeLambda = remember(shape) { { shape } }
+    val effectsBlock = remember<com.music.bitchord.ui.components.backdrop.BackdropEffectScope.() -> Unit>(
+        saturation,
+        blurPx,
+        glassPerformance,
+        refract,
+        lensHeightPx,
+        lensAmountPx,
+        chromaticStrength,
+    ) {
+        {
+            colorControls(saturation = saturation)
             if (blurPx > 0.1f) {
                 blur(blurPx)
             }
@@ -326,13 +334,23 @@ fun Modifier.liquidGlass(
                     chromaticStrength = chromaticStrength,
                 )
             }
-        },
-        highlight = { highlightSpec },
-        shadow = { shadowSpec },
-        innerShadow = innerGlow?.let { glow -> { glow } },
-        onDrawSurface = {
-            drawRect(color = surfaceTintColor, size = size)
-        },
+        }
+    }
+    val highlightBlock = remember(highlightSpec) { { highlightSpec } }
+    val shadowBlock = remember(shadowSpec) { { shadowSpec } }
+    val innerShadowBlock = remember(innerGlow) { innerGlow?.let { glow -> { glow } } }
+    val onDrawSurfaceBlock = remember<DrawScope.() -> Unit>(surfaceTintColor) {
+        { drawRect(color = surfaceTintColor, size = size) }
+    }
+
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = shapeLambda,
+        effects = effectsBlock,
+        highlight = highlightBlock,
+        shadow = shadowBlock,
+        innerShadow = innerShadowBlock,
+        onDrawSurface = onDrawSurfaceBlock,
         exportedBackdrop = exportedBackdrop,
         backdropScale = resolutionScale,
     ).border(GLASS_EDGE_WIDTH, edgeColor, shape)
@@ -380,28 +398,37 @@ fun Modifier.zenithGlassBarSurface(shape: CornerBasedShape): Modifier {
             shadowAlphaScale = if (isLight) 1.0f else 1.68f,
             highlightAlpha = if (isLight) 1.0f else 0.62f,
         )
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val w = size.width
             val h = size.height
-            if (w <= 1f || h <= 1f) return@drawWithContent
+            if (w <= 1f || h <= 1f) {
+                return@drawWithCache onDrawWithContent { drawContent() }
+            }
             val strokePx = 1.dp.toPx()
             val half = strokePx * 0.5f
             val maxR = minOf(w, h) * 0.5f
             val r = ((shape.topStart.toPx(size, this) + shape.bottomEnd.toPx(size, this)) * 0.5f)
                 .coerceIn(0f, maxR)
             val insetR = (r - half).coerceAtLeast(0f)
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to topSpec,
-                    0.28f to topSpec.copy(alpha = topSpec.alpha * 0.16f),
-                    0.72f to bottomSpec.copy(alpha = bottomSpec.alpha * 0.14f),
-                    1.0f to bottomSpec,
-                ),
-                topLeft = Offset(half, half),
-                size = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f)),
-                cornerRadius = CornerRadius(insetR, insetR),
-                style = Stroke(width = strokePx),
+            val bevelBrush = Brush.verticalGradient(
+                0.0f to topSpec,
+                0.28f to topSpec.copy(alpha = topSpec.alpha * 0.16f),
+                0.72f to bottomSpec.copy(alpha = bottomSpec.alpha * 0.14f),
+                1.0f to bottomSpec,
             )
+            val strokeTopLeft = Offset(half, half)
+            val strokeSize = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f))
+            val cornerRadius = CornerRadius(insetR, insetR)
+            val strokeStyle = Stroke(width = strokePx)
+            onDrawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = bevelBrush,
+                    topLeft = strokeTopLeft,
+                    size = strokeSize,
+                    cornerRadius = cornerRadius,
+                    style = strokeStyle,
+                )
+            }
         }
 }

@@ -47,6 +47,8 @@ import coil3.compose.AsyncImage
 import com.soundchord.features.R
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.components.liveMenuFrost
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
 import com.music.bitchord.ui.player.*
 import dev.chrisbanes.haze.HazeState
 
@@ -109,6 +111,14 @@ fun SoundChordAudioOutputSheet(
                         } else Modifier.liveMenuFrost(hazeState, Color(0xCC1E1824))
                     )
                     .border(.5.dp, Color.White.copy(alpha = .12f), cardShape)
+                    .opticalLiquidGlassLens(
+                        shape = cardShape,
+                        preset = OpticalLensPreset.MENU_PANEL,
+                        isLifted = true,
+                        tintOverride = Color.Transparent,
+                        enableRuntimeLens = false,
+                        castLiftedShadow = true,
+                    )
                     .clickable(
                         indication = null,
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },

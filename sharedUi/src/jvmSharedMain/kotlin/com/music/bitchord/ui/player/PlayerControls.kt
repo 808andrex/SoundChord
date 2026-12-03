@@ -619,7 +619,7 @@ internal fun BestPartPill(
                         shape = shape,
                         preset = OpticalLensPreset.PLAYER_CONTROL,
                         tintOverride = Color.Transparent,
-                        enableRuntimeLens = true,
+                        enableRuntimeLens = false,
                     )
                     .glassRim(shape),
             )
@@ -1112,7 +1112,7 @@ internal fun CircleGlyph(
                     preset = OpticalLensPreset.PLAYER_CONTROL,
                     elevated = active,
                     tintOverride = Color.Transparent,
-                    enableRuntimeLens = true,
+                    enableRuntimeLens = false,
                 )
                 .glassRim(CircleShape),
         )

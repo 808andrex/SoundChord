@@ -3,6 +3,8 @@ package com.music.bitchord.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -10,7 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 
 /**
@@ -248,71 +251,61 @@ fun Modifier.opticalLiquidGlassLens(
         .then(liftedShadowModifier)
         .clip(shape)
         .then(lensEffectModifier)
-        .drawWithContent {
-            // 1. Optional ultra-clear tint (transparent by default so core stays 100% crystalline)
-            if (crystalTint.alpha > 0.001f) {
-                drawRect(color = crystalTint)
-            }
-
-            // 2. Content inside the lens
-            drawContent()
-
+        .drawWithCache {
             val w = size.width
             val h = size.height
-            if (w <= 0f || h <= 0f) return@drawWithContent
+            if (w <= 0f || h <= 0f) {
+                return@drawWithCache onDrawWithContent {
+                    if (crystalTint.alpha > 0.001f) {
+                        drawRect(color = crystalTint)
+                    }
+                    drawContent()
+                }
+            }
 
             val maxR = minOf(w, h) * 0.5f
             val cornerR = resolveAverageCornerRadiusPx(shape, size, this, layoutDirection)
                 .coerceIn(0f, maxR)
             val cr = CornerRadius(cornerR, cornerR)
 
-            // 3. Soft internal rim shadow for optical glass thickness
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.70f to Color.Transparent,
-                    1.0f to innerShadow,
-                ),
-                cornerRadius = cr,
+            val innerShadowBrush = Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.70f to Color.Transparent,
+                1.0f to innerShadow,
+            )
+            val topSheenBrush = Brush.verticalGradient(
+                0.0f to topSpecular.copy(alpha = topSpecular.alpha * lerp(0.18f, 0.30f, liftProgress)),
+                0.26f to Color.Transparent,
+                1.0f to Color.Transparent,
             )
 
-            // 4. Subtle top internal convex specular sheen (light refracting across top edge)
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to topSpecular.copy(alpha = topSpecular.alpha * lerp(0.18f, 0.30f, liftProgress)),
-                    0.26f to Color.Transparent,
-                    1.0f to Color.Transparent,
-                ),
-                cornerRadius = cr,
-            )
-
-            // 5. Subtle perimeter chromatic rim shimmer on Android 10–12 fallback when lifted
-            if (liftProgress > 0.05f && chromaticStrength > 0.02f) {
+            val drawChroma = liftProgress > 0.05f && chromaticStrength > 0.02f
+            val chromaStroke = rimStrokePx * 1.4f
+            val halfChroma = chromaStroke * 0.5f
+            val chromaBrush = if (drawChroma) {
                 val chromaAlpha = (0.14f * liftProgress).coerceIn(0f, 0.20f)
-                val chromaStroke = rimStrokePx * 1.4f
-                val halfChroma = chromaStroke * 0.5f
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF7AD7FF).copy(alpha = chromaAlpha),
-                            Color.Transparent,
-                            Color(0xFFFFA6C9).copy(alpha = chromaAlpha),
-                        ),
-                        start = Offset.Zero,
-                        end = Offset(w, h),
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF7AD7FF).copy(alpha = chromaAlpha),
+                        Color.Transparent,
+                        Color(0xFFFFA6C9).copy(alpha = chromaAlpha),
                     ),
-                    topLeft = Offset(halfChroma, halfChroma),
-                    size = Size((w - chromaStroke).coerceAtLeast(0f), (h - chromaStroke).coerceAtLeast(0f)),
-                    cornerRadius = CornerRadius(
-                        (cornerR - halfChroma).coerceAtLeast(0f),
-                        (cornerR - halfChroma).coerceAtLeast(0f),
-                    ),
-                    style = Stroke(width = chromaStroke),
+                    start = Offset.Zero,
+                    end = Offset(w, h),
                 )
+            } else {
+                null
             }
+            val chromaTopLeft = Offset(halfChroma, halfChroma)
+            val chromaSize = Size((w - chromaStroke).coerceAtLeast(0f), (h - chromaStroke).coerceAtLeast(0f))
+            val chromaRadius = CornerRadius(
+                (cornerR - halfChroma).coerceAtLeast(0f),
+                (cornerR - halfChroma).coerceAtLeast(0f),
+            )
+            val chromaStrokeStyle = Stroke(width = chromaStroke)
 
-            // 6. Beveled outer perimeter specular highlight (crisp top rim + softer bottom bounce)
             val halfStroke = rimStrokePx * 0.5f
+            val insetTopLeft = Offset(halfStroke, halfStroke)
             val insetSize = Size(
                 (w - rimStrokePx).coerceAtLeast(0f),
                 (h - rimStrokePx).coerceAtLeast(0f),
@@ -321,18 +314,49 @@ fun Modifier.opticalLiquidGlassLens(
                 (cornerR - halfStroke).coerceAtLeast(0f),
                 (cornerR - halfStroke).coerceAtLeast(0f),
             )
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to topSpecular,
-                    0.30f to topSpecular.copy(alpha = topSpecular.alpha * 0.22f),
-                    0.70f to bottomSpecular.copy(alpha = bottomSpecular.alpha * 0.18f),
-                    1.0f to bottomSpecular,
-                ),
-                topLeft = Offset(halfStroke, halfStroke),
-                size = insetSize,
-                cornerRadius = insetRadius,
-                style = Stroke(width = rimStrokePx),
+            val bevelBrush = Brush.verticalGradient(
+                0.0f to topSpecular,
+                0.30f to topSpecular.copy(alpha = topSpecular.alpha * 0.22f),
+                0.70f to bottomSpecular.copy(alpha = bottomSpecular.alpha * 0.18f),
+                1.0f to bottomSpecular,
             )
+            val rimStrokeStyle = Stroke(width = rimStrokePx)
+
+            onDrawWithContent {
+                // 1. Optional ultra-clear tint (transparent by default so core stays 100% crystalline)
+                if (crystalTint.alpha > 0.001f) {
+                    drawRect(color = crystalTint)
+                }
+
+                // 2. Content inside the lens
+                drawContent()
+
+                // 3. Soft internal rim shadow for optical glass thickness
+                drawRoundRect(brush = innerShadowBrush, cornerRadius = cr)
+
+                // 4. Subtle top internal convex specular sheen (light refracting across top edge)
+                drawRoundRect(brush = topSheenBrush, cornerRadius = cr)
+
+                // 5. Subtle perimeter chromatic rim shimmer when lifted
+                if (chromaBrush != null) {
+                    drawRoundRect(
+                        brush = chromaBrush,
+                        topLeft = chromaTopLeft,
+                        size = chromaSize,
+                        cornerRadius = chromaRadius,
+                        style = chromaStrokeStyle,
+                    )
+                }
+
+                // 6. Beveled outer perimeter specular highlight (crisp top rim + softer bottom bounce)
+                drawRoundRect(
+                    brush = bevelBrush,
+                    topLeft = insetTopLeft,
+                    size = insetSize,
+                    cornerRadius = insetRadius,
+                    style = rimStrokeStyle,
+                )
+            }
         }
 }
 
@@ -348,6 +372,71 @@ private fun resolveAverageCornerRadiusPx(
     val bl = shape.bottomStart.toPx(size, density)
     val avg = (tl + tr + br + bl) * 0.25f
     return if (layoutDirection == LayoutDirection.Ltr || layoutDirection == LayoutDirection.Rtl) avg else avg
+}
+
+/**
+ * Unified Liquid Glass optical surface modifier for circular action buttons, secondary pills,
+ * floating selection bars, featured cards (e.g. Latest Release), and floating toasts/snackbars
+ * across `:app`, `:sharedUi`, and `:soundchord:features`.
+ *
+ * - **`AppVisualTheme.LIQUID_GLASS`:** Renders a translucent crystal fill paired with
+ *   [opticalLiquidGlassLens] (`enableRuntimeLens = false` so icons & labels stay 100% sharp)
+ *   providing beveled top/bottom specular highlights, subtle curved-edge chromatic shimmer,
+ *   soft inner glass depth, and optional lifted shadow.
+ * - **`AppVisualTheme.EDITORIAL_MINIMAL`:** Zero shaders, zero Haze, zero LayerBackdrop —
+ *   renders a crisp solid surface with a hairline `0.5.dp` border.
+ */
+@Composable
+fun Modifier.liquidGlassControlSurface(
+    shape: CornerBasedShape,
+    preset: OpticalLensPreset = OpticalLensPreset.PLAYER_CONTROL,
+    isLifted: Boolean = true,
+    darkFillAlpha: Float = 0.56f,
+    lightFillAlpha: Float = 0.72f,
+    useLightOnDarkVeil: Boolean = false,
+    castShadow: Boolean = false,
+    editorialFallbackColor: Color? = null,
+    editorialBorderColor: Color? = null,
+): Modifier {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS) {
+        val solidBg = editorialFallbackColor ?: visualConfig.solidBarSurface
+        val solidBorder = editorialBorderColor ?: visualConfig.solidBarBorder
+        return this
+            .clip(shape)
+            .background(solidBg, shape)
+            .border(0.5.dp, solidBorder, shape)
+    }
+
+    val dark = visualConfig.darkTheme
+    val tint = if (useLightOnDarkVeil) {
+        if (dark) {
+            Color.White.copy(alpha = 0.13f)
+        } else {
+            Color.White.copy(alpha = 0.52f)
+        }
+    } else if (dark) {
+        Color(0xFF18181F).copy(alpha = darkFillAlpha.coerceIn(0f, 1f))
+    } else {
+        Color(0xFFF6F6FA).copy(alpha = lightFillAlpha.coerceIn(0f, 1f))
+    }
+
+    if (!visualConfig.blurEnabled) {
+        val edge = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
+        return this
+            .clip(shape)
+            .background(tint, shape)
+            .border(0.75.dp, edge, shape)
+    }
+
+    return this.opticalLiquidGlassLens(
+        shape = shape,
+        preset = preset,
+        isLifted = isLifted,
+        tintOverride = tint,
+        enableRuntimeLens = false,
+        castLiftedShadow = castShadow,
+    )
 }
 
 /**

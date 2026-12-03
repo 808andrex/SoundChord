@@ -152,7 +152,9 @@ fun GlassNavBar(
     // the three surfaces gets its own Zenith-calibrated crystal glass surface
     // (smoked translucency, top/bottom beveled specular rim, curved perimeter
     // refraction) while keeping BitChord's exact layout and motion untouched.
-    val glassSurface: @Composable () -> Modifier = { Modifier.zenithGlassBarSurface(shape = pillShape) }
+    val glassSurface: @Composable () -> Modifier = remember(pillShape) {
+        { Modifier.zenithGlassBarSurface(shape = pillShape) }
+    }
 
     FloatingTabBar(
         selectedTabKey = selectedIndex,

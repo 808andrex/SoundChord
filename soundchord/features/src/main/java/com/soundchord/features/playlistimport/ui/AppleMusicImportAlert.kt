@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -64,7 +66,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.PillTextField
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.soundchord.features.R
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylist
 import dev.chrisbanes.haze.HazeState
@@ -117,6 +123,10 @@ fun AppleMusicImportAlert(
     }
 
     val isWorking = state.step is AppleMusicImportStep.LoadingMetadata || state.step is AppleMusicImportStep.Matching
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val cardShape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 22.dp else ALERT_CORNER) }
 
     BackHandler(enabled = !closing && !isWorking, onBack = close)
 
@@ -133,6 +143,13 @@ fun AppleMusicImportAlert(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        // Features module cannot depend on the app-owned AlertScaffold. Mirror
+        // its smoked Haze surface and optical bevel with sharedUi primitives.
+        val smokedGlassTint = if (isLight) {
+            Color(0xFFF6F6FA)
+        } else {
+            Color(0xFF16161C)
+        }
         Column(
             modifier = Modifier
                 .width(ALERT_WIDTH)
@@ -142,10 +159,28 @@ fun AppleMusicImportAlert(
                     scaleY = s
                     alpha = fade.value.coerceIn(0f, 1f)
                 }
-                .clip(RoundedCornerShape(ALERT_CORNER))
-                .hazeEffect(
-                    state = hazeState,
-                    style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
+                .then(
+                    if (isLiquidGlass && visualConfig.blurEnabled) {
+                        Modifier
+                            .clip(cardShape)
+                            .hazeEffect(
+                                state = hazeState,
+                                style = HazeMaterials.regular(smokedGlassTint),
+                            )
+                            .opticalLiquidGlassLens(
+                                shape = cardShape,
+                                preset = OpticalLensPreset.MENU_PANEL,
+                                isLifted = true,
+                                tintOverride = smokedGlassTint,
+                                enableRuntimeLens = false,
+                                castLiftedShadow = true,
+                            )
+                    } else {
+                        Modifier
+                            .clip(cardShape)
+                            .background(visualConfig.solidBarSurface, cardShape)
+                            .border(0.5.dp, visualConfig.solidBarBorder, cardShape)
+                    },
                 )
                 .clickable(
                     indication = null,

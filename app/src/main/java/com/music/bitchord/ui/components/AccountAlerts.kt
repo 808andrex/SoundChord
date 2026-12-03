@@ -792,10 +792,9 @@ fun CleanConfirmationAlert(
         BackHandler(enabled = !closing) { close(null) }
 
         val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
-        val scrimColor = Color.Black.copy(alpha = if (lightTheme) 0.25f else 0.65f)
-        val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-        val shape = RoundedCornerShape(ALERT_CORNER)
-        val surface = MaterialTheme.colorScheme.surface
+        val scrimColor = Color.Black.copy(alpha = if (lightTheme) 0.25f else 0.58f)
+        val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (lightTheme) 0.14f else 0.16f)
+        val shape = liquidGlassDialogShape()
 
         Box(
             modifier = Modifier
@@ -819,8 +818,7 @@ fun CleanConfirmationAlert(
                         scaleY = s
                         alpha = fade.value.coerceIn(0f, 1f)
                     }
-                    .clip(shape)
-                    .background(surface)
+                    .liquidGlassDialogSurface(shape = shape, inOwnWindow = true)
                     .clickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
@@ -1129,9 +1127,8 @@ internal fun AlertScaffold(
     frosted: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(ALERT_CORNER)
+    val shape = liquidGlassDialogShape()
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
 
@@ -1187,16 +1184,10 @@ internal fun AlertScaffold(
                     scaleY = s
                     alpha = fade.value.coerceIn(0f, 1f)
                 }
-                .clip(shape)
-                .then(
-                    if (reduceDynamicBlur || !frosted) {
-                        Modifier.background(MaterialTheme.colorScheme.surface)
-                    } else {
-                        Modifier.optimizedHazeEffect(
-                            state = hazeState,
-                            style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
-                        )
-                    },
+                .liquidGlassDialogSurface(
+                    shape = shape,
+                    hazeState = hazeState,
+                    inOwnWindow = !frosted,
                 )
                 .clickable(
                     indication = null,

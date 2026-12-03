@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -59,6 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.soundchord.features.R
 import com.soundchord.features.radio.data.RadioStation
 import dev.chrisbanes.haze.HazeState
@@ -150,11 +155,17 @@ private fun RadioHistoryClearDialog(
 
     BackHandler(enabled = !closing) { close(null) }
 
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
     val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val scrimColor = Color.Black.copy(alpha = if (lightTheme) 0.25f else 0.65f)
-    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-    val shape = RoundedCornerShape(14.dp)
-    val surface = MaterialTheme.colorScheme.surface
+    val scrimColor = Color.Black.copy(alpha = if (lightTheme) 0.25f else 0.58f)
+    val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (lightTheme) 0.14f else 0.16f)
+    val shape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 22.dp else 14.dp) }
+    val smokedTint = if (lightTheme) {
+        Color(0xFFF6F6FA)
+    } else {
+        Color(0xFF16161C)
+    }
 
     Box(
         modifier = Modifier
@@ -179,8 +190,26 @@ private fun RadioHistoryClearDialog(
                     scaleY = s
                     alpha = fade.value.coerceIn(0f, 1f)
                 }
-                .clip(shape)
-                .background(surface)
+                .then(
+                    if (isLiquidGlass && visualConfig.blurEnabled) {
+                        Modifier
+                            .clip(shape)
+                            .then(dialogSurfaceModifier)
+                            .opticalLiquidGlassLens(
+                                shape = shape,
+                                preset = OpticalLensPreset.MENU_PANEL,
+                                isLifted = true,
+                                tintOverride = smokedTint,
+                                enableRuntimeLens = false,
+                                castLiftedShadow = true,
+                            )
+                    } else {
+                        Modifier
+                            .clip(shape)
+                            .background(visualConfig.solidBarSurface, shape)
+                            .border(0.5.dp, visualConfig.solidBarBorder, shape)
+                    },
+                )
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
