@@ -766,19 +766,27 @@ internal fun BitChordChrome(
             state.detail.type == BrowseType.PLAYLIST ||
             state.detail.type == BrowseType.ARTIST) &&
         !state.isLocalDetail
-    val chromePageColor = if (isDetailVisible) {
-        state.detailPalette.background
-    } else {
-        MaterialTheme.colorScheme.background
+    val isLiquidGlassDetail = isDetailVisible && visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val chromePageColor = when {
+        isLiquidGlassDetail -> state.detailPalette.wash
+        isDetailVisible -> state.detailPalette.background
+        else -> MaterialTheme.colorScheme.background
     }
 
-    val artistListState = state.detail
-        ?.takeIf { isDetailVisible && it.type == BrowseType.ARTIST }
+    val detailListState = state.detail
+        ?.takeIf { isDetailVisible }
         ?.let { state.detailListStates.getOrPut(it.browseId) { LazyListState() } }
+    val artistListState = detailListState?.takeIf { state.detail?.type == BrowseType.ARTIST }
     val homeHeadingVisible = state.route == null && state.detail == null && state.selectedTab == TAB_HOME
-    val headerListState = artistListState ?: state.homeListState.takeIf { homeHeadingVisible }
-    val fadeStart = if (artistListState != null) TOP_FADE_START else 0f
-    val fadeRamp = if (artistListState != null) TOP_FADE_RAMP else 1f
+    val headerListState = when {
+        isLiquidGlassDetail -> detailListState
+        artistListState != null -> artistListState
+        homeHeadingVisible -> state.homeListState
+        else -> null
+    }
+    val useDetailFade = isLiquidGlassDetail || artistListState != null
+    val fadeStart = if (useDetailFade) TOP_FADE_START else 0f
+    val fadeRamp = if (useDetailFade) TOP_FADE_RAMP else 1f
     val topFadeAlpha by remember(headerListState, fadeStart, fadeRamp) {
         derivedStateOf {
             val list = headerListState ?: return@derivedStateOf 1f
@@ -788,6 +796,21 @@ internal fun BitChordChrome(
                 ?: return@derivedStateOf 0f
             ((list.firstVisibleItemScrollOffset - header * fadeStart) /
                 (header * fadeRamp)).coerceIn(0f, 1f)
+        }
+    }
+    val detailTitleDropPx = with(LocalDensity.current) { DETAIL_TITLE_DROP.toPx() }
+    val detailTitleAlphaProvider: () -> Float = remember(detailListState, detailTitleDropPx, isLiquidGlassDetail) {
+        {
+            val list = detailListState
+            if (!isLiquidGlassDetail || list == null) {
+                0f
+            } else if (list.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                val start = detailTitleDropPx * 0.62f
+                val span = (detailTitleDropPx * 0.38f).coerceAtLeast(1f)
+                ((list.firstVisibleItemScrollOffset - start) / span).coerceIn(0f, 1f)
+            }
         }
     }
 
@@ -868,6 +891,10 @@ internal fun BitChordChrome(
             backButtonHazeState = state.hazeState,
             centeredTitle = state.recognitionOpen || state.route == AppRoute.History ||
                 state.route == AppRoute.RecognitionHistory || state.route == AppRoute.RadioHistory,
+            floatingTitle = state.detail?.title?.takeIf {
+                isLiquidGlassDetail && state.detailActiveShelf == null && !state.recognitionOpen && state.route == null
+            },
+            floatingTitleAlpha = detailTitleAlphaProvider,
             trailingTitle = if (state.detail != null && state.detailActiveShelf != null) state.detail.title else null,
             scrolled = {
                 when {

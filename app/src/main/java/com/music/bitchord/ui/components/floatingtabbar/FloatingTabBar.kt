@@ -58,7 +58,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import android.os.SystemClock
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +104,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -111,6 +115,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.GlassSpring
@@ -120,7 +125,12 @@ import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /** Hoisted so the default is one stable lambda rather than a new one per call. */
 private val DefaultTabBarContentModifier: @Composable () -> Modifier = { Modifier }
@@ -673,7 +683,7 @@ private fun SharedTransitionScope.ExpandedBar(
                     elevations = elevations,
                     animatedVisibilityScope = animatedVisibilityScope,
                     tabBarContentModifier = tabBarContentModifier,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).zIndex(1f)
                 )
             }
 
@@ -810,12 +820,17 @@ private fun SharedTransitionScope.ExpandedTabs(
         Offset(if (isRtl) rowSize.width - x else x, rowHeightPx / 2f)
     }
     val showPill = selectedTabIndex >= 0 && tabWidthPx > 0f
+    val overShiftPx: () -> Float = {
+        (if (isRtl) -1f else 1f) * pill.over * (tabWidthPx * 0.3f + tabStepPx * 0.1f)
+    }
+    val currentScope by rememberUpdatedState(scope)
+    val pressedTab = remember { IntArray(1) { -1 } }
 
     LaunchedEffect(selectedTabIndex) {
         if (selectedTabIndex >= 0) {
-            // Back from the standalone tab there is no tab to travel from.
+            // Returning from the standalone Search tab: glide smoothly in from the trailing edge.
             if (lastSelectedTabIndex < 0) {
-                pill.snapTo(selectedTabIndex)
+                pill.enterFrom((tabCount - 1).toDouble(), selectedTabIndex)
             } else {
                 pill.animateTo(selectedTabIndex)
             }
@@ -833,6 +848,12 @@ private fun SharedTransitionScope.ExpandedTabs(
                 animatedVisibilityScope = animatedVisibilityScope,
                 zIndexInOverlay = 1f
             )
+            // Zenith whole-bar jelly swell while the liquid droplet lifts and travels.
+            .graphicsLayer {
+                val swell = if (reduceAnimation) 0f else pill.liftY.coerceAtLeast(0f)
+                scaleX = 1f + 0.03f * swell
+                scaleY = 1f + 0.06f * swell
+            }
     ) {
         // The bar's glass is exported for the lens to refract.
         CompositionLocalProvider(LocalGlassExport provides barGlass) {
@@ -840,25 +861,25 @@ private fun SharedTransitionScope.ExpandedTabs(
                 modifier = Modifier
                     .shadow(
                         shape = shapes.tabBarShape,
-                        elevation = elevations.expandedElevation
+                        elevation = elevations.expandedElevation,
+                        clip = false
                     )
                     .background(
                         color = colors.backgroundColor,
                         shape = shapes.tabBarShape
                     )
-                    .clip(shapes.tabBarShape)
                     .then(tabBarContentModifier())
                     .padding(contentPadding)
-                    .animateContentSize()
             ) {
-                if (showPill && (!glassPill || pill.isFlat)) {
+                if (showPill && (!glassPill || pill.isFlat || pill.flatVisible)) {
                     FlatSelectionPill(
                         color = colors.indicatorColor,
+                        barGlass = barGlass,
                         modifier = Modifier
                             .matchParentSize()
                             .pillPlacement(
                                 center = { pillCenterInRow(pill.position) },
-                                size = { pill.liveSize(restSize, liftedSize) },
+                                size = { pill.flatSize(restSize, liftedSize) },
                             ),
                     )
                 }
@@ -866,24 +887,57 @@ private fun SharedTransitionScope.ExpandedTabs(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(sizes.tabSpacing),
                     modifier = Modifier
+                        .animateContentSize()
                         .fillMaxWidth()
                         .onSizeChanged { rowSize = it }
                         .layerBackdrop(tabRow)
+                        // Lift the liquid droplet immediately when touching the active tab.
+                        .pointerInput(Unit) {
+                            val slop = viewConfiguration.touchSlop
+                            var pending: Job? = null
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (currentSelectedTabIndex < 0 || currentTabStepPx <= 0f) return@awaitEachGesture
+                                pending?.cancel()
+                                val pressedAt = SystemClock.uptimeMillis()
+                                val x = if (currentIsRtl) size.width - down.position.x else down.position.x
+                                val tapped = (x / currentTabStepPx).toInt().coerceIn(0, currentScope.tabs.lastIndex)
+                                pressedTab[0] = tapped
+                                if (tapped != currentSelectedTabIndex) {
+                                    if (pill.isHeld) pill.release(currentSelectedTabIndex)
+                                    return@awaitEachGesture
+                                }
+                                pill.startDrag()
+                                var dragged = false
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    if (abs(change.position.x - down.position.x) > slop) dragged = true
+                                }
+                                val wait = if (!dragged && tapped == currentSelectedTabIndex) {
+                                    (MIN_LIFT_HOLD_MS - (SystemClock.uptimeMillis() - pressedAt)).coerceAtLeast(0L)
+                                } else {
+                                    TAP_SELECT_GRACE_MS
+                                }
+                                pending = coroutineScope.launch {
+                                    if (wait > 0L) delay(wait)
+                                    if (pill.isHeld) pill.release(currentSelectedTabIndex)
+                                }
+                            }
+                        }
                         .pointerInput(Unit) {
                             var totalDrag = 0f
                             var dragStartIndex = currentSelectedTabIndex
                             var direction = 1f
                             var step = 0f
-                            // Decided per drag, not once for the coroutine: on the
-                            // standalone tab there is no pill in this row to pick up,
-                            // but that is no reason to stop listening for good.
                             var holding = false
                             detectHorizontalDragGestures(
                                 onDragStart = {
                                     step = currentTabStepPx
-                                    holding = currentSelectedTabIndex >= 0 && step > 0f
+                                    holding = currentSelectedTabIndex >= 0 && step > 0f &&
+                                        pressedTab[0] == currentSelectedTabIndex
                                     if (!holding) return@detectHorizontalDragGestures
-                                    // In tab order, whichever way the row runs.
                                     direction = if (currentIsRtl) -1f else 1f
                                     totalDrag = 0f
                                     dragStartIndex = currentSelectedTabIndex
@@ -896,22 +950,37 @@ private fun SharedTransitionScope.ExpandedTabs(
                                 onDragEnd = {
                                     if (!holding) return@detectHorizontalDragGestures
                                     holding = false
+                                    val standalone = currentScope.standaloneTab
+                                    val dragMax = currentScope.tabs.lastIndex.toFloat() +
+                                        (if (standalone != null) STANDALONE_DRAG_REACH else 0f)
                                     val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                        .coerceIn(0f, scope.tabs.lastIndex.toFloat())
+                                        .coerceIn(0f, dragMax)
+                                    if (standalone != null &&
+                                        absoluteIndexFloat > currentScope.tabs.lastIndex + 0.5f
+                                    ) {
+                                        pill.release(currentScope.tabs.lastIndex)
+                                        standalone.onClick()
+                                        return@detectHorizontalDragGestures
+                                    }
                                     val newIndex = absoluteIndexFloat.roundToInt()
+                                        .coerceAtMost(currentScope.tabs.lastIndex)
                                     pill.release(newIndex)
                                     if (newIndex != currentSelectedTabIndex) {
-                                        scope.tabs[newIndex].onClick()
+                                        currentScope.tabs[newIndex].onClick()
                                     }
                                 },
                                 onHorizontalDrag = { _, delta ->
                                     if (!holding) return@detectHorizontalDragGestures
                                     totalDrag += delta * direction
-                                    val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                        .coerceIn(0f, scope.tabs.lastIndex.toFloat())
+                                    val dragMax = currentScope.tabs.lastIndex.toFloat() +
+                                        (if (currentScope.standaloneTab != null) STANDALONE_DRAG_REACH else 0f)
+                                    val rawIndex = dragStartIndex + totalDrag / step
+                                    val absoluteIndexFloat = rawIndex.coerceIn(0f, dragMax)
+                                    pill.pullOver(rubberOvershoot(rawIndex - absoluteIndexFloat))
                                     pill.dragTo(absoluteIndexFloat)
 
                                     val approximateTab = absoluteIndexFloat.roundToInt()
+                                        .coerceAtMost(currentScope.tabs.lastIndex)
                                     if (approximateTab != lastHapticTab) {
                                         haptics.play(Haptic.Tick)
                                         lastHapticTab = approximateTab
@@ -988,12 +1057,26 @@ private fun SharedTransitionScope.ExpandedTabs(
                 modifier = Modifier
                     .matchParentSize()
                     .pillPlacement(
-                        center = { pillCenterInRow(pill.position) + Offset(padLeftPx, padTopPx) },
+                        center = {
+                            pillCenterInRow(pill.position) +
+                                Offset(padLeftPx + overShiftPx(), padTopPx)
+                        },
                         size = { pill.liveSize(restSize, liftedSize) },
                     ),
             )
         }
     }
+}
+
+private const val MIN_LIFT_HOLD_MS = 140L
+private const val TAP_SELECT_GRACE_MS = 80L
+private const val STANDALONE_DRAG_REACH = 0.85f
+
+/** Damped rubber-band pull past the first or last tab (Zenith). */
+private fun rubberOvershoot(excess: Float): Float {
+    val mag = abs(excess)
+    if (mag <= 0.001f) return 0f
+    return sign(excess) * (mag / (1f + mag * 1.8f)) * 0.45f
 }
 
 @Composable

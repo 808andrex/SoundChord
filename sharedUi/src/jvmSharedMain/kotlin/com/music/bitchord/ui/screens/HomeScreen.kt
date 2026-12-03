@@ -12,6 +12,8 @@ import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.platform.LocalDensity
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1843,6 +1845,16 @@ fun VideoShelfCard(
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     placeholderColor: Color = MaterialTheme.colorScheme.surfaceVariant,
 ) {
+    val context = LocalPlatformContext.current
+    val videoImageRequest = remember(item.thumbnailUrl, context) {
+        item.thumbnailUrl?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .memoryCacheKey(url)
+                .diskCacheKey(url)
+                .build()
+        }
+    }
     val cardToken = remember { Any() }
     val openCard = rememberCoverTap(item.browseId ?: item.videoId, cardToken, onClick)
     Column(
@@ -1860,9 +1872,9 @@ fun VideoShelfCard(
                 .background(placeholderColor),
         ) {
             AsyncImage(
-                // Video stills are not resizable googleusercontent art; the
-                // largest the row listed is already about card size.
-                model = item.thumbnailUrl,
+                // Video stills are not resizable googleusercontent art; explicit cache keys
+                // prevent reloading when scrolling vertically past carousels.
+                model = videoImageRequest ?: item.thumbnailUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -2049,6 +2061,17 @@ internal fun ShelfCard(
                 icon = Icons.Rounded.Storage,
             )
             else -> {
+                val context = LocalPlatformContext.current
+                val artUrl = remember(item.thumbnailUrl) { item.thumbnailUrl.artworkAt(CARD_ART_PX) }
+                val artRequest = remember(artUrl, context) {
+                    artUrl?.let { url ->
+                        ImageRequest.Builder(context)
+                            .data(url)
+                            .memoryCacheKey(url)
+                            .diskCacheKey(url)
+                            .build()
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2059,7 +2082,7 @@ internal fun ShelfCard(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     AsyncImage(
-                        model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                        model = artRequest ?: artUrl,
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

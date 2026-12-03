@@ -901,23 +901,43 @@ internal fun AppNavigationHost(
                 (target !is AppDestination.Release || !states.detailStack.any { it.browseId == initial.browseId })
             val pushingRelease = target is AppDestination.Release && !poppingRelease
 
-            if (tabSwap || libraryShowAllSwap) {
+            if (tabSwap) {
+                if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS && !visualConfig.reduceMotion) {
+                    // Fluid 160ms GPU crossfade synchronized with the liquid droplet pill glide.
+                    (fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(140, easing = FastOutSlowInEasing))).apply {
+                        targetContentZIndex = 1f
+                    }
+                } else {
+                    (EnterTransition.None togetherWith ExitTransition.None).apply {
+                        targetContentZIndex = 1f
+                    }
+                }
+            } else if (libraryShowAllSwap) {
                 (EnterTransition.None togetherWith ExitTransition.None).apply {
                     targetContentZIndex = 1f
                 }
             } else if (pushingRelease) {
-                // Entering a playlist/album/artist/mix: the release page arrives fully opaque immediately
-                // so the underlying screen never ghosts through behind the buttons. The header
-                // cover flies in while title, credits, action capsules and track list stagger in via enterReveal.
-                (EnterTransition.None togetherWith fadeOut(tween(160))).apply {
-                    targetContentZIndex = 1f
+                if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+                    // Zenith-style smooth atmospheric arrival: the full-bleed hero + gradient wash
+                    // fade in cleanly from frame 0 without a floating square double-jump over skeleton.
+                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(200))).apply {
+                        targetContentZIndex = 1f
+                    }
+                } else {
+                    (EnterTransition.None togetherWith fadeOut(tween(160))).apply {
+                        targetContentZIndex = 1f
+                    }
                 }
             } else if (poppingRelease) {
-                // Leaving a playlist/album/artist/mix back to previous screen (popBackStack):
-                // keep the outgoing release on top (targetContentZIndex = 0f) so the cover
-                // contracts smoothly back into its card on top of the underlying screen.
-                (fadeIn(tween(280)) togetherWith fadeOut(tween(560, easing = FastOutLinearInEasing))).apply {
-                    targetContentZIndex = 0f
+                if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+                    (fadeIn(tween(220)) togetherWith fadeOut(tween(240, easing = FastOutLinearInEasing))).apply {
+                        targetContentZIndex = 0f
+                    }
+                } else {
+                    (fadeIn(tween(280)) togetherWith fadeOut(tween(560, easing = FastOutLinearInEasing))).apply {
+                        targetContentZIndex = 0f
+                    }
                 }
             } else if (pushingSettings) {
                 // iOS-style push animation when navigating into Settings sub-screens
@@ -948,16 +968,15 @@ internal fun AppNavigationHost(
                 },
             )
             .then(
-                if (visualConfig.isLiquidGlass) {
+                if (visualConfig.isLiquidGlass && visualConfig.glassChromeEnabled && glassActive && glassSamplesBackdrop) {
+                    Modifier.layerBackdrop(appBackdrop)
+                } else {
                     Modifier
-                        .then(
-                            if (visualConfig.glassChromeEnabled && glassActive && glassSamplesBackdrop) {
-                                Modifier.layerBackdrop(appBackdrop)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .nestedScroll(navBarScroll)
+                },
+            )
+            .then(
+                if (visualConfig.isLiquidGlass) {
+                    Modifier.nestedScroll(navBarScroll)
                 } else {
                     Modifier
                 },

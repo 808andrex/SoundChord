@@ -194,7 +194,7 @@ fun Modifier.opticalGlassBackdropSurface(
         }
     }
 
-    val baseSurface = if (visualConfig.glassChromeEnabled && isGlassSupported()) {
+    if (visualConfig.glassChromeEnabled && isGlassSupported()) {
         val backdrop = LocalAppBackdrop.current
         val resolution = clarity.resolutionScale.coerceIn(0.25f, 0.80f)
         val baseBlurDp = when (preset) {
@@ -227,7 +227,10 @@ fun Modifier.opticalGlassBackdropSurface(
             color = Color.White.copy(alpha = if (dark) 0.12f else 0.28f),
         )
 
-        this.drawBackdrop(
+        // Single unified optical backdrop pass (refraction, blur, specular bevel, inner glow,
+        // and outer shadow) — never stack a second opticalLiquidGlassLens draw pass on top,
+        // which would clip the drop shadow and cause double-layer compositing flicker on drag.
+        return this.drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
@@ -262,42 +265,40 @@ fun Modifier.opticalGlassBackdropSurface(
             exportedBackdrop = exportedBackdrop,
             backdropScale = resolution,
         )
-    } else {
-        // Lightweight Android 10–11 fallback: zero RenderEffect crash, crisp translucent crystal glaze
-        val fallbackShadow = if (castShadow) {
-            Modifier.shadow(
-                elevation = lerp(8f, 15f, liftProgress).dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (dark) 0.40f else 0.16f),
-                spotColor = Color.Black.copy(alpha = if (dark) 0.40f else 0.16f),
-            )
-        } else {
-            Modifier
-        }
-        val hazeModifier = if (hazeState != null) {
-            Modifier.optimizedHazeEffect(
-                state = hazeState,
-                style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.surface),
-            )
-        } else {
-            Modifier
-        }
-        this
-            .then(fallbackShadow)
-            .clip(shape)
-            .then(hazeModifier)
-            .background(surfaceTint, shape)
     }
 
-    // Layer sharedUi dual-state specular highlights + soft internal rim depth
-    return baseSurface.opticalLiquidGlassLens(
-        shape = shape,
-        preset = preset,
-        refractionScale = refractionScale,
-        isLifted = lifted,
-        tintOverride = Color.Transparent,
-        enableRuntimeLens = false,
-    )
+    // Lightweight Android 10–11 fallback: zero RenderEffect crash, crisp translucent crystal glaze
+    val fallbackShadow = if (castShadow) {
+        Modifier.shadow(
+            elevation = lerp(8f, 15f, liftProgress).dp,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (dark) 0.40f else 0.16f),
+            spotColor = Color.Black.copy(alpha = if (dark) 0.40f else 0.16f),
+        )
+    } else {
+        Modifier
+    }
+    val hazeModifier = if (hazeState != null) {
+        Modifier.optimizedHazeEffect(
+            state = hazeState,
+            style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.surface),
+        )
+    } else {
+        Modifier
+    }
+    return this
+        .then(fallbackShadow)
+        .clip(shape)
+        .then(hazeModifier)
+        .background(surfaceTint, shape)
+        .opticalLiquidGlassLens(
+            shape = shape,
+            preset = preset,
+            refractionScale = refractionScale,
+            isLifted = lifted,
+            tintOverride = Color.Transparent,
+            enableRuntimeLens = false,
+        )
 }
 
 /**
@@ -341,7 +342,8 @@ fun OpticalGlassBottomBar(
 
     val haptics = rememberHaptics()
     val density = LocalDensity.current
-    val isInline = scrollConnection.isInline
+    // Scroll-collapse disabled per v1.3.2 bottom bar restoration: always keep full 5-tab bar.
+    val isInline = false
     val reduceMotion = visualConfig.reduceMotion
 
     // Zenith rubber-pull anticipation when morphing between expanded and scroll-collapsed states
@@ -462,7 +464,19 @@ fun OpticalGlassBottomBar(
                         hazeState = hazeState,
                         onTabSelected = onTabSelected,
                         onActiveTabTap = onActiveTabTap,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                if (dock != null && !reduceMotion) {
+                                    val open = dock.openFraction().coerceIn(0f, 1f)
+                                    val barT = (open / 0.36f).coerceIn(0f, 1f)
+                                    alpha = 1f - barT
+                                    translationY = 36.dp.toPx() * barT
+                                    val s = lerp(1f, 0.94f, barT)
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            },
                     )
                 }
             }
@@ -1076,9 +1090,18 @@ private fun OpticalFloatingMiniPlayer(
                 onBlocked = onBlockedControl,
             )
             .graphicsLayer {
-                val factor = if (dock?.attached == true) 1f else pressScale
-                scaleX = factor
-                scaleY = factor
+                if (dock != null && !visualConfig.reduceMotion) {
+                    val open = dock.openFraction().coerceIn(0f, 1f)
+                    val morphT = (open / 0.28f).coerceIn(0f, 1f)
+                    alpha = 1f - morphT
+                    translationY = -14.dp.toPx() * morphT
+                    scaleX = lerp(pressScale, 1.04f, morphT)
+                    scaleY = lerp(pressScale, 1.06f, morphT)
+                } else {
+                    val factor = if (dock?.attached == true) 1f else pressScale
+                    scaleX = factor
+                    scaleY = factor
+                }
             }
             .opticalGlassBackdropSurface(
                 shape = pillShape,

@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
-import com.music.bitchord.ui.components.staggeredEntrance
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +44,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -472,10 +472,16 @@ fun LibraryGridPage(
     // immediately rather than waiting for the row underneath to be revisited.
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val librarySort by AppUi.host.librarySort.collectAsStateWithLifecycle()
-    val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
-    val uniqueItems = remember(sortedShelf.items) {
-        sortedShelf.items.distinctBy { it.browseId ?: it.title }
+    val sortedShelf = remember(shelf, pinnedPlaylists, librarySort) {
+        shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
     }
+    val uniqueItems = remember(sortedShelf.items) {
+        sortedShelf.items.distinctBy { it.browseId ?: "${it.title}_${it.subtitle}" }
+    }
+    val pinnedSet = remember(pinnedPlaylists) { pinnedPlaylists.toSet() }
+    val latestOnItemClick by rememberUpdatedState(onItemClick)
+    val latestOnItemLongPress by rememberUpdatedState(onItemLongPress)
+
     PullToRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
@@ -505,31 +511,29 @@ fun LibraryGridPage(
                     modifier = Modifier.padding(horizontal = PAGE_GUTTER),
                 ) {
                     if (onNewPlaylist != null) {
-                        item(key = "leading") {
+                        item(key = "leading", contentType = "library_leading_card") {
                             NewShelfCard(
                                 icon = BitChordIcons.Plus,
                                 label = stringResource(Res.string.new_playlist),
                                 subtitle = stringResource(Res.string.saved_to_youtube_music),
                                 onClick = onNewPlaylist,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .staggeredEntrance(0),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
                     itemsIndexed(
                         items = uniqueItems,
-                        key = { _, item -> item.browseId ?: item.title },
+                        key = { _, item -> item.browseId ?: "${item.title}_${item.subtitle}" },
                         contentType = { _, _ -> "library_grid_card" },
-                    ) { index, item ->
+                    ) { _, item ->
+                        val onCardClick = remember(item) { { latestOnItemClick(item) } }
+                        val onCardLongPress = remember(item) { { latestOnItemLongPress(item) } }
                         ShelfCard(
                             item = item,
-                            onClick = { onItemClick(item) },
-                            onLongPress = { onItemLongPress(item) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .staggeredEntrance(if (onNewPlaylist != null) index + 1 else index),
-                            isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                            onClick = onCardClick,
+                            onLongPress = onCardLongPress,
+                            modifier = Modifier.fillMaxWidth(),
+                            isPinned = item.browseId != null && item.browseId in pinnedSet,
                         )
                     }
                 }

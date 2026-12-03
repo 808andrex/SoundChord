@@ -1023,8 +1023,8 @@ object ListeningStats {
     /** How far down the artist chart a page opening will send lookups for. */
     private const val ARTISTS_TO_RESOLVE = 20
 
-    /** Three years, which is longer than "all time" means to most people. */
-    private const val KEEP_MONTHS = 36
+    /** Ten years of monthly buckets so long-term/imported history is preserved. */
+    private const val KEEP_MONTHS = 120
 
     /**
      * Per-month caps. Generous enough that nobody reaches them by listening,

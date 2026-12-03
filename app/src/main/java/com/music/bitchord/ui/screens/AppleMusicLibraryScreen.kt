@@ -296,6 +296,8 @@ private fun LikedMusicGridCard(
             ImageRequest.Builder(context)
                 .data(uri)
                 .size(RECENT_CARD_COIL_SIZE)
+                .memoryCacheKey("am_liked_$uri")
+                .diskCacheKey("am_liked_$uri")
                 .build()
         }
     }
@@ -372,6 +374,8 @@ private fun RecentlyAddedGridCard(
                 ImageRequest.Builder(context)
                     .data(resolvedUrl)
                     .size(RECENT_CARD_COIL_SIZE)
+                    .memoryCacheKey(resolvedUrl)
+                    .diskCacheKey(resolvedUrl)
                     .build()
             }
     }

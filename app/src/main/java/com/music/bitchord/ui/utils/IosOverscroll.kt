@@ -25,6 +25,7 @@ import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -53,12 +54,25 @@ private fun rubberBand(rawDistance: Float, containerPx: Float): Float {
 }
 
 /**
+ * An [OverscrollEffect] that exposes the current downward rubber-band pull distance
+ * (ported from Zenith) so top-anchored heroes can counter-translate and zoom cleanly
+ * without ever detaching from `top = 0.dp`.
+ */
+interface PullDownOverscrollEffect : OverscrollEffect {
+    /** Pixels the content sits below its resting place; 0 when idle or pushed up. Snapshot-observable. */
+    val pullDownPx: Float
+}
+
+/**
  * An iOS-style overscroll effect for Compose scroll containers.
  *
  * It replaces Android's stretch/glow with a UIScrollView-like rubber band during a
  * drag, then critically damps the content back to its resting position on release.
  */
-private class IosOverscrollEffect : OverscrollEffect {
+private class IosOverscrollEffect(
+    /** Downward pull ceiling in px; 0 uses container height. */
+    private val maxPullDownPx: Float = 0f,
+) : PullDownOverscrollEffect {
     private val rawPullX = mutableFloatStateOf(0f)
     private val rawPullY = mutableFloatStateOf(0f)
     private var containerWidthPx = 0f
@@ -162,9 +176,21 @@ private class IosOverscrollEffect : OverscrollEffect {
         }
     }
 
+    private fun currentOffsetY(): Float {
+        val raw = rawPullY.floatValue
+        return if (maxPullDownPx > 0f && raw > 0f) {
+            rubberBand(raw, maxPullDownPx * rubberBandConstant)
+        } else {
+            rubberBand(raw, containerHeightPx)
+        }
+    }
+
+    override val pullDownPx: Float
+        get() = currentOffsetY().coerceAtLeast(0f)
+
     override val node: DelegatableNode = IosOverscrollNode(
         offsetX = { rubberBand(rawPullX.floatValue, containerWidthPx) },
-        offsetY = { rubberBand(rawPullY.floatValue, containerHeightPx) },
+        offsetY = { currentOffsetY() },
         onMeasured = { width, height ->
             containerWidthPx = width
             containerHeightPx = height
@@ -213,4 +239,16 @@ fun rememberIosOverscrollFactory(): OverscrollFactory {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     return remember(density, scope) { IosOverscrollFactory(density, scope) }
+}
+
+/**
+ * Provides an iOS-style overscroll effect whose downward pull is bounded by [maxPullDown]
+ * and exposed via [PullDownOverscrollEffect.pullDownPx] for elastic top-anchored hero zoom.
+ */
+@Composable
+fun rememberIosOverscrollEffect(maxPullDown: Dp): PullDownOverscrollEffect {
+    val density = LocalDensity.current
+    return remember(density, maxPullDown) {
+        IosOverscrollEffect(with(density) { maxPullDown.toPx() })
+    }
 }

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -187,10 +188,11 @@ fun FloatingBottomBar(
     onActiveTabTap: () -> Unit = {},
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
     val pillShape = RoundedCornerShape(percent = 50)
     val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useGlass = visualConfig.glassChromeEnabled
+    val useGlass = isLiquidGlass && visualConfig.glassChromeEnabled && isGlassSupported()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val accentSetting by AppSettings.accentColor.collectAsStateWithLifecycle()
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -260,31 +262,66 @@ fun FloatingBottomBar(
             .padding(horizontal = NAV_BAR_GUTTER)
             .padding(bottom = NAV_BAR_LIFT)
             .fillMaxWidth()
-            .clip(pillShape)
             .then(
                 if (!visualConfig.blurEnabled) {
-                    Modifier.background(visualConfig.solidBarSurface)
+                    Modifier
+                        .clip(pillShape)
+                        .background(visualConfig.solidBarSurface)
+                        .border(0.5.dp, visualConfig.solidBarBorder, pillShape)
                 } else if (reduceDynamicBlur) {
-                    Modifier.background(container)
+                    Modifier
+                        .clip(pillShape)
+                        .background(container)
+                        .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, pillShape)
                 } else if (useGlass) {
-                    Modifier.liquidGlass(shape = pillShape)
+                    Modifier.zenithGlassBarSurface(shape = pillShape)
+                } else if (isLiquidGlass) {
+                    Modifier
+                        .clip(pillShape)
+                        .optimizedHazeEffect(
+                            state = hazeState,
+                            style = HazeMaterials.regular(container),
+                        )
+                        .opticalLiquidGlassLens(
+                            shape = pillShape,
+                            preset = OpticalLensPreset.FLOATING_BAR,
+                            enableRuntimeLens = false,
+                        )
                 } else {
-                    Modifier.optimizedHazeEffect(
-                        state = hazeState,
-                        style = HazeMaterials.regular(container),
-                    )
+                    Modifier
+                        .clip(pillShape)
+                        .optimizedHazeEffect(
+                            state = hazeState,
+                            style = HazeMaterials.regular(container),
+                        )
+                        .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, pillShape)
                 },
-            )
-            .border(
-                width = if (!visualConfig.blurEnabled) 0.5.dp else GLASS_EDGE_WIDTH,
-                color = if (!visualConfig.blurEnabled) visualConfig.solidBarBorder else GLASS_EDGE_COLOR,
-                shape = pillShape,
             )
             .padding(horizontal = PILL_INSET, vertical = PILL_INSET),
     ) {
         if (tabWidthPx > 0f) {
+            val pillSurface = if (isLiquidGlass && visualConfig.blurEnabled && !reduceDynamicBlur) {
+                Modifier
+                    .clip(pillShape)
+                    .background(
+                        MaterialTheme.colorScheme.primary.copy(
+                            alpha = if (visualConfig.darkTheme) 0.22f else 0.16f,
+                        ),
+                    )
+                    .opticalLiquidGlassLens(
+                        shape = pillShape,
+                        preset = OpticalLensPreset.SELECTION_PILL,
+                        isLifted = lag > 0.08f,
+                        enableRuntimeLens = false,
+                    )
+            } else {
+                Modifier
+                    .clip(pillShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            }
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterStart)
                     .width(with(density) { tabWidthPx.toDp() })
                     .height(with(density) { rowSize.height.toDp() })
                     .graphicsLayer {
@@ -297,8 +334,7 @@ fun FloatingBottomBar(
                         scaleX = 1f + lag * STRETCH
                         scaleY = 1f - lag * STRETCH * SQUASH
                     }
-                    .clip(pillShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .then(pillSurface),
             )
         }
 

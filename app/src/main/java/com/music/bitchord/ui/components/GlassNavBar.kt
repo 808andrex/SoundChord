@@ -149,9 +149,10 @@ fun GlassNavBar(
     val standaloneIndex = tabs.lastIndex
 
     // A factory, not a value — see the note in FloatingTabBar's header. Each of
-    // the three surfaces gets its own glass modifier and so its own shape cache.
-    // The theme's own glass tint, as the liquid top bar has it — no white wash.
-    val glassSurface: @Composable () -> Modifier = { Modifier.liquidGlass(shape = pillShape) }
+    // the three surfaces gets its own Zenith-calibrated crystal glass surface
+    // (smoked translucency, top/bottom beveled specular rim, curved perimeter
+    // refraction) while keeping BitChord's exact layout and motion untouched.
+    val glassSurface: @Composable () -> Modifier = { Modifier.zenithGlassBarSurface(shape = pillShape) }
 
     FloatingTabBar(
         selectedTabKey = selectedIndex,
@@ -207,7 +208,11 @@ fun GlassNavBar(
         colors = FloatingTabBarDefaults.colors(
             backgroundColor = Color.Transparent,
             accessoryBackgroundColor = Color.Transparent,
-            indicatorColor = glassIndicatorColor(),
+            indicatorColor = if (isDarkGlass) {
+                lerp(Color.Black, selectedColor, 0.22f).copy(alpha = 0.34f)
+            } else {
+                lerp(Color.White, selectedColor, 0.14f).copy(alpha = 0.68f)
+            },
         ),
         // Flat, because the glass is not. Every surface here already draws its
         // own [Shadow.Default] as part of the backdrop pass, and the library's

@@ -22,6 +22,8 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.semantics.Role
 import com.music.bitchord.ui.theme.AppVisualTheme
@@ -70,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -183,6 +187,13 @@ fun FrostedTopBar(
     trailingTitle: String? = null,
     /** Draws a persistent, centered title between the back control and trailing actions. */
     centeredTitle: Boolean = false,
+    /**
+     * Zenith-style floating title beside the circular glass back button that fades in
+     * smoothly while scrolling down an album/playlist under [AppVisualTheme.LIQUID_GLASS].
+     */
+    floatingTitle: String? = null,
+    /** Lambda read inside `graphicsLayer` so scroll alpha updates never recompose callers. */
+    floatingTitleAlpha: () -> Float = { 1f },
     onBack: (() -> Unit)? = null,
     refreshing: Boolean = false,
     // A lambda, not a value: the drag changes every frame, and reading it in
@@ -199,8 +210,10 @@ fun FrostedTopBar(
     actions: @Composable () -> Unit = {},
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
+    val density = LocalDensity.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useFloatingChrome = artworkPageChrome || visualConfig.glassChromeEnabled
+    var trailingActionsWidthPx by remember { mutableIntStateOf(0) }
     val titleAlpha by animateFloatAsState(
         targetValue = if (scrolled() || trailingTitle != null) 1f else 0f,
         animationSpec = tween(220),
@@ -334,6 +347,29 @@ fun FrostedTopBar(
                     }
                 }
             }
+            if (onBack != null &&
+                useFloatingChrome &&
+                !centeredTitle &&
+                visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS &&
+                floatingTitle != null
+            ) {
+                val trailingClearance = if (trailingActionsWidthPx > 0) {
+                    with(density) { trailingActionsWidthPx.toDp() } + ACCESSORY_GAP
+                } else {
+                    BAR_GUTTER + 128.dp
+                }
+                ArtworkPageTitle(
+                    text = floatingTitle,
+                    alphaProvider = floatingTitleAlpha,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxWidth()
+                        .padding(
+                            start = BAR_GUTTER + TOP_CONTROL_SIZE + ACCESSORY_GAP,
+                            end = trailingClearance,
+                        ),
+                )
+            }
             // No wordmark at the leading end: the root tabs carry it above
             // their large heading instead (LargePageTitle in :sharedUi).
             // The accessory takes everything from the leading gutter up to the
@@ -343,6 +379,7 @@ fun FrostedTopBar(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .then(if (accessory != null) Modifier.fillMaxWidth().padding(start = edge) else Modifier)
+                    .onSizeChanged { if (accessory == null) trailingActionsWidthPx = it.width }
                     // The page's gutter (the navbar keeps Apple's wider one);
                     // the pill's inset below is internal padding around the
                     // icons, not extra margin.
@@ -453,6 +490,46 @@ private fun ArtworkPageBackButton(
             SfIcons.ArrowBack,
             contentDescription = stringResource(R.string.back),
             tint = contentColor,
+        )
+    }
+}
+
+/** Zenith-style floating bar title beside the circular back button, driven in `graphicsLayer`. */
+@Composable
+private fun ArtworkPageTitle(
+    text: String,
+    alphaProvider: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val contentColor = if (visualConfig.glassChromeEnabled) {
+        glassContentColor()
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer {
+                val a = alphaProvider().coerceIn(0f, 1f)
+                alpha = a
+                translationY = (1f - a) * 6.dp.toPx()
+            }
+            .height(40.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
         )
     }
 }

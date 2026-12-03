@@ -12,25 +12,27 @@
 package com.music.bitchord.ui.components.floatingtabbar
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
@@ -41,441 +43,288 @@ import com.music.bitchord.ui.components.LocalAppBackdrop
 import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
 import com.music.bitchord.ui.components.backdrop.drawBackdrop
+import com.music.bitchord.ui.components.backdrop.effects.blur
+import com.music.bitchord.ui.components.backdrop.effects.colorControls
 import com.music.bitchord.ui.components.backdrop.effects.lens
 import com.music.bitchord.ui.components.backdrop.highlight.Highlight
+import com.music.bitchord.ui.components.backdrop.shadow.InnerShadow
 import com.music.bitchord.ui.components.backdrop.shadow.Shadow
+import com.music.bitchord.ui.components.glassContentColor
+import com.music.bitchord.ui.components.isGlassSupported
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.sign
 
-/** How much taller than the bar the pill stands while it is lifted. */
-internal val PILL_GROW_HEIGHT = 9.dp
+/** How much taller than the bar the pill stands while it is lifted (Zenith calibrated). */
+internal val PILL_GROW_HEIGHT = 17.dp
 
 /**
- * The selection pill's physics, owned by the tab bar and handed to whichever
- * pill is drawing it.
+ * Zenith's liquid droplet / jelly physics for the active-tab glass selection pill.
  *
- * A tap lifts the pill at once — it inflates past the bar on two
- * under-damped springs, one per axis, so it overshoots its raised size and
- * rebounds — and it stays up for the whole journey. The travel is its own
- * spring. Only once the pill has landed ([HANDOVER_START] of the way there) is
- * the lift released, so it deflates where it stands, dipping a little under
- * its resting size and coming back. A drag is the same lift held open by a
- * finger.
- *
- * Along the way the pill's drawn position is sampled every frame and
- * differentiated twice: it stretches wide and flat as it launches, squashes
- * narrow and tall as it brakes, and is undeformed at constant speed. A travel
- * keeps one sense of that deformation for the whole trip, keyed to where it is
- * going; a finger keeps the raw force.
- *
- * The glass is a third, much faster spring, so the pill reads as glass almost
- * as soon as it is touched, and sheds it ([glassPresence]) from the landing
- * while the size is still settling. Once nothing is left to see, [isFlat]
- * flips and the plain pill takes over — two identical pictures, so there is
- * nothing to cross-fade.
- *
- * Positions are in tab steps: `0` is the first tab, `1` the second.
+ * Pure Compose [Animatable] springs:
+ * - Position travels continuously with an elastic spring (`dampingRatio = 0.86f, stiffness = 560f`)
+ *   so tapping any tab glides visibly across the bar instead of snapping.
+ * - Width & height lift on under-damped springs (`0.6f / 250f` across, `0.7f / 250f` down)
+ *   producing an organic jelly swell on takeoff and bouncy settle on landing.
+ * - Velocity-driven horizontal stretch + vertical counter-squash deforms the droplet smoothly
+ *   in transit, plus rubber-band stretch (`overAnim`) when dragged past the ends.
+ * - Seamless crossfade (`blurMix` / `flatVisible`) between the lifted lens and resting pill.
  */
 @Stable
 internal class GlassPillMotion(
     private val scope: CoroutineScope,
     initialIndex: Int,
 ) {
+    private val valueSpec = spring<Float>(dampingRatio = 0.86f, stiffness = 560f, visibilityThreshold = 0.001f)
+    private val pressSpec = spring<Float>(dampingRatio = 1f, stiffness = 900f, visibilityThreshold = 0.001f)
+    private val liftXSpec = spring<Float>(dampingRatio = 0.6f, stiffness = 250f, visibilityThreshold = 0.001f)
+    private val liftYSpec = spring<Float>(dampingRatio = 0.7f, stiffness = 250f, visibilityThreshold = 0.001f)
+    private val stretchSpec = spring<Float>(dampingRatio = 0.5f, stiffness = 300f, visibilityThreshold = 0.05f)
+    private val overSpec = spring<Float>(dampingRatio = 0.45f, stiffness = 320f, visibilityThreshold = 0.001f)
+
+    private val valueAnim = Animatable(initialIndex.toFloat(), 0.001f)
+    private val pressAnim = Animatable(0f, 0.001f)
+    private val liftXAnim = Animatable(0f, 0.001f)
+    private val liftYAnim = Animatable(0f, 0.001f)
+    private val stretchAnim = Animatable(0f, 0.05f)
+    private val overAnim = Animatable(0f, 0.001f)
+
+    private var held = false
+    private var liftJob: Job? = null
+    private var dropJob: Job? = null
+    private var settleJob: Job? = null
+    private var lastDragPos = 0f
+    private var lastDragNs = 0L
+
     /** Where the pill is drawn, in tab steps. */
-    var position by mutableFloatStateOf(initialIndex.toFloat())
-        private set
+    val position: Float get() = valueAnim.value
 
     /** The width lift, `0` at rest and `1` at the raised size; overshoots both. */
-    var liftX by mutableFloatStateOf(0f)
-        private set
+    val liftX: Float get() = liftXAnim.value
 
     /** The height lift; see [liftX]. */
-    var liftY by mutableFloatStateOf(0f)
-        private set
+    val liftY: Float get() = liftYAnim.value
 
-    /** How much of the material is on, `0`..`1`. */
-    var material by mutableFloatStateOf(0f)
-        private set
+    /** Rubber-band pull past either end of the bar, in tab steps. */
+    val over: Float get() = overAnim.value
 
-    /** Acceleration squash: width scales by `1 + this`, height by `1 - this`. */
-    var deviation by mutableFloatStateOf(0f)
-        private set
+    /** Pull past the ends while a finger drags beyond the first/last tab. */
+    fun pullOver(value: Float) {
+        if (reduceMotion) return
+        scope.launch { overAnim.snapTo(value) }
+    }
 
-    /** How much of the pill still reads as glass, `1` lifted to `0` flat. */
-    var glassPresence by mutableFloatStateOf(0f)
-        private set
+    private fun releaseOver() {
+        scope.launch { overAnim.animateTo(0f, overSpec) }
+    }
 
-    /**
-     * True when there is nothing left in the pill but a flat fill at rest size,
-     * where the plain pill draws exactly the same picture.
-     */
+    /** How much of the glass is on, `0`..`1`: quick with the press, gone only as the pill shrinks back. */
+    val material: Float
+        get() = maxOf(pressAnim.value, (liftXAnim.value + liftYAnim.value) / 2f).coerceIn(0f, 1f)
+
+    /** How much of the pill still reads as lifted glass. */
+    val glassPresence: Float get() = material
+
+    /** How much of the resting pill shows through (`1` at rest, `0` when fully lifted). */
+    val blurMix: Float get() = 1f - material
+
+    /** Current speed stretch: width scales by `1 + this`, height by `1 - this / 3`. */
+    val deviation: Float get() = stretch()
+
+    /** True when nothing is left but the resting pill at rest size. */
     var isFlat by mutableStateOf(true)
+        private set
+
+    /** Discrete: false only while the lifted lens is fully up and the resting pill underneath isn't needed. */
+    var flatVisible by mutableStateOf(true)
         private set
 
     /** The tab the pill is headed for. */
     var index: Int = initialIndex
         private set
 
-    /** One tab step in dp, which the squash model samples the pill's travel in. */
+    /** A finger is holding the pill up: a press or a drag that has not been released yet. */
+    val isHeld: Boolean get() = held
+
+    /** One tab step in dp. */
     var stepDp: Float = 0f
 
     /** "Reduce animation": every move lands at once, with no lift. */
     var reduceMotion: Boolean = false
 
-    private var travelPos = initialIndex.toDouble()
-    private var travelVel = 0.0
-    private var travelTarget = travelPos
-    private var travelFrom = travelPos
-    private var travelActive = false
-
-    private var lifted = false
-    private var liftXPos = 0.0
-    private var liftXVel = 0.0
-    private var liftYPos = 0.0
-    private var liftYVel = 0.0
-    private var liftPos = 0.0
-    private var liftVel = 0.0
-
-    private var dragging = false
-    private var dragTarget = 0.0
-    private var dragFollow = 0.0
-
-    private var travelSign = 0.0
-    private var travelSignEased = 0.0
-    private var handover = 1.0
-    private var squash = 0.0
-    private val squashModel = PillSquashModel()
-
-    private var running = false
-
     /** A tab was chosen: travel there, lifted. Re-choosing the current tab is a no-op. */
     fun animateTo(next: Int) {
-        if (next == index) return
+        if (next == index && !held) {
+            val settling = settleJob?.isActive == true || dropJob?.isActive == true
+            val atRest = abs(valueAnim.value - next) < 0.001f && isFlat
+            if (settling || atRest) return
+        }
         if (reduceMotion) {
             snapTo(next)
             return
         }
         index = next
-        travelActive = true
-        lifted = true
-        // Retarget from wherever the pill is; the spring keeps its velocity.
-        travelFrom = travelPos
-        travelTarget = next.toDouble()
-        travelSign = signOfTravel(travelTarget - travelFrom)
-        isFlat = false
-        start()
+        held = false
+        settleTo(next.toFloat(), null)
     }
 
     /** Place the pill on [target] at rest, with no travel and no lift. */
     fun snapTo(target: Int) {
         index = target
-        travelPos = target.toDouble()
-        travelTarget = travelPos
-        travelFrom = travelPos
-        travelVel = 0.0
-        travelActive = false
-        dragging = false
-        lifted = false
-        liftXPos = 0.0; liftXVel = 0.0
-        liftYPos = 0.0; liftYVel = 0.0
-        liftPos = 0.0; liftVel = 0.0
-        handover = 1.0
-        squash = 0.0
-        squashModel.stop()
-        travelSign = 0.0
-        travelSignEased = 0.0
-        publish()
-        isFlat = true
+        held = false
+        settleJob?.cancel()
+        liftJob?.cancel()
+        dropJob?.cancel()
+        scope.launch {
+            valueAnim.snapTo(target.toFloat())
+            pressAnim.snapTo(0f)
+            liftXAnim.snapTo(0f)
+            liftYAnim.snapTo(0f)
+            stretchAnim.snapTo(0f)
+            overAnim.snapTo(0f)
+            flatVisible = true
+            isFlat = true
+        }
     }
 
-    /** A finger has picked the pill up where it stands. */
-    fun startDrag() {
-        dragging = true
-        travelActive = false
-        lifted = !reduceMotion
-        // The hand takes the deformation back off the travel.
-        travelSign = 0.0
-        dragFollow = travelPos
-        dragTarget = travelPos
-        travelVel = 0.0
-        isFlat = false
-        start()
-    }
-
-    /** The finger is over [position] tab steps. */
-    fun dragTo(position: Float) {
-        if (dragging) dragTarget = position.toDouble()
-    }
-
-    /**
-     * The finger let go and the pill is to settle on [next]. It stays lifted
-     * through the snap and comes down on landing, exactly as a tap's does.
-     */
-    fun release(next: Int) {
-        if (!dragging) return
-        val from = dragFollow
-        dragging = false
-        index = next
+    /** Returning from the standalone Search tab: glide smoothly in from [from]. */
+    fun enterFrom(from: Double, next: Int) {
         if (reduceMotion) {
             snapTo(next)
             return
         }
-        travelActive = true
-        travelPos = from
-        travelVel = 0.0
-        travelFrom = from
-        travelTarget = next.toDouble()
-        travelSign = signOfTravel(travelTarget - travelFrom)
-        start()
+        index = next
+        held = false
+        settleTo(next.toFloat(), from.toFloat())
     }
 
-    private fun start() {
-        if (running) return
-        running = true
-        scope.launch {
-            var last = -1L
-            try {
-                while (true) {
-                    val now = withFrameNanos { it }
-                    val dt = if (last < 0) 0.0 else (now - last) / 1e9
-                    last = now
-                    if (!tick(dt, now / 1e9)) break
+    /** A finger has picked the pill up where it stands. */
+    fun startDrag() {
+        held = true
+        settleJob?.cancel()
+        scope.launch { valueAnim.stop() }
+        lastDragPos = valueAnim.value
+        lastDragNs = 0L
+        if (!reduceMotion) raise()
+    }
+
+    /** The finger is over [position] tab steps. */
+    fun dragTo(position: Float) {
+        if (!held) return
+        val now = System.nanoTime()
+        if (lastDragNs != 0L) {
+            val dt = (now - lastDragNs) / 1e9f
+            if (dt > 0f) {
+                val raw = (position - lastDragPos) / dt
+                val smoothed = stretchAnim.value + (raw - stretchAnim.value) * 0.35f
+                scope.launch { stretchAnim.snapTo(smoothed) }
+            }
+        }
+        lastDragPos = position
+        lastDragNs = now
+        scope.launch { valueAnim.snapTo(position) }
+    }
+
+    /** The finger let go and the pill is to settle on [next]; it comes down as it lands. */
+    fun release(next: Int) {
+        if (!held) return
+        held = false
+        index = next
+        releaseOver()
+        if (reduceMotion) {
+            snapTo(next)
+            return
+        }
+        settleTo(next.toFloat(), null)
+    }
+
+    private fun settleTo(target: Float, from: Float?) {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            raise()
+            if (from != null) valueAnim.snapTo(from)
+            var landed = false
+            valueAnim.animateTo(target, valueSpec) {
+                if (!landed && abs(value - target) < LAND_STEPS) {
+                    landed = true
+                    lower()
                 }
-            } finally {
-                running = false
             }
+            if (!landed) lower()
         }
     }
 
-    /** One frame of everything. False once all of it has settled. */
-    private fun tick(dt: Double, now: Double): Boolean {
-        // 1) Travel.
-        var travelSettled = true
-        if (travelActive) {
-            val r = springStep(travelPos, travelVel, travelTarget, dt, TRAVEL_STIFFNESS, TRAVEL_DAMPING)
-            travelPos = r.first
-            travelVel = r.second
-            travelSettled = abs(travelPos - travelTarget) < 0.003 && abs(travelVel) < 0.05
-            if (travelSettled) {
-                travelPos = travelTarget
-                travelVel = 0.0
+    private fun raise() {
+        dropJob?.cancel()
+        liftJob?.cancel()
+        isFlat = false
+        liftJob = scope.launch {
+            launch {
+                pressAnim.animateTo(1f, pressSpec)
+                flatVisible = false
             }
+            launch { liftXAnim.animateTo(1f, liftXSpec) }
+            launch { liftYAnim.animateTo(1f, liftYSpec) }
         }
-
-        // 2) Under a finger, chase it smoothly.
-        if (dragging) {
-            dragFollow += if (reduceMotion) {
-                dragTarget - dragFollow
-            } else {
-                (dragTarget - dragFollow) * (1 - exp(-dt / FOLLOW_TAU))
-            }
-        }
-
-        // 3) The lift, held for the journey and released on landing.
-        if (!dragging && (travelSettled || travelProgress() >= HANDOVER_START)) {
-            lifted = false
-        }
-        val liftTarget = if (lifted) 1.0 else 0.0
-        stepLift(liftXPos, liftXVel, liftTarget, dt, LIFT_STIFFNESS, LIFT_DAMPING_X).let {
-            liftXPos = it.first; liftXVel = it.second
-        }
-        stepLift(liftYPos, liftYVel, liftTarget, dt, LIFT_STIFFNESS, LIFT_DAMPING_Y).let {
-            liftYPos = it.first; liftYVel = it.second
-        }
-        stepLift(liftPos, liftVel, liftTarget, dt, MATERIAL_STIFFNESS, MATERIAL_DAMPING).let {
-            liftPos = it.first; liftVel = it.second
-        }
-        val liftSettled = !lifted && liftXPos == 0.0 && liftYPos == 0.0 && liftPos == 0.0
-
-        // 4) The deflation outlives the spring that carried the pill there.
-        if (travelActive && travelSettled && liftSettled && !dragging) {
-            travelActive = false
-        }
-
-        // 5) Sample the pill where it is drawn this frame.
-        val frac = if (dragging) dragFollow else travelPos
-        if (stepDp > 0f) {
-            if (!squashModel.isTracking) squashModel.start()
-            squash = squashModel.track(frac * stepDp, now, dt)
-            if (travelSignEased == 0.0) {
-                travelSignEased = travelSign
-            } else if (travelSignEased != travelSign) {
-                travelSignEased += (travelSign - travelSignEased) * (1 - exp(-dt / SIGN_TAU))
-                if (abs(travelSign - travelSignEased) < 0.01) travelSignEased = travelSign
-            }
-            // Keep the force's magnitude and take its sign from the direction
-            // of travel, so a trip deforms one way the whole way.
-            val key = travelSignEased
-            if (key != 0.0) squash = squash * (1 - abs(key)) - key * abs(squash)
-        }
-
-        // 6) The hand-off rides the same landing as the deflation.
-        val handoverTarget = if (lifted) 0.0 else 1.0
-        val tau = if (handoverTarget > handover) HANDOVER_TAU else GLASS_RETURN_TAU
-        handover += (handoverTarget - handover) * (1 - exp(-dt / tau))
-        if (abs(handoverTarget - handover) < 0.002) handover = handoverTarget
-
-        val settled = !travelActive && !dragging && liftSettled &&
-            abs(squash) < 0.0005 && handover >= 1.0
-        if (settled) {
-            squashModel.stop()
-            squash = 0.0
-            travelSign = 0.0
-            travelSignEased = 0.0
-        }
-        publish()
-        isFlat = settled
-        return !settled
     }
 
-    private fun publish() {
-        position = (if (dragging) dragFollow else travelPos).toFloat()
-        liftX = liftXPos.toFloat()
-        liftY = liftYPos.toFloat()
-        material = liftPos.coerceIn(0.0, 1.0).toFloat()
-        deviation = squash.toFloat()
-        glassPresence = (1 - handover).coerceIn(0.0, 1.0).toFloat()
+    private fun lower() {
+        liftJob?.cancel()
+        dropJob?.cancel()
+        flatVisible = true
+        dropJob = scope.launch {
+            val a = launch { pressAnim.animateTo(0f, pressSpec) }
+            val b = launch { liftXAnim.animateTo(0f, liftXSpec) }
+            val c = launch { liftYAnim.animateTo(0f, liftYSpec) }
+            val d = launch { stretchAnim.animateTo(0f, stretchSpec) }
+            a.join()
+            b.join()
+            c.join()
+            d.join()
+            if (!held) isFlat = true
+        }
     }
 
-    private fun travelProgress(): Double {
-        val span = abs(travelTarget - travelFrom)
-        if (span < 1e-6) return 1.0
-        return (1 - abs(travelTarget - travelPos) / span).coerceIn(0.0, 1.0)
+    /** Velocity-driven droplet stretch from either the travel spring or finger drag. */
+    private fun stretch(): Float {
+        if (valueAnim.value.isNaN()) return 0f
+        val speed = abs(valueAnim.velocity) + abs(stretchAnim.value)
+        return (speed * STRETCH_PER_STEP_PER_S).coerceAtMost(MAX_STRETCH)
     }
 
-    private fun signOfTravel(span: Double): Double = if (abs(span) < 1e-6) 0.0 else sign(span)
+    /**
+     * [liveSize] clamped to [rest] for [FlatSelectionPill] inside the bar,
+     * keeping symmetric vertical margins so the resting pill never clips or flattens at edges.
+     */
+    fun flatSize(rest: Size, lifted: Size): Size {
+        val s = liveSize(rest, lifted)
+        return Size(
+            s.width.coerceAtMost(rest.width),
+            s.height.coerceAtMost(rest.height),
+        )
+    }
 
     /** The size the pill is drawn at this frame, between [rest] and [lifted]. */
     fun liveSize(rest: Size, lifted: Size): Size {
         val w = rest.width + (lifted.width - rest.width) * liftX
         val h = rest.height + (lifted.height - rest.height) * liftY
-        return Size(w * (1 + deviation), h * (1 - deviation))
+        val s = stretch()
+        val o = abs(overAnim.value)
+        return Size(
+            w * (1f + s) + rest.width * OVER_WIDEN * o,
+            h * (1f - s / 3f) * (1f - OVER_SQUASH * o),
+        )
     }
 
     private companion object {
-        const val TRAVEL_STIFFNESS = 280.0
-        const val TRAVEL_DAMPING = 31.4
-
-        /** Damping ratio 0.6 across, 0.7 down, so width overshoots a shade further. */
-        const val LIFT_STIFFNESS = 250.0
-        const val LIFT_DAMPING_X = 19.0
-        const val LIFT_DAMPING_Y = 22.1
-
-        /** Critically damped and four times as stiff: the glass is on long before the size settles. */
-        const val MATERIAL_STIFFNESS = 1000.0
-        const val MATERIAL_DAMPING = 63.3
-
-        const val HANDOVER_START = 0.92
-        const val HANDOVER_TAU = 0.09
-        const val GLASS_RETURN_TAU = 0.05
-        const val FOLLOW_TAU = 0.05
-        const val SIGN_TAU = 0.25
-
-        /** Semi-implicit Euler in 1/240 s substeps, so a long frame cannot blow it up. */
-        fun springStep(
-            x: Double,
-            vel: Double,
-            target: Double,
-            dt: Double,
-            stiffness: Double,
-            damping: Double,
-        ): Pair<Double, Double> {
-            var t = dt
-            var px = x
-            var pv = vel
-            while (t > 0) {
-                val step = if (t > 1 / 240.0) 1 / 240.0 else t
-                val accel = -stiffness * (px - target) - damping * pv
-                pv += accel * step
-                px += pv * step
-                t -= step
-            }
-            return px to pv
-        }
-
-        /** A spring step snapped to its target once it has nothing left to say. */
-        fun stepLift(
-            x: Double,
-            vel: Double,
-            target: Double,
-            dt: Double,
-            stiffness: Double,
-            damping: Double,
-        ): Pair<Double, Double> {
-            val r = springStep(x, vel, target, dt, stiffness, damping)
-            return if (abs(r.first - target) < 0.0008 && abs(r.second) < 0.01) target to 0.0 else r
-        }
-    }
-}
-
-/**
- * Acceleration to deformation: the pill's position over a short window,
- * differentiated twice and averaged, scaled and clamped, then eased so a
- * single noisy frame cannot flick it. Tuned in dp/s².
- */
-private class PillSquashModel {
-    private val history = ArrayList<Pair<Double, Double>>()
-    var isTracking = false
-        private set
-    private var value = 0.0
-
-    fun start() {
-        history.clear()
-        value = 0.0
-        isTracking = true
-    }
-
-    fun stop() {
-        isTracking = false
-        history.clear()
-        value = 0.0
-    }
-
-    fun track(x: Double, now: Double, dt: Double): Double {
-        if (!isTracking) return value
-        history.add(x to now)
-        val cutoff = now - SAMPLE_WINDOW
-        history.removeAll { it.second < cutoff }
-        val raw = (averageAcceleration() * SENSITIVITY).coerceIn(-MAX_DEFORMATION, MAX_DEFORMATION)
-        val ease = (dt / RESPONSE_TIME).coerceIn(0.0, 1.0)
-        value += (raw - value) * ease
-        return value
-    }
-
-    private fun averageAcceleration(): Double {
-        if (history.size < 3) return 0.0
-        val velocities = ArrayList<Pair<Double, Double>>(history.size)
-        for (i in 1 until history.size) {
-            val dt = history[i].second - history[i - 1].second
-            if (dt <= 0) continue
-            velocities.add(
-                (history[i].first - history[i - 1].first) / dt to
-                    (history[i].second + history[i - 1].second) / 2,
-            )
-        }
-        if (velocities.size < 2) return 0.0
-        var total = 0.0
-        var count = 0
-        for (i in 1 until velocities.size) {
-            val dt = velocities[i].second - velocities[i - 1].second
-            if (dt <= 0) continue
-            total += (velocities[i].first - velocities[i - 1].first) / dt
-            count++
-        }
-        return if (count == 0) 0.0 else total / count
-    }
-
-    private companion object {
-        const val SAMPLE_WINDOW = 0.3
-        const val SENSITIVITY = 0.00007
-
-        /** ±12 %: the pill travels inside the bar, and more would climb out of it. */
-        const val MAX_DEFORMATION = 0.12
-        const val RESPONSE_TIME = 0.18
+        const val STRETCH_PER_STEP_PER_S = 0.014f
+        const val MAX_STRETCH = 0.14f
+        const val LAND_STEPS = 0.06f
+        const val OVER_WIDEN = 0.55f
+        const val OVER_SQUASH = 0.12f
     }
 }
 
@@ -497,29 +346,97 @@ internal fun Modifier.pillPlacement(center: () -> Offset, size: () -> Size): Mod
         }
     }
 
-/** The flat pill: a fill and nothing else. */
+/**
+ * The resting active-tab oval pill, styled after Zenith's illuminated crystal indicator:
+ * subtle lens curvature at rest, illuminated ambient specular rim, sculpted inner depth,
+ * and translucent accent-tinted smoked fill (falls back cleanly to a flat fill under
+ * reduceDynamicBlur / glassPerformance / non-LIQUID_GLASS).
+ */
 @Composable
 internal fun FlatSelectionPill(
     color: Color,
     modifier: Modifier,
+    barGlass: LayerBackdrop? = null,
 ) {
     val shape = remember { RoundedCornerShape(percent = 50) }
-    Box(modifier.background(color, shape))
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    if (!visualConfig.isLiquidGlass || !visualConfig.glassChromeEnabled || reduceDynamicBlur || glassPerformance || !isGlassSupported()) {
+        Box(modifier.background(color, shape))
+        return
+    }
+    val page = LocalAppBackdrop.current
+    val darkGlass = glassContentColor() == Color.White
+    val blurPx = with(LocalDensity.current) {
+        (INDICATOR_BLUR * if (darkGlass) 0.43f else 1.0f).toPx()
+    }
+    val backdrop = remember(page, barGlass) { PageAndBarBackdrop(page, barGlass) }
+    Box(
+        modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                colorControls(
+                    brightness = INDICATOR_BRIGHTNESS * if (darkGlass) 1.57f else 1.0f,
+                    saturation = INDICATOR_SATURATION * if (darkGlass) 0.63f else 2.16f,
+                )
+                blur(blurPx)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    lens(
+                        refractionHeight = PILL_LENS_HEIGHT.toPx() * if (darkGlass) 0.66f else 1.40f,
+                        refractionAmount = PILL_LENS_AMOUNT.toPx() * if (darkGlass) 1.13f else 1.60f,
+                        depthEffect = true,
+                        chromaticAberration = false,
+                    )
+                }
+            },
+            highlight = {
+                Highlight.Ambient.copy(
+                    width = 1.dp,
+                    alpha = if (darkGlass) REST_RIM_ALPHA_DARK else REST_RIM_ALPHA_LIGHT,
+                )
+            },
+            shadow = null,
+            innerShadow = {
+                InnerShadow(
+                    radius = REST_INNER_RADIUS,
+                    offset = DpOffset(0.dp, 0.dp),
+                    alpha = if (darkGlass) REST_INNER_ALPHA_DARK else REST_INNER_ALPHA_LIGHT,
+                )
+            },
+            onDrawSurface = {
+                drawRect(color = color, size = size)
+            },
+        ),
+    )
+}
+
+/** What the resting indicator samples: the page, then the bar's own exported glass over it. */
+private class PageAndBarBackdrop(
+    private val page: Backdrop,
+    private val bar: Backdrop?,
+) : Backdrop {
+
+    override val isCoordinatesDependent: Boolean = true
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        with(page) { drawBackdrop(density, coordinates, layerBlock) }
+        bar?.let { with(it) { drawBackdrop(density, coordinates, layerBlock) } }
+    }
 }
 
 /**
  * The lifted pill: a lens over the tab bar that refracts the bar's own glass
  * and its tab row, drawn above both and free to stand past the bar's edges.
  *
- * Clear while it is lifted — the selection fill fades out as the material
- * comes on and back in as it goes — with a rim and a contact shadow that are
- * the first things shed on landing, and refraction that eases out behind them.
- * At the end of that it is drawing the bar, the fill and the tabs with no lens,
- * which is exactly what [FlatSelectionPill] under the tabs draws.
- *
- * Under [AppSettings.glassPerformance] it makes the same moves with no lens. The
- * fill stays on throughout, because with nothing bending behind it, a clear pill
- * would be a rim around nothing.
+ * Keeps BitChord's exact [GlassPillMotion] physics untouched while applying Zenith's
+ * calibrated lens strength, subtle chromatic edge sheen, illuminated ambient rim,
+ * and sculpted inner depth.
  */
 @Composable
 internal fun GlassSelectionPill(
@@ -531,6 +448,7 @@ internal fun GlassSelectionPill(
 ) {
     val page = LocalAppBackdrop.current
     val shape = remember { RoundedCornerShape(percent = 50) }
+    val darkGlass = glassContentColor() == Color.White
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     val backdrop = remember(page, barGlass, tabRow, fillColor, glassPerformance) {
         SelectionPillBackdrop(page, barGlass, tabRow) {
@@ -538,26 +456,47 @@ internal fun GlassSelectionPill(
             else fillColor.copy(alpha = fillColor.alpha * (1f - motion.material))
         }
     }
+    val restRim = if (darkGlass) REST_RIM_ALPHA_DARK else REST_RIM_ALPHA_LIGHT
+    val restInner = if (darkGlass) REST_INNER_ALPHA_DARK else REST_INNER_ALPHA_LIGHT
     Box(
-        modifier.drawBackdrop(
+        modifier
+            .graphicsLayer { alpha = (1f - motion.blurMix).coerceIn(0f, 1f) }
+            .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
                 if (!glassPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val restHeight = PILL_LENS_HEIGHT.toPx() * if (darkGlass) 0.66f else 1.40f
+                    val restAmount = PILL_LENS_AMOUNT.toPx() * if (darkGlass) 1.13f else 1.60f
+                    val liftHeight = PILL_LENS_HEIGHT.toPx() * 0.48f
+                    val liftAmount = PILL_LENS_AMOUNT.toPx() * 0.93f
                     lens(
-                        refractionHeight = LENS_HEIGHT.toPx() * motion.glassPresence,
-                        refractionAmount = LENS_AMOUNT.toPx() * motion.material,
+                        refractionHeight = restHeight + (liftHeight - restHeight) * motion.glassPresence,
+                        refractionAmount = restAmount + (liftAmount - restAmount) * motion.material,
+                        depthEffect = true,
                         chromaticAberration = true,
+                        chromaticStrength = PILL_CHROMATIC_STRENGTH * motion.material,
                     )
                 }
             },
             highlight = {
-                val alpha = motion.material * rimOf(motion.glassPresence)
-                if (alpha > 0f) Highlight.Default.copy(alpha = alpha) else null
+                val live = motion.material * rimOf(motion.glassPresence)
+                Highlight.Ambient.copy(
+                    width = 1.dp,
+                    alpha = restBlend(restRim, live),
+                )
             },
             shadow = {
                 val alpha = motion.material * rimOf(motion.glassPresence)
                 if (alpha > 0f) PILL_SHADOW.copy(alpha = alpha) else null
+            },
+            innerShadow = {
+                val live = motion.material * rimOf(motion.glassPresence)
+                InnerShadow(
+                    radius = REST_INNER_RADIUS + (LIFT_INNER_RADIUS - REST_INNER_RADIUS) * live,
+                    offset = DpOffset(0.dp, 0.dp),
+                    alpha = restBlend(restInner, live),
+                )
             },
         ),
     )
@@ -566,8 +505,22 @@ internal fun GlassSelectionPill(
 /** The rim and its shadow are gone by the time the hand-off is 55% through. */
 private fun rimOf(presence: Float): Float = ((presence - 0.45f) / 0.55f).coerceIn(0f, 1f)
 
-private val LENS_HEIGHT = 12.dp
-private val LENS_AMOUNT = 14.dp
+/** Blends from [rest] at `live = 0` up to `1f` at `live = 1`. */
+private fun restBlend(rest: Float, live: Float): Float = (rest + (1f - rest) * live).coerceIn(0f, 1f)
+
+private val INDICATOR_BLUR = 10.dp
+private const val INDICATOR_SATURATION = 2.4f
+private const val INDICATOR_BRIGHTNESS = 0.05f
+private const val REST_RIM_ALPHA_DARK = 0.48f
+private const val REST_RIM_ALPHA_LIGHT = 0.62f
+private val REST_INNER_RADIUS = 5.dp
+private val LIFT_INNER_RADIUS = 10.dp
+private const val REST_INNER_ALPHA_DARK = 0.85f
+private const val REST_INNER_ALPHA_LIGHT = 0.55f
+
+private val PILL_LENS_HEIGHT = 16.dp
+private val PILL_LENS_AMOUNT = 32.dp
+private const val PILL_CHROMATIC_STRENGTH = 0.20f
 
 private val PILL_SHADOW = Shadow(
     radius = 12.dp,

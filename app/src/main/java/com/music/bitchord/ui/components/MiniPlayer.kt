@@ -56,6 +56,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.sharedui.resources.Res as SharedRes
 import com.music.bitchord.sharedui.resources.ic_player_next
@@ -368,6 +369,7 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
     // percent rather than a dp figure, so the corner stays exactly half the
@@ -392,30 +394,39 @@ fun MiniPlayer(
                 locked = controlsLocked,
                 onBlocked = onBlockedControl,
             )
-            .clip(shape)
             .then(
                 if (!visualConfig.blurEnabled) {
-                    Modifier.background(visualConfig.solidBarSurface)
+                    Modifier
+                        .clip(shape)
+                        .background(visualConfig.solidBarSurface)
+                        .border(0.5.dp, visualConfig.solidBarBorder, shape)
                 } else if (reduceDynamicBlur) {
-                    Modifier.background(MaterialTheme.colorScheme.surface)
-                } else {
-                    Modifier.opticalGlassBackdropSurface(
-                        shape = shape,
-                        preset = OpticalLensPreset.FLOATING_BAR,
-                        hazeState = hazeState,
-                        castShadow = false,
-                    )
-                },
-            )
-            .then(
-                if (!visualConfig.blurEnabled || reduceDynamicBlur) {
-                    Modifier.border(
-                        width = 0.5.dp,
-                        color = if (!visualConfig.blurEnabled) visualConfig.solidBarBorder else Color.White.copy(alpha = 0.10f),
-                        shape = shape,
-                    )
+                    Modifier
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+                } else if (isLiquidGlass && visualConfig.glassChromeEnabled && isGlassSupported()) {
+                    Modifier.zenithGlassBarSurface(shape = shape)
+                } else if (isLiquidGlass) {
+                    Modifier
+                        .clip(shape)
+                        .optimizedHazeEffect(
+                            state = hazeState,
+                            style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                        )
+                        .opticalLiquidGlassLens(
+                            shape = shape,
+                            preset = OpticalLensPreset.FLOATING_BAR,
+                            enableRuntimeLens = false,
+                        )
                 } else {
                     Modifier
+                        .clip(shape)
+                        .optimizedHazeEffect(
+                            state = hazeState,
+                            style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                        )
+                        .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
                 },
             )
             // Deliberately silent: the whole bar is the target, so it catches

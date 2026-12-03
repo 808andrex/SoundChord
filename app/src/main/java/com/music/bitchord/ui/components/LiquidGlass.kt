@@ -21,7 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,13 +66,13 @@ internal val LocalGlassExport = compositionLocalOf<LayerBackdrop?> { null }
  */
 fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= Build.VERSION_CODES.S
 
-/** Apple-matched defaults (Echo's GlassEffectConfig()), fixed rather than user sliders. */
+/** Zenith-calibrated defaults (GlassPreset.DEFAULT & GlassBarLayout.DEFAULT). */
 private const val VIBRANCY = 1f
-private const val BLUR_RADIUS_DP = 8f
+private const val BLUR_RADIUS_DP = 10f
 private const val LENS_HEIGHT = 0.5f
 private const val LENS_AMOUNT = 0.5f
 private const val LENS_MAX_DP = 48f
-private const val SURFACE_OPACITY = 0.4f
+private const val SURFACE_OPACITY = 0.30f
 
 /**
  * Resolution fraction the glass surface records and processes its backdrop at.
@@ -124,13 +130,16 @@ fun glassContentColor(): Color =
 @Composable
 fun glassIndicatorColor(): Color =
     if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
-        Color.White.copy(alpha = 0.5f)
+        Color.White.copy(alpha = LIGHT_INDICATOR_OPACITY)
     } else {
         Color.White.copy(alpha = DARK_INDICATOR_OPACITY)
     }
 
 /** The selected tab's pill in dark theme, a step whiter than the bar. */
-private const val DARK_INDICATOR_OPACITY = 0.14f
+private const val DARK_INDICATOR_OPACITY = 0.24f
+
+/** The selected tab's pill in light theme (Zenith default). */
+private const val LIGHT_INDICATOR_OPACITY = 0.65f
 
 /**
  * A lightweight visual match for liquid glass over a stable background.
@@ -298,6 +307,8 @@ fun Modifier.liquidGlass(
         if (alpha <= 0.001f) null else Shadow.Default.copy(color = Color.Black.copy(alpha = alpha))
     }
 
+    val chromaticStrength = if (visualConfig.reduceMotion) 0f else maxOf(clarity.chromaticStrength, 0.16f)
+
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
@@ -311,8 +322,8 @@ fun Modifier.liquidGlass(
                     refractionHeight = lensHeightPx,
                     refractionAmount = lensAmountPx,
                     depthEffect = true,
-                    chromaticAberration = clarity.chromaticStrength > 0f && !visualConfig.reduceMotion,
-                    chromaticStrength = clarity.chromaticStrength,
+                    chromaticAberration = chromaticStrength > 0f,
+                    chromaticStrength = chromaticStrength,
                 )
             }
         },
@@ -325,4 +336,72 @@ fun Modifier.liquidGlass(
         exportedBackdrop = exportedBackdrop,
         backdropScale = resolutionScale,
     ).border(GLASS_EDGE_WIDTH, edgeColor, shape)
+}
+
+/**
+ * Zenith-calibrated crystal glass bar surface (`GlassPreset.DEFAULT` + `edgeDepth = 1.9f`)
+ * exclusively for [AppVisualTheme.LIQUID_GLASS] floating capsules (mini-player, bottom nav
+ * pill, and circular search button):
+ * - Smoked translucent crystal interior (`0.28` dark / `0.58` light) with crisp subtle blur (`0.66x`)
+ * - Perimeter AGSL refraction (`refractionWidthScale = 0.36f * 1.9f`, `refractionAmountScale = 0.99f`)
+ *   and subtle chromatic sheen on curved corners (Android 13+)
+ * - Top/bottom beveled specular rim highlight + soft white inner glass glow
+ * - Zero layout/animation changes and 0% GPU shaders under [AppVisualTheme.EDITORIAL_MINIMAL].
+ */
+@Composable
+fun Modifier.zenithGlassBarSurface(shape: CornerBasedShape): Modifier {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS || !visualConfig.glassChromeEnabled) {
+        return background(visualConfig.solidBarSurface, shape)
+            .border(0.5.dp, visualConfig.solidBarBorder, shape)
+    }
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    if (reduceDynamicBlur || !isGlassSupported()) {
+        return background(MaterialTheme.colorScheme.surface, shape)
+            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
+    }
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val smokedTint = if (isLight) {
+        Color(0xFFF2F2F7).copy(alpha = 0.58f)
+    } else {
+        Color(0xFF121216).copy(alpha = 0.28f)
+    }
+    val topSpec = Color.White.copy(alpha = if (isLight) 0.72f else 0.42f)
+    val bottomSpec = Color.White.copy(alpha = if (isLight) 0.30f else 0.16f)
+
+    return this
+        .liquidGlass(
+            shape = shape,
+            surfaceTint = smokedTint,
+            edgeDepth = 1.9f,
+            refractionWidthScale = 0.36f,
+            refractionAmountScale = 0.99f,
+            blurScaleOverride = 0.66f,
+            shadowAlphaScale = if (isLight) 1.0f else 1.68f,
+            highlightAlpha = if (isLight) 1.0f else 0.62f,
+        )
+        .drawWithContent {
+            drawContent()
+            val w = size.width
+            val h = size.height
+            if (w <= 1f || h <= 1f) return@drawWithContent
+            val strokePx = 1.dp.toPx()
+            val half = strokePx * 0.5f
+            val maxR = minOf(w, h) * 0.5f
+            val r = ((shape.topStart.toPx(size, this) + shape.bottomEnd.toPx(size, this)) * 0.5f)
+                .coerceIn(0f, maxR)
+            val insetR = (r - half).coerceAtLeast(0f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0.0f to topSpec,
+                    0.28f to topSpec.copy(alpha = topSpec.alpha * 0.16f),
+                    0.72f to bottomSpec.copy(alpha = bottomSpec.alpha * 0.14f),
+                    1.0f to bottomSpec,
+                ),
+                topLeft = Offset(half, half),
+                size = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius(insetR, insetR),
+                style = Stroke(width = strokePx),
+            )
+        }
 }

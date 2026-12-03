@@ -11,8 +11,10 @@ import com.music.bitchord.playback.removeQueueItemWithUndo
 import com.music.bitchord.playback.removeQueueEntriesWithUndo
 import com.music.bitchord.playback.clearUserQueueWithUndo
 import com.music.bitchord.playback.undoQueueEdit
+import com.music.bitchord.ui.components.FloatingBottomBar
+import com.music.bitchord.ui.components.GlassNavBar
+import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueuePlaylistPicker
-import com.music.bitchord.ui.components.OpticalGlassBottomBar
 import com.music.bitchord.ui.editorial.EditorialBottomChrome
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
@@ -277,33 +279,69 @@ internal fun BottomPlayerBar(
             )
         }
         AppVisualTheme.LIQUID_GLASS -> {
-            Column(
-                modifier = modifier
-                    .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                    .fillMaxWidth()
-                    .onSizeChanged { actions.onHeightChanged(it.height) },
-            ) {
-                QueueActionNoticeHost(state.queueNotice)
-                OpticalGlassBottomBar(
-                    tabs = state.tabs,
-                    selectedIndex = state.selectedIndex,
-                    onTabSelected = actions.onTabSelected,
-                    scrollConnection = navBarScroll,
-                    hazeState = hazeState,
-                    song = state.song,
-                    isPlaying = state.isPlaying,
-                    isLoading = state.isLoading,
-                    onPlayPause = actions.onPlayPause,
-                    onNext = actions.onNext,
-                    onPrevious = actions.onPrevious,
-                    onExpand = actions.onExpand,
-                    controlsLocked = state.controlsLocked,
-                    onBlockedControl = actions.onBlockedControl,
-                    dock = dock,
-                    pull = pull,
-                    modifier = Modifier.fillMaxWidth(),
-                    onActiveTabTap = actions.onActiveTabTap,
-                )
+            if (state.glassActive) {
+                Column(
+                    modifier = modifier
+                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .onSizeChanged { actions.onHeightChanged(it.height) },
+                ) {
+                    QueueActionNoticeHost(state.queueNotice)
+                    GlassNavBar(
+                        tabs = state.tabs,
+                        selectedIndex = state.selectedIndex,
+                        onTabSelected = actions.onTabSelected,
+                        scrollConnection = navBarScroll,
+                        song = state.song,
+                        isPlaying = state.isPlaying,
+                        isLoading = state.isLoading,
+                        onPlayPause = actions.onPlayPause,
+                        onNext = actions.onNext,
+                        onPrevious = actions.onPrevious,
+                        onExpand = actions.onExpand,
+                        controlsLocked = state.controlsLocked,
+                        onBlockedControl = actions.onBlockedControl,
+                        dock = dock,
+                        pull = pull,
+                        modifier = Modifier.fillMaxWidth(),
+                        onActiveTabTap = actions.onActiveTabTap,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = modifier
+                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .onSizeChanged { actions.onHeightChanged(it.height) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    QueueActionNoticeHost(state.queueNotice)
+                    state.song?.let { song ->
+                        MiniPlayer(
+                            song = song,
+                            isPlaying = state.isPlaying,
+                            isLoading = state.isLoading,
+                            hazeState = hazeState,
+                            onPlayPause = actions.onPlayPause,
+                            onNext = actions.onNext,
+                            onPrevious = actions.onPrevious,
+                            onExpand = actions.onExpand,
+                            controlsLocked = state.controlsLocked,
+                            onBlockedControl = actions.onBlockedControl,
+                            dock = dock,
+                            pull = pull,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    FloatingBottomBar(
+                        tabs = state.tabs,
+                        selectedIndex = state.selectedIndex,
+                        hazeState = hazeState,
+                        onTabSelected = actions.onTabSelected,
+                        onActiveTabTap = actions.onActiveTabTap,
+                    )
+                }
             }
         }
     }
