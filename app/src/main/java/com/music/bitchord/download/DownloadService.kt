@@ -42,6 +42,7 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
     private lateinit var supervisor: DrainSupervisor
+    private var latestStartId = 0
 
     /** What the notification is currently about. */
     @Volatile
@@ -66,9 +67,14 @@ class DownloadService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             },
         )
+        scope.launch {
+            (application as? com.music.bitchord.BitChordApplication)?.awaitRecordsReady()
+            if (Downloads.busy()) supervisor.onStartCommand(latestStartId)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         // Must happen within a few seconds of the start request whatever the
         // intent turns out to be, the cancel below included — a service started
         // with startForegroundService and never promoted takes the app down

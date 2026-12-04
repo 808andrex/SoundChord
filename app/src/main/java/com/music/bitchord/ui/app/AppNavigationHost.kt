@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -693,11 +694,15 @@ internal fun AppNavigationHost(
 ) {
     val context = LocalContext.current
     val visualConfig = LocalSoundChordVisualConfig.current
-    com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
-    HomeHybridDatabaseCache.init(context)
-    DaypartRepository.init(context)
-    StationsForYouRepository.init(context)
-    PlaylistsForYouRepository.init(context)
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) {
+            com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+            HomeHybridDatabaseCache.init(context)
+            DaypartRepository.init(context)
+            StationsForYouRepository.init(context)
+            PlaylistsForYouRepository.init(context)
+        }
+    }
     val homeCacheKey = viewModel.currentHomeCacheKey()
     val scope = rememberCoroutineScope()
     val radioSort = AppSettings.librarySort.collectAsStateWithLifecycle().value
@@ -706,25 +711,34 @@ internal fun AppNavigationHost(
     var homeEditorialShelves by remember { mutableStateOf<List<HomeShelf>>(emptyList()) }
     var daypartShelves by remember {
         mutableStateOf<List<HomeShelf>>(
-            if (hideHomeEditorial) emptyList() else DaypartRepository.getCachedShelves(
-                daypart = com.soundchord.features.daypart.model.Daypart.current(),
-                accountHash = DaypartRepository.resolveAccountHash(states.account?.name),
-            ).orEmpty()
+            emptyList()
         )
     }
     var personalizedEssentialsShelf by remember { mutableStateOf<HomeShelf?>(null) }
     var stationsForYou by remember {
         mutableStateOf<List<TopPick>>(
-            if (hideHomeEditorial) emptyList() else StationsForYouRepository.getCachedStations(identity = states.account?.name).orEmpty()
+            emptyList()
         )
     }
     var playlistsForYou by remember {
         mutableStateOf<List<TopPick>>(
-            if (hideHomeEditorial) emptyList() else PlaylistsForYouRepository.getCachedPlaylists(identity = states.account?.name).orEmpty()
+            emptyList()
         )
+    }
+    LaunchedEffect(hideHomeEditorial, states.account?.name) {
+        if (hideHomeEditorial) return@LaunchedEffect
+        val cachedDaypart = withContext(Dispatchers.IO) {
+            DaypartRepository.init(context)
+            DaypartRepository.getCachedShelves(
+                daypart = com.soundchord.features.daypart.model.Daypart.current(),
+                accountHash = DaypartRepository.resolveAccountHash(states.account?.name),
+            ).orEmpty()
+        }
+        if (cachedDaypart.isNotEmpty()) daypartShelves = cachedDaypart
     }
     LaunchedEffect(homeCacheKey) {
         val snapshot = withContext(Dispatchers.IO) {
+            HomeHybridDatabaseCache.init(context)
             HomeHybridDatabaseCache.getPinnedSnapshot(homeCacheKey)
         }
         if (NativeHomeShelvesHolder.lastValidSongMixes == null && snapshot.songMixes != null) {
@@ -750,11 +764,13 @@ internal fun AppNavigationHost(
             TopPicks.editorialHeroResolver = { _, _ -> emptyList() }
             return@LaunchedEffect
         }
-        com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
-        HomeHybridDatabaseCache.init(context)
-        DaypartRepository.init(context)
-        StationsForYouRepository.init(context)
-        PlaylistsForYouRepository.init(context)
+        withContext(Dispatchers.IO) {
+            com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+            HomeHybridDatabaseCache.init(context)
+            DaypartRepository.init(context)
+            StationsForYouRepository.init(context)
+            PlaylistsForYouRepository.init(context)
+        }
         TopPicks.editorialHeroResolver = { now, genres ->
             if (AppSettings.hideHomeEditorial.value) {
                 emptyList()
@@ -763,11 +779,15 @@ internal fun AppNavigationHost(
             }
         }
         homeEditorialShelves = com.soundchord.features.editorial.data.AppleMusicEditorialRepository.getHomeDiscoveryShelves()
-        val cachedStations = StationsForYouRepository.getCachedStations(identity = states.account?.name)
+        val cachedStations = withContext(Dispatchers.IO) {
+            StationsForYouRepository.getCachedStations(identity = states.account?.name)
+        }
         if (!cachedStations.isNullOrEmpty()) {
             stationsForYou = cachedStations
         }
-        val cachedPlaylists = PlaylistsForYouRepository.getCachedPlaylists(identity = states.account?.name)
+        val cachedPlaylists = withContext(Dispatchers.IO) {
+            PlaylistsForYouRepository.getCachedPlaylists(identity = states.account?.name)
+        }
         if (!cachedPlaylists.isNullOrEmpty()) {
             playlistsForYou = cachedPlaylists
         }
@@ -843,11 +863,13 @@ internal fun AppNavigationHost(
             TopPicks.editorialHeroResolver = { _, _ -> emptyList() }
             return@LaunchedEffect
         }
-        com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
-        HomeHybridDatabaseCache.init(context)
-        DaypartRepository.init(context)
-        StationsForYouRepository.init(context)
-        PlaylistsForYouRepository.init(context)
+        withContext(Dispatchers.IO) {
+            com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
+            HomeHybridDatabaseCache.init(context)
+            DaypartRepository.init(context)
+            StationsForYouRepository.init(context)
+            PlaylistsForYouRepository.init(context)
+        }
         TopPicks.editorialHeroResolver = { now, genres ->
             if (AppSettings.hideHomeEditorial.value) emptyList()
             else com.soundchord.features.editorial.data.AppleMusicEditorialRepository.resolveHeroTopPicks(now, genres)
@@ -1351,9 +1373,14 @@ internal fun AppNavigationHost(
                     contentPadding = states.listPadding,
                 )
             } else if (pageRoute == AppRoute.ExploreCharts) {
-                val editorialFeed = remember { com.soundchord.features.editorial.data.AppleMusicEditorialRepository.getCachedFeedOrSeed() }
-                com.soundchord.features.explore.ExploreChartsScreen(
-                    feed = editorialFeed,
+                val editorialFeed by produceState<com.soundchord.features.editorial.data.AppleMusicEditorialFeed?>(initialValue = null) {
+                    value = withContext(Dispatchers.IO) {
+                        com.soundchord.features.editorial.data.AppleMusicEditorialRepository.getCachedFeedOrSeed()
+                    }
+                }
+                val loadedFeed = editorialFeed
+                if (loadedFeed != null) com.soundchord.features.explore.ExploreChartsScreen(
+                    feed = loadedFeed,
                     onBack = { navigator.pop() },
                     onAccountClick = actions.onShowAccountSelector,
                     accountPhotoUrl = states.account?.thumbnailUrl,

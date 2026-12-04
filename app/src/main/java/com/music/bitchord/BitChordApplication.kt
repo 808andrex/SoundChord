@@ -20,10 +20,10 @@ import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.AppUpdateWork
 import com.music.bitchord.data.lyrics.LyricsTranslation
+import com.music.bitchord.data.canvas.CanvasCache
 import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.ui.player.AndroidPlayerHost
 import com.music.bitchord.ui.player.PlayerPlatform
-import com.music.bitchord.data.canvas.CanvasCache
 import com.music.bitchord.data.smb.SmbCoverFetcher
 import com.music.bitchord.data.webdav.WebDavCoilAuth
 import com.music.bitchord.data.canvas.SpotifyToken
@@ -40,18 +40,25 @@ import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.sources.SourceRegistry
-import kotlin.concurrent.thread
 import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.PlaylistSync
 import androidx.work.Configuration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlin.concurrent.thread
+import kotlinx.coroutines.withContext
 
 class BitChordApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
+
+    private val recordsReady = CompletableDeferred<Unit>()
+    private val startupStoresReady = CompletableDeferred<Unit>()
+
+    suspend fun awaitRecordsReady() = recordsReady.await()
+
+    suspend fun awaitStartupStoresReady() = startupStoresReady.await()
 
     /** Asked for on first use rather than at launch; see [PlaylistSync.init]. */
     override val workManagerConfiguration: Configuration
@@ -106,22 +113,17 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // PlaybackService shares this process, so seeding the cookie here means
         // stream resolution is authenticated from the first play onwards.
         authStore = AuthStore(this)
-        // Opened off the main thread, alongside everything below: none of these
-        // reads a setting or the session, and between them they are the slowest
-        // opens at startup — SourceRegistry's encrypted store most of all.
-        // Started only once [AuthStore] exists, because both encrypted stores
-        // share one keystore master key and a first launch must not have two
-        // threads racing to create it. Joined before onCreate returns, so
-        // nothing that runs after startup can see any of them half open.
-        val backgroundInit = thread(name = "startup-init") {
-            SourceRegistry.init(this)
-            AndroidStreamHooks.initInnerTubeX(this)
-            // Its own directory: canvas clips are looping video, not audio, and
-            // belong in a cache AudioCache's own limit and eviction policy were
-            // never sized for. See CanvasCache's doc for why this one exists at
-            // all — it is the fix for canvas clips re-fetching the same few
-            // seconds of video from the network on every loop.
-            CanvasCache.init(this)
+        // Opened away from Main after AuthStore exists; both encrypted stores
+        // share one Keystore master key, so their first creation stays ordered.
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                SourceRegistry.init(this@BitChordApplication)
+                AndroidStreamHooks.initInnerTubeX(this@BitChordApplication)
+                CanvasCache.init(this@BitChordApplication)
+                startupStoresReady.complete(Unit)
+            } catch (error: Throwable) {
+                startupStoresReady.completeExceptionally(error)
+            }
         }
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.
@@ -173,19 +175,15 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // by [Song.toMediaItem], so it has to be open before the restart
         // snapshot below is turned back into queue items.
         OriginalVersion.init(this)
-        // What's already saved to Downloads, and the playlist sync that reads
-        // it. Both parsed on their own thread: [Downloads.init] decodes three
-        // JSON blobs whose size follows the size of someone's download library,
-        // and doing that between process start and the first frame is a cost
-        // that only grows with use.
-        //
-        // Started here rather than in [backgroundInit] because PlaylistSync
-        // reads a setting as well as the record, so it has to follow
-        // [AppSettings.init] above; joined below, so everything after startup —
-        // including the orphan reclamation, which treats the record as its list
-        // of live files — still sees a fully loaded one.
-        val recordInit = thread(name = "startup-records") {
-            Downloads.init(this)
+        // Restore the potentially large download record on IO. DownloadService
+        // waits on [awaitRecordsReady] before examining or draining its queue.
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                Downloads.init(this@BitChordApplication)
+                recordsReady.complete(Unit)
+            } catch (error: Throwable) {
+                recordsReady.completeExceptionally(error)
+            }
         }
         // The device's own listening record. Opened here rather than in
         // PlaybackService because the Replay page reads it from the UI side and
@@ -217,12 +215,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 loader.diskCache?.clear()
             }
         }
-        recordInit.join()
-        // Deliberately still on the main thread: init registers a lifecycle
-        // observer, and Android refuses addObserver off it. The join above is
-        // what lets it read a record that is already loaded rather than racing
-        // the decode.
-        PlaylistSync.init(this)
         // Before anything could run a scheduled backup: its worker reads the
         // account and the schedule this loads.
         com.music.bitchord.data.backup.DriveBackup.init(this)
@@ -230,18 +222,23 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         initLastfm()
         // The public "apps open right now" count; see Presence.
         com.music.bitchord.data.presence.AndroidPresence.install(this)
-        backgroundInit.join()
         // Offline packages no record points at are reclaimed away from the
         // startup path: a save interrupted by process death, or a re-download
         // whose directory moved, leaves the whole package — segments, lyrics
         // and cover — with nothing that will ever read it. Deliberately after
-        // [Downloads.init] (the record is the reference) and off the joined
-        // thread, because deleting files is not something the first frame should
+        // [Downloads.init] (the record is the reference) and off Main, because deleting files is not something the first frame should
         // wait for, and the age guard means nothing in flight can match.
         CoroutineScope(Dispatchers.IO).launch {
-            Downloads.reclaimOrphanedPackages(this@BitChordApplication)
-            Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            awaitRecordsReady()
+            withContext(Dispatchers.IO) {
+                Downloads.reclaimOrphanedPackages(this@BitChordApplication)
+                Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            }
             com.music.bitchord.data.settings.RemoteFeatureFlags.sync()
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            AppSettings.awaitSecondarySettingsReady()
+            withContext(Dispatchers.Main.immediate) { PlaylistSync.init(this@BitChordApplication) }
         }
         // Listens queued before the app was killed go out now rather than
         // waiting for the next play to trigger a flush. Off the joined thread:

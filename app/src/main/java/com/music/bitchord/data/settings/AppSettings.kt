@@ -19,6 +19,10 @@ import com.music.bitchord.playback.EqualizerPreset
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 
 
@@ -212,6 +216,10 @@ enum class SongSort {
  * no restart, no rebinding.
  */
 object AppSettings {
+
+    private val deferredInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val secondarySettingsReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val localPlaylistsReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     const val FEATURE_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
     const val FEATURE_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     const val FEATURE_BEST_PART = "show_best_part"
@@ -1083,14 +1091,50 @@ object AppSettings {
     fun init(context: Context, authStore: AuthStore) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
-        moveSecretsOutOfSettings()
-        com.music.bitchord.data.spotify.LocalPlaylistStore.init(context)
-        com.music.bitchord.data.OfflinePlaylists.init(
-            context,
-            likedTitle = context.getString(com.music.bitchord.R.string.auto_liked),
-        )
-        readAll()
+        readFirstFrameSettings()
+        deferredInitScope.launch {
+            try {
+                moveSecretsOutOfSettings()
+                readAll()
+                com.music.bitchord.data.spotify.LocalPlaylistStore.init(context)
+                com.music.bitchord.data.OfflinePlaylists.init(
+                    context,
+                    likedTitle = context.getString(com.music.bitchord.R.string.auto_liked),
+                )
+                localPlaylistsReady.complete(Unit)
+                secondarySettingsReady.complete(Unit)
+            } catch (error: Throwable) {
+                localPlaylistsReady.completeExceptionally(error)
+                secondarySettingsReady.completeExceptionally(error)
+            }
+        }
         watchConnection(context)
+    }
+
+    suspend fun awaitSecondarySettingsReady() = secondarySettingsReady.await()
+
+    suspend fun awaitLocalPlaylistsReady() = localPlaylistsReady.await()
+
+    /** Values consumed during initial composition, read before deferring the remaining settings. */
+    private fun readFirstFrameSettings() {
+        themeMode.value = runCatching {
+            ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
+        }.getOrDefault(ThemeMode.DARK)
+        appFont.value = runCatching {
+            AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
+        }.getOrDefault(AppFont.DEFAULT)
+        accentColor.value = runCatching {
+            AccentColor.valueOf(prefs.getString(KEY_ACCENT_COLOR, null) ?: AccentColor.DEFAULT.name)
+        }.getOrDefault(AccentColor.DEFAULT)
+        visualTheme.value = runCatching {
+            AppVisualTheme.valueOf(prefs.getString(KEY_VISUAL_THEME, null).orEmpty())
+        }.getOrDefault(AppVisualTheme.EDITORIAL_MINIMAL)
+        syncVisualThemeFlags(visualTheme.value)
+        liquidGlassClarity.value = runCatching {
+            LiquidGlassClarity.valueOf(prefs.getString(KEY_LIQUID_GLASS_CLARITY, null).orEmpty())
+        }.getOrDefault(LiquidGlassClarity.BALANCED)
+        reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
+        highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
     }
 
     /**

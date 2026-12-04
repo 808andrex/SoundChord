@@ -45,6 +45,8 @@ import com.soundchord.features.editorial.data.AppleMusicEditorialRepository
 import com.soundchord.features.editorial.data.AlbumRelatedDatabaseCache
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import com.soundchord.features.home.data.HomeHybridDatabaseCache
+import com.soundchord.features.stations.data.StationsForYouRepository
+import com.soundchord.features.playlists.data.PlaylistsForYouRepository
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistClient
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistRepository
 import com.music.bitchord.ui.screens.NativeHomeShelvesHolder
@@ -2627,8 +2629,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         AppleMusicEditorialRepository.init(appContext)
-        HomeHybridDatabaseCache.init(appContext)
         registerNetworkCountryObserver(appContext)
+        viewModelScope.launch(Dispatchers.IO) {
+            AppSettings.awaitLocalPlaylistsReady()
+            val ids = LocalPlaylistStore.playlists.value
+                .map { CuratedPlaylistClassifier.normalizePlaylistKey(it.id) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            withContext(Dispatchers.Main.immediate) { lastKnownLocalPlaylistIds = ids }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             if (!AppSettings.hideHomeEditorial.value) {
                 runCatching {
@@ -2639,11 +2648,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         com.music.bitchord.data.PlaylistCovers.init(appContext)
         AlbumRelatedDatabaseCache.init(appContext)
-        lastKnownLocalPlaylistIds = LocalPlaylistStore.playlists.value
-            .map { CuratedPlaylistClassifier.normalizePlaylistKey(it.id) }
-            .filter { it.isNotEmpty() }
-            .toSet()
         viewModelScope.launch {
+            AppSettings.awaitLocalPlaylistsReady()
+            lastKnownLocalPlaylistIds = LocalPlaylistStore.playlists.value
+                .map { CuratedPlaylistClassifier.normalizePlaylistKey(it.id) }
+                .filter { it.isNotEmpty() }
+                .toSet()
             LocalPlaylistStore.playlists.collect { currentLocal ->
                 val currentIds = currentLocal
                     .map { CuratedPlaylistClassifier.normalizePlaylistKey(it.id) }
@@ -2687,7 +2697,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startSearchPipeline()
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
-        loadHome()
+        viewModelScope.launch { loadHome() }
         // Explore waits for its tab (see [onExploreShown]): its category list
         // and the dozen-odd artwork browses after it went out at launch with
         // Home's own requests, to the same host, for a page not yet opened.
@@ -3002,25 +3012,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         // Stale-While-Revalidate cold start: immediately hydrate cached native Home shelves
         // and the last valid 4×4 "Mixes de canciones" from SQLite (0ms, no blank screen).
-        val cachedNative = HomeHybridDatabaseCache.getNativeShelves(accountKey)
-        val pinnedSnapshot = HomeHybridDatabaseCache.getPinnedSnapshot(accountKey)
-        NativeHomeShelvesHolder.lastValidSongMixes = pinnedSnapshot.songMixes
-        NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = pinnedSnapshot.discoveriesFavorites
-        NativeHomeShelvesHolder.lastValidDailyDiscovery = pinnedSnapshot.dailyDiscovery
-        NativeHomeShelvesHolder.lastValidForgottenFavorites = pinnedSnapshot.forgottenFavorites
-
-        homeCachedBaseline = cachedNative
-        homeLastPersistedSnapshot = cachedNative.filter { it.items.isNotEmpty() }.take(24)
-        if (cachedNative.isNotEmpty()) {
-            _home.value = UiState.Success(withPlaylistCovers(cachedNative))
-        } else {
-            _home.value = UiState.Loading
-        }
-
-        // The core feed (including auto-continuation for Mixes de canciones) plus one browse per supplement.
-        _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
-        loadTopPicks(identity, rebuild = false)
         viewModelScope.launch {
+            val (cachedNative, pinnedSnapshot) = withContext(Dispatchers.IO) {
+                HomeHybridDatabaseCache.init(getApplication())
+                HomeHybridDatabaseCache.getNativeShelves(accountKey) to
+                    HomeHybridDatabaseCache.getPinnedSnapshot(accountKey)
+            }
+            if (!isCurrentHomeLoad(identity, generation)) return@launch
+            NativeHomeShelvesHolder.lastValidSongMixes = pinnedSnapshot.songMixes
+            NativeHomeShelvesHolder.lastValidDiscoveriesFavorites = pinnedSnapshot.discoveriesFavorites
+            NativeHomeShelvesHolder.lastValidDailyDiscovery = pinnedSnapshot.dailyDiscovery
+            NativeHomeShelvesHolder.lastValidForgottenFavorites = pinnedSnapshot.forgottenFavorites
+            homeCachedBaseline = cachedNative
+            homeLastPersistedSnapshot = cachedNative.filter { it.items.isNotEmpty() }.take(24)
+            if (cachedNative.isNotEmpty()) _home.value = UiState.Success(withPlaylistCovers(cachedNative))
+            _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
+            loadTopPicks(identity, rebuild = false)
             launch {
                 try {
                     val firstPage = withTimeoutOrNull(12_000L) { YtMusicRepository.home() }
@@ -6767,7 +6774,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ownershipInFlight.clear()
         _songMenu.value = null
         NativeHomeShelvesHolder.clear()
-        loadHome()
+        viewModelScope.launch { loadHome() }
     }
 
     private fun Throwable.friendly(): String = when {
