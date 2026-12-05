@@ -155,6 +155,19 @@ fun Modifier.lightweightLiquidGlass(
     shape: CornerBasedShape,
     fallbackColor: Color,
 ): Modifier {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.isTintedGlass && LocalLiquidGlassEnabled.current) {
+        val isLightTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        val tint = if (isLightTheme) Color(0xFFF2F2F7) else Color(0xFF121216)
+        val specularRim = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isLightTheme) 0.78f else 0.58f),
+                Color.White.copy(alpha = 0.16f),
+                Color.Black.copy(alpha = if (isLightTheme) 0.16f else 0.42f),
+            ),
+        )
+        return clip(shape).background(tint.copy(alpha = 0.90f), shape).border(1.dp, specularRim, shape)
+    }
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
@@ -246,6 +259,18 @@ fun Modifier.liquidGlass(
     highlightAlpha: Float = 1f,
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.isTintedGlass) {
+        val isLightTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        val tint = if (isLightTheme) Color(0xFFF2F2F7) else Color(0xFF121216)
+        val specularRim = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isLightTheme) 0.78f else 0.58f),
+                Color.White.copy(alpha = 0.16f),
+                Color.Black.copy(alpha = if (isLightTheme) 0.16f else 0.42f),
+            ),
+        )
+        return background(tint.copy(alpha = 0.90f), shape).border(1.dp, specularRim, shape)
+    }
     if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS || !visualConfig.glassChromeEnabled) {
         return background(visualConfig.solidBarSurface, shape)
             .border(0.5.dp, visualConfig.solidBarBorder, shape)
@@ -369,6 +394,7 @@ fun Modifier.liquidGlass(
 @Composable
 fun Modifier.zenithGlassBarSurface(shape: CornerBasedShape): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
+    if (visualConfig.isTintedGlass) return liquidGlass(shape)
     if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS || !visualConfig.glassChromeEnabled) {
         return background(visualConfig.solidBarSurface, shape)
             .border(0.5.dp, visualConfig.solidBarBorder, shape)

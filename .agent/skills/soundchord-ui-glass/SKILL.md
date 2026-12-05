@@ -20,7 +20,8 @@ SoundChord opera dos temas visuales completamente independientes controlados por
 
 - **`AppVisualTheme.LIQUID_GLASS` (Motor Óptico AGSL Portado de Zenith):**
   - Todo shader AGSL (`OpticalLiquidGlassLens`, `opticalGlassBackdropSurface`, `liquidGlass`, `LyricsGlassDisc`, `LiquidThemeSelector`, `GlassSegmentedControl`, `IosSlider`, `GlassJelly`) debe comprobar explícitamente `LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS`.
-  - Calibración de claridad sin saturar Ajustes con sliders técnicos: 3 presets (`LiquidGlassClarity.CRYSTAL`, `BALANCED`, `FROSTED`) más fallback ligero sin `RuntimeShader` en Android 10–12.
+  - Calibración de claridad sin saturar Ajustes con sliders técnicos: 3 presets (`LiquidGlassClarity.CRYSTAL`, `BALANCED`, `FROSTED`, mostrado como **Tintado**) más fallback ligero sin `RuntimeShader` en Android 10–12.
+  - **Tintado (`FROSTED`):** superficie sólida con tinte adaptativo claro/oscuro al 90 % y borde biselado especular de `1.dp`; `blurScale`, `lensScale` y dispersión cromática en `0f`. `Modifier.liquidGlass` debe resolver este preset antes de registrar o muestrear `Backdrop`, de modo que no ejecute Haze, blur ni shaders costosos en tiempo real.
   - **Componentes ópticos clave en `LIQUID_GLASS`:**
     - **Barra inferior flotante (`OpticalGlassBottomBar.kt`):** Lente seleccionable arrastrable (`1.08f`, estiramiento por velocidad, zoom de icono `1.15f`) y modo colapsado en 3 piezas al hacer scroll.
     - **Botón flotante de Reconocimiento Musical (`RecognitionFab.kt` + `FrostedMenus.kt`):** Círculo cristalino real (`OpticalLensPreset.PLAYER_CONTROL` + `opticalGlassBackdropSurface` + `glassJelly`) que deja refractar el color de las portadas detrás (prohibido fondo gris sólido opaco en `LIQUID_GLASS`).

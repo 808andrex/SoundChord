@@ -1415,8 +1415,13 @@ private fun ReleaseHeader(
 
     var showDescriptionDialog by remember { mutableStateOf(false) }
     val effectiveDescription: String? = remember(page.browseId, page.description) {
-        PlaylistMotionStore.getDescription(page.browseId)?.takeIf { it.isNotBlank() }
-            ?: page.description?.takeIf { it.isNotBlank() }
+        val nativeDescription = page.description?.takeIf { it.isNotBlank() }
+        if (page.type == BrowseType.PLAYLIST) {
+            PlaylistMotionStore.getDescription(page.browseId)?.takeIf { it.isNotBlank() }
+                ?: nativeDescription
+        } else {
+            nativeDescription
+        }
     }
 
     if (showDescriptionDialog && !effectiveDescription.isNullOrBlank()) {
@@ -1538,7 +1543,7 @@ private fun ReleaseHeader(
                         .padding(horizontal = HEADER_GUTTER),
                 )
             }
-            if (!effectiveDescription.isNullOrBlank()) {
+            if (page.type == BrowseType.PLAYLIST && !effectiveDescription.isNullOrBlank()) {
                 Spacer(Modifier.height(14.dp))
                 val moreLabel = stringResource(R.string.playlist_description_more)
                 Row(

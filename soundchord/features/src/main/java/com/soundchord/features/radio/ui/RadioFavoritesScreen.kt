@@ -117,7 +117,7 @@ fun RadioFavoritesScreen(
                 Spacer(Modifier.height(20.dp))
                 if (stations.isNotEmpty()) {
                     Surface(
-                        modifier = Modifier.fillMaxWidth().height(58.dp).clickable { onPlay(stations.first()) },
+                        modifier = Modifier.width(190.dp).height(58.dp).clickable { onPlay(stations.first()) },
                         shape = RoundedCornerShape(30.dp),
                         color = androidx.compose.ui.graphics.Color.White,
                     ) {

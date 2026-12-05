@@ -210,7 +210,11 @@ private fun AppleMusicCategoryRow(
                 Icon(
                     painter = painterResource(entry.logo),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onBackground,
+                    tint = if (entry.category == AppleMusicLibraryCategory.SPOTIFY) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onBackground
+                    },
                     modifier = Modifier.size(CATEGORY_ICON_SIZE),
                 )
             } else if (entry.icon != null) {

@@ -54,12 +54,12 @@ enum class LiquidGlassClarity(
 
     /** Richer frosted translucency for maximum contrast over bright/busy artwork. */
     FROSTED(
-        tintScale = 1.45f,
-        blurScale = 1.32f,
-        saturation = 1.50f,
-        resolutionScale = 0.33f,
-        lensScale = 1.0f,
-        chromaticStrength = 0.18f,
+        tintScale = 3.0f,
+        blurScale = 0f,
+        saturation = 1.0f,
+        resolutionScale = 0.25f,
+        lensScale = 0f,
+        chromaticStrength = 0f,
     ),
 }
 
@@ -75,6 +75,10 @@ data class SoundChordVisualConfig(
     val glassSupported: Boolean = false,
     val glassClarity: LiquidGlassClarity = LiquidGlassClarity.BALANCED,
 ) {
+    /** Tintado is a solid tinted surface with a specular rim and no backdrop processing. */
+    val isTintedGlass: Boolean
+        get() = visualTheme == AppVisualTheme.LIQUID_GLASS && glassClarity == LiquidGlassClarity.FROSTED
+
     /** True when the zero-blur Editorial Minimal mode is active. */
     val isEditorialMinimal: Boolean
         get() = visualTheme == AppVisualTheme.EDITORIAL_MINIMAL
@@ -88,13 +92,13 @@ data class SoundChordVisualConfig(
      * Always `false` under [AppVisualTheme.EDITORIAL_MINIMAL] so zero GPU blur nodes are created.
      */
     val blurEnabled: Boolean
-        get() = visualTheme == AppVisualTheme.LIQUID_GLASS
+        get() = visualTheme == AppVisualTheme.LIQUID_GLASS && !isTintedGlass
 
     /**
      * Whether backdrop-sampling glass shaders (`liquidGlass` / `layerBackdrop`) are active.
      */
     val glassChromeEnabled: Boolean
-        get() = visualTheme == AppVisualTheme.LIQUID_GLASS && glassSupported
+        get() = visualTheme == AppVisualTheme.LIQUID_GLASS && glassSupported && !isTintedGlass
 
     /**
      * Pure Editorial Minimal background (`#FFFFFF` light / `#000000` AMOLED dark).
