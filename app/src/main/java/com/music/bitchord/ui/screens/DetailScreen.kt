@@ -168,7 +168,6 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.SubscriptionState
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
@@ -276,6 +275,7 @@ private fun Modifier.zoomBackgroundOnPull(pull: () -> Float): Modifier = graphic
         transformOrigin = TransformOrigin(0.5f, 0f)
         scaleX = scale
         scaleY = scale
+        translationY = -p
     }
 }
 
@@ -315,14 +315,6 @@ private val HEADER_DROP = 44.dp
 
 /** How far the artist name/logo and everything under it sit above the usual [HEADER_DROP]. */
 private val ARTIST_HEADER_LIFT = 64.dp
-
-/** The artist action row: a large Play flanked by two smaller glass circles. */
-private val ARTIST_PLAY_BUTTON = 70.dp
-
-/** A larger share of a smaller circle than the release headers' 0.44. */
-private const val ARTIST_PLAY_ICON_SCALE = 0.56f
-private val ARTIST_SIDE_BUTTON = 52.dp
-private val ARTIST_ACTION_GAP = 24.dp
 
 /** The title logo's widest share of the page, and tallest share of the photo. */
 private const val ARTIST_LOGO_WIDTH = 0.82f
@@ -785,10 +777,8 @@ fun DetailScreen(
                         ActionRow(
                             onPlay = { onPlay(songs) },
                             onShuffle = { onShuffle(songs) },
-                            subscription = page.subscription?.takeIf { onToggleSubscription != null },
-                            onToggleSubscription = onToggleSubscription,
                             bottomSpace = 22.dp,
-                            playColor = appleArt?.keyColor?.let { Color(it) },
+                            isLiquidGlass = isLiquidGlass,
                         )
                     }
                 }
@@ -1501,10 +1491,6 @@ private fun ReleaseHeader(
             }
 
             if (songs.isNotEmpty()) {
-                val library = (releaseLibrary[page.browseId] ?: page.library)?.takeIf { onToggleLibrary != null }
-                val isSaved = library?.saved == true
-                val isEditable = (isEditableUserPlaylist || page.isEditableUserPlaylist) || (onAddSongs != null && library == null)
-                val showAddSongs = isEditable && onAddSongs != null
                 Spacer(Modifier.height(18.dp))
                 Row(
                     modifier = Modifier
@@ -1515,54 +1501,24 @@ private fun ReleaseHeader(
                     horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Left: Translucent circular Shuffle button
-                    CircleIconButton(
+                    ActionPill(
                         icon = BitChordIcons.Shuffle,
-                        contentDescription = stringResource(R.string.shuffle),
+                        label = stringResource(R.string.shuffle),
                         onClick = onShuffle,
-                        haptic = Haptic.Resume,
+                        filled = false,
+                        isLiquidGlass = isLiquidGlass,
+                        modifier = Modifier.weight(1f),
                         size = RELEASE_SIDE_BUTTON,
                     )
-
-                    // Center: Prominent white pill Play button with full label Play / Reproducir
                     ActionPill(
                         icon = BitChordIcons.Play,
                         label = stringResource(R.string.play),
                         onClick = onPlay,
                         filled = true,
+                        isLiquidGlass = isLiquidGlass,
                         size = RELEASE_SIDE_BUTTON,
                         modifier = Modifier.weight(1f),
                     )
-
-                    // Right: Translucent circular action button (+ / ✓ / Download)
-                    if (showAddSongs) {
-                        CircleIconButton(
-                            icon = BitChordIcons.Plus,
-                            contentDescription = stringResource(R.string.add_songs_to_playlist),
-                            onClick = { onAddSongs?.invoke() },
-                            haptic = Haptic.ToggleOn,
-                            size = RELEASE_SIDE_BUTTON,
-                        )
-                    } else if (onToggleLibrary != null) {
-                        CircleIconButton(
-                            icon = if (isSaved) BitChordIcons.Check else BitChordIcons.Plus,
-                            contentDescription = if (isSaved) {
-                                stringResource(R.string.remove_from_library)
-                            } else {
-                                stringResource(R.string.add_to_library)
-                            },
-                            onClick = { onToggleLibrary.invoke() },
-                            haptic = if (isSaved) Haptic.ToggleOff else Haptic.ToggleOn,
-                            size = RELEASE_SIDE_BUTTON,
-                        )
-                    } else if (onDownloadAll != null) {
-                        CircleIconButton(
-                            icon = Icons.Rounded.Download,
-                            contentDescription = stringResource(R.string.download_all),
-                            onClick = onDownloadAll,
-                            size = RELEASE_SIDE_BUTTON,
-                        )
-                    }
                 }
             }
             val showEmptyAddSongs = ((isEditableUserPlaylist || page.isEditableUserPlaylist) || (onAddSongs != null && page.library == null)) && onAddSongs != null
@@ -1573,6 +1529,7 @@ private fun ReleaseHeader(
                     label = stringResource(R.string.add_songs_to_playlist),
                     onClick = { onAddSongs.invoke() },
                     filled = true,
+                    isLiquidGlass = isLiquidGlass,
                     size = RELEASE_SIDE_BUTTON,
                     modifier = Modifier
                         .enterReveal(290)
@@ -2359,54 +2316,34 @@ private fun ActionRow(
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     bottomSpace: Dp = 22.dp,
-    /** The artist header's subscribe state, or null where it isn't offered. */
-    subscription: SubscriptionState? = null,
-    onToggleSubscription: (() -> Unit)? = null,
-    /** Apple's fill for the Play circle; null leaves it white. */
-    playColor: Color? = null,
+    isLiquidGlass: Boolean,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HEADER_GUTTER)
             .padding(bottom = bottomSpace),
-        horizontalArrangement = Arrangement.spacedBy(ARTIST_ACTION_GAP, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircleIconButton(
+        ActionPill(
             icon = BitChordIcons.Shuffle,
-            contentDescription = stringResource(R.string.shuffle),
+            label = stringResource(R.string.shuffle),
             onClick = onShuffle,
-            haptic = Haptic.Resume,
-            size = ARTIST_SIDE_BUTTON,
+            filled = false,
+            isLiquidGlass = isLiquidGlass,
+            modifier = Modifier.weight(1f),
+            size = RELEASE_SIDE_BUTTON,
         )
-
-        PlayCircle(
+        ActionPill(
+            icon = BitChordIcons.Play,
+            label = stringResource(R.string.play),
             onClick = onPlay,
-            size = ARTIST_PLAY_BUTTON,
-            iconScale = ARTIST_PLAY_ICON_SCALE,
-            containerColor = playColor ?: Color.White,
+            filled = true,
+            isLiquidGlass = isLiquidGlass,
+            modifier = Modifier.weight(1f),
+            size = RELEASE_SIDE_BUTTON,
         )
-
-        if (subscription != null) {
-            CircleIconButton(
-                icon = if (subscription.subscribed) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                contentDescription = stringResource(
-                    if (subscription.subscribed) R.string.unsubscribe else R.string.subscribe,
-                ),
-                onClick = { onToggleSubscription?.invoke() },
-                haptic = if (subscription.subscribed) Haptic.ToggleOff else Haptic.ToggleOn,
-                size = ARTIST_SIDE_BUTTON,
-            )
-        } else {
-            CircleIconButton(
-                icon = Icons.Rounded.StarBorder,
-                contentDescription = stringResource(R.string.subscribe),
-                onClick = {},
-                size = ARTIST_SIDE_BUTTON,
-                enabled = false,
-            )
-        }
     }
 }
 
@@ -2422,6 +2359,7 @@ private fun ActionPill(
     label: String,
     onClick: () -> Unit,
     filled: Boolean,
+    isLiquidGlass: Boolean,
     modifier: Modifier = Modifier,
     size: Dp = 50.dp,
 ) {
@@ -2438,7 +2376,7 @@ private fun ActionPill(
             .then(
                 if (filled) {
                     Modifier.background(Color.White)
-                } else {
+                } else if (isLiquidGlass) {
                     Modifier.liquidGlassControlSurface(
                         shape = CircleShape,
                         preset = OpticalLensPreset.PLAYER_CONTROL,
@@ -2447,6 +2385,10 @@ private fun ActionPill(
                         editorialFallbackColor = Color.White.copy(alpha = LIGHT_FILL_ALPHA),
                         editorialBorderColor = Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA),
                     )
+                } else {
+                    Modifier
+                        .background(Color.White.copy(alpha = LIGHT_FILL_ALPHA))
+                        .border(0.5.dp, Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA), CircleShape)
                 },
             )
             .clickable {
