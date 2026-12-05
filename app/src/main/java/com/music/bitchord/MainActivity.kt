@@ -2684,6 +2684,7 @@ private fun BitChordAppContent(
                         onStartRadio = actions.startRadio,
                         onOpenTopPick = actions.openTopPick,
                         onPlayMood = actions.playMood,
+                        onStartDownload = actions.startDownload,
                         onDownloadFromCache = actions.downloadFromCache,
                         onRemoveFromCache = actions.removeFromCache,
                         onUploadToWebDav = actions.uploadToWebDav,

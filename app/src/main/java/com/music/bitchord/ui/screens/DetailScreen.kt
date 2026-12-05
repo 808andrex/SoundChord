@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,6 +105,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -173,6 +179,9 @@ import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.download.DownloadState
+import com.music.bitchord.download.DownloadTarget
+import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.DownloadedBadge
 import com.music.bitchord.ui.components.ExplicitSongTitle
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
@@ -391,6 +400,8 @@ fun DetailScreen(
      * wouldn't just be refused.
      */
     onToggleLibrary: (() -> Unit)? = null,
+    /** Routes release downloads through the app's permission-aware batch flow. */
+    onDownloadRelease: ((List<Song>, DownloadTarget?) -> Unit)? = null,
     /** Opens the shared Liquid Glass picker for an editable playlist. */
     onAddSongs: (() -> Unit)? = null,
     /** True strictly for playlists created by the user; false for external playlists saved in library. */
@@ -476,6 +487,11 @@ fun DetailScreen(
     // item; it is read off the album once, as soon as the card is known.
     val topReleaseId = if (isArtist) page.sections.topRelease()?.browseId else null
     LaunchedEffect(topReleaseId) { topReleaseId?.let { onLoadReleaseLibrary?.invoke(it) } }
+    LaunchedEffect(page.browseId, page.type) {
+        if (!isArtist && (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST)) {
+            onLoadReleaseLibrary?.invoke(page.browseId)
+        }
+    }
     // Apple Music's hero photo and title logo for this artist, found by name and
     // confirmed by a shared title in both catalogues — so it waits for the
     // page's songs. Null until (and unless) it arrives; the YouTube header
@@ -742,6 +758,20 @@ fun DetailScreen(
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         releaseLibrary = releaseLibrary,
+                        onDownloadRelease = onDownloadRelease?.let { startDownload ->
+                            { releaseSongs ->
+                                startDownload(
+                                    releaseSongs,
+                                    DownloadTarget(
+                                        id = page.browseId,
+                                        title = page.title,
+                                        subtitle = page.subtitle,
+                                        thumbnailUrl = page.thumbnailUrl,
+                                        playlist = page.type == BrowseType.PLAYLIST,
+                                    ),
+                                )
+                            }
+                        },
                         onAddSongs = onAddSongs.takeUnless { isCuratedPlaylist },
                         isEditableUserPlaylist = isEditableUserPlaylist && !isCuratedPlaylist,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
@@ -1340,6 +1370,7 @@ private fun ReleaseHeader(
     onArtistClick: ((String, String) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
     releaseLibrary: Map<String, LibraryState> = emptyMap(),
+    onDownloadRelease: ((List<Song>) -> Unit)? = null,
     onAddSongs: (() -> Unit)?,
     isEditableUserPlaylist: Boolean = false,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
@@ -1355,6 +1386,54 @@ private fun ReleaseHeader(
     val platformContext = LocalPlatformContext.current
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     val artist = songs.firstOrNull()
+    val isReleaseCollection = page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST
+    val isEditablePlaylist = isEditableUserPlaylist || page.isEditableUserPlaylist
+    val releaseLibraryIds = remember(page.browseId, page.library?.playlistId, songs) {
+        buildSet {
+            add(page.browseId)
+            add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(page.browseId))
+            page.library?.playlistId?.let { id ->
+                add(id)
+                add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(id))
+            }
+            songs.mapNotNullTo(this) { it.albumId }
+            songs.mapNotNullTo(this) { song ->
+                song.albumId?.let { id -> com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(id) }
+            }
+        }.filterTo(linkedSetOf()) { it.isNotBlank() }
+    }
+    // Keep this as a positive merge: an early lookup under the route browseId
+    // can be stale while the loaded header/page already knows its OLAK playlist
+    // id and saved state. A false alias must never mask a true one.
+    val isInLibrary = isEditablePlaylist ||
+        page.library?.saved == true ||
+        releaseLibraryIds.any { releaseLibrary[it]?.saved == true }
+    val downloadActive by Downloads.active.collectAsStateWithLifecycle()
+    val downloadRequested by Downloads.requested.collectAsStateWithLifecycle()
+    val downloadedSongs by Downloads.saved.collectAsStateWithLifecycle()
+    val downloadedCollections by Downloads.collections.collectAsStateWithLifecycle()
+    val collectionRecordId = Downloads.recordIdOf(page.browseId) ?: page.browseId
+    val requestedIds = downloadRequested[page.browseId]
+        ?: downloadRequested[collectionRecordId]
+        ?: emptySet()
+    val collectionDownloadStates = requestedIds.mapNotNull(downloadActive::get)
+    val isDownloading = collectionDownloadStates.any {
+        it is DownloadState.Queued || it is DownloadState.Running
+    }
+    val downloadProgress = if (requestedIds.isEmpty()) 0f else {
+        requestedIds.sumOf { id ->
+            when (val state = downloadActive[id]) {
+                is DownloadState.Running -> state.fraction.toDouble()
+                else -> 0.0
+            }
+        }.toFloat() / requestedIds.size
+    }
+    val downloadedCollection = downloadedCollections[page.browseId]
+        ?: downloadedCollections[collectionRecordId]
+    val isDownloaded = downloadedCollection?.videoIds
+        ?.takeIf { it.isNotEmpty() }
+        ?.all { it in downloadedSongs }
+        ?: (page.continuation == null && songs.isNotEmpty() && songs.all { it.videoId in downloadedSongs })
     val playlistCover = remember(page.browseId) {
         if (page.type == BrowseType.PLAYLIST) {
             com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(page.browseId)
@@ -1506,15 +1585,26 @@ private fun ReleaseHeader(
                     horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ActionPill(
-                        icon = BitChordIcons.Shuffle,
-                        label = stringResource(R.string.shuffle),
-                        onClick = onShuffle,
-                        filled = false,
-                        isLiquidGlass = isLiquidGlass,
-                        modifier = Modifier.weight(1f),
-                        size = RELEASE_SIDE_BUTTON,
-                    )
+                    if (isReleaseCollection) {
+                        CircleIconButton(
+                            icon = BitChordIcons.Shuffle,
+                            contentDescription = stringResource(R.string.shuffle),
+                            onClick = onShuffle,
+                            haptic = Haptic.Resume,
+                            size = RELEASE_SIDE_BUTTON,
+                            tint = Color.White,
+                        )
+                    } else {
+                        ActionPill(
+                            icon = BitChordIcons.Shuffle,
+                            label = stringResource(R.string.shuffle),
+                            onClick = onShuffle,
+                            filled = false,
+                            isLiquidGlass = isLiquidGlass,
+                            modifier = Modifier.weight(1f),
+                            size = RELEASE_SIDE_BUTTON,
+                        )
+                    }
                     ActionPill(
                         icon = BitChordIcons.Play,
                         label = stringResource(R.string.play),
@@ -1524,6 +1614,38 @@ private fun ReleaseHeader(
                         size = RELEASE_SIDE_BUTTON,
                         modifier = Modifier.weight(1f),
                     )
+                    if (isReleaseCollection) {
+                        when {
+                            isDownloading -> ReleaseDownloadButton(
+                                downloading = true,
+                                downloaded = false,
+                                progress = downloadProgress,
+                                onClick = { requestedIds.forEach(Downloads::cancel) },
+                            )
+                            isDownloaded -> CircleIconButton(
+                                icon = Icons.Rounded.Check,
+                                contentDescription = stringResource(R.string.downloaded),
+                                onClick = {},
+                                size = RELEASE_SIDE_BUTTON,
+                                enabled = false,
+                                tint = Color.White,
+                            )
+                            isInLibrary -> ReleaseDownloadButton(
+                                downloading = false,
+                                downloaded = false,
+                                progress = 0f,
+                                onClick = { onDownloadRelease?.invoke(songs) },
+                            )
+                            else -> CircleIconButton(
+                                icon = BitChordIcons.Plus,
+                                contentDescription = stringResource(R.string.add_to_library),
+                                onClick = { onToggleLibrary?.invoke() },
+                                haptic = Haptic.ToggleOn,
+                                size = RELEASE_SIDE_BUTTON,
+                                tint = Color.White,
+                            )
+                        }
+                    }
                 }
             }
             val showEmptyAddSongs = ((isEditableUserPlaylist || page.isEditableUserPlaylist) || (onAddSongs != null && page.library == null)) && onAddSongs != null
@@ -2507,6 +2629,7 @@ private fun CircleIconButton(
      * Dimmed rather than dropped, so the row keeps its shape.
      */
     enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val haptics = rememberHaptics()
     Box(
@@ -2531,9 +2654,83 @@ private fun CircleIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = tint,
             modifier = Modifier.size(size * 0.44f),
         )
+    }
+}
+
+@Composable
+private fun ReleaseDownloadButton(
+    downloading: Boolean,
+    downloaded: Boolean,
+    progress: Float,
+    onClick: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val description = stringResource(
+        when {
+            downloading -> R.string.cancel
+            downloaded -> R.string.downloaded
+            else -> R.string.download_all
+        },
+    )
+    Box(
+        modifier = Modifier
+            .size(RELEASE_SIDE_BUTTON)
+            .then(if (downloading || !downloaded) Modifier.glassJelly() else Modifier)
+            .liquidGlassControlSurface(
+                shape = CircleShape,
+                preset = OpticalLensPreset.PLAYER_CONTROL,
+                useLightOnDarkVeil = true,
+                castShadow = false,
+                editorialFallbackColor = Color.White.copy(alpha = LIGHT_FILL_ALPHA),
+                editorialBorderColor = Color.White.copy(alpha = TOP_RELEASE_EDGE_ALPHA),
+            )
+            .clickable(enabled = !downloaded) {
+                haptics.play(if (downloading) Haptic.Tap else Haptic.Resume)
+                onClick()
+            }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            downloading -> CircularProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+            )
+            downloaded -> Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
+            else -> Canvas(Modifier.size(24.dp)) {
+                val scale = size.minDimension / 24f
+                val stroke = Stroke(
+                    width = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val arrow = Path().apply {
+                    moveTo(12f * scale, 5f * scale)
+                    lineTo(12f * scale, 19f * scale)
+                }
+                val leftWing = Path().apply {
+                    moveTo(18f * scale, 13f * scale)
+                    lineTo(12f * scale, 19f * scale)
+                }
+                val rightWing = Path().apply {
+                    moveTo(6f * scale, 13f * scale)
+                    lineTo(12f * scale, 19f * scale)
+                }
+                drawPath(path = arrow, color = Color.White, style = stroke)
+                drawPath(path = leftWing, color = Color.White, style = stroke)
+                drawPath(path = rightWing, color = Color.White, style = stroke)
+            }
+        }
     }
 }
 

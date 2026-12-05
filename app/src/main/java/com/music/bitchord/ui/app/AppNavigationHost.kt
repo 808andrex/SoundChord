@@ -109,6 +109,7 @@ import com.music.bitchord.data.sources.SourceConfig
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedCollection
+import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.PlayerState
 import com.music.bitchord.playback.QueueCoordinator
@@ -444,6 +445,7 @@ data class AppNavigationScreenActions(
     val onStartRadio: (Song) -> Unit,
     val onOpenTopPick: (TopPick, String) -> Unit,
     val onPlayMood: (TopPickMood, String) -> Unit,
+    val onStartDownload: (List<Song>, DownloadTarget?) -> Unit,
     val onDownloadFromCache: ((List<Song>) -> Unit)?,
     val onRemoveFromCache: ((List<Song>) -> Unit)?,
     val onUploadToWebDav: (List<Song>) -> Unit,
@@ -520,6 +522,7 @@ internal fun rememberAppNavigationScreenActions(
     onStartRadio: (Song) -> Unit,
     onOpenTopPick: (TopPick, String) -> Unit,
     onPlayMood: (TopPickMood, String) -> Unit,
+    onStartDownload: (List<Song>, DownloadTarget?) -> Unit,
     onDownloadFromCache: ((List<Song>) -> Unit)?,
     onRemoveFromCache: ((List<Song>) -> Unit)?,
     onUploadToWebDav: (List<Song>) -> Unit,
@@ -593,6 +596,7 @@ internal fun rememberAppNavigationScreenActions(
     onStartRadio = onStartRadio,
     onOpenTopPick = onOpenTopPick,
     onPlayMood = onPlayMood,
+    onStartDownload = onStartDownload,
     onDownloadFromCache = onDownloadFromCache,
     onRemoveFromCache = onRemoveFromCache,
     onUploadToWebDav = onUploadToWebDav,
@@ -1822,6 +1826,7 @@ internal fun AppNavigationHost(
                     } else {
                         null
                     },
+                    onDownloadRelease = { songs, target -> actions.onStartDownload(songs, target) },
                     songSort = states.songSort,
                     folder = folder,
                     contentPadding = states.listPadding,

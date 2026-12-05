@@ -886,10 +886,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadReleaseLibrary(browseId: String) {
         if (browseId in _releaseLibrary.value) return
         viewModelScope.launch {
-            YtMusicRepository.releaseLibraryState(browseId).getOrNull()?.let { state ->
-                _releaseLibrary.value += (browseId to state)
-            }
+            val page = _detailStack.value.firstOrNull { it.browseId == browseId }
+            resolveReleaseLibraryState(browseId, page)?.let { rememberReleaseLibraryState(browseId, it, page) }
         }
+    }
+
+    private fun releaseIdentityIds(
+        browseId: String,
+        page: DetailPage?,
+        playlistId: String? = page?.library?.playlistId,
+    ): Set<String> {
+        val songs = (page?.songs as? UiState.Success<List<Song>>)?.data.orEmpty()
+        return buildSet {
+            add(browseId)
+            add(normalizedPlaylistId(browseId))
+            playlistId?.takeIf(String::isNotBlank)?.let {
+                add(it)
+                add(normalizedPlaylistId(it))
+            }
+            songs.mapNotNullTo(this) { it.albumId }
+            songs.mapNotNullTo(this) { it.albumId?.let(::normalizedPlaylistId) }
+        }.filterTo(linkedSetOf()) { it.isNotBlank() }
+    }
+
+    private suspend fun resolveReleaseLibraryState(browseId: String, page: DetailPage?): LibraryState? {
+        val known = _releaseLibrary.value[browseId]
+            ?: page?.library
+            ?: releaseIdentityIds(browseId, page).firstNotNullOfOrNull(_releaseLibrary.value::get)
+        if (known != null) return known
+        var firstResolved: LibraryState? = null
+        for (candidate in releaseIdentityIds(browseId, page)) {
+            val state = YtMusicRepository.releaseLibraryState(candidate).getOrNull()
+            if (state?.saved == true) return state
+            if (firstResolved == null) firstResolved = state
+        }
+        return firstResolved
+    }
+
+    private fun rememberReleaseLibraryState(
+        browseId: String,
+        state: LibraryState,
+        page: DetailPage? = _detailStack.value.firstOrNull { it.browseId == browseId },
+    ) {
+        _releaseLibrary.value += releaseIdentityIds(browseId, page, state.playlistId).associateWith { state }
     }
 
     /** Saves the release [browseId] to the library or takes it out, as [toggleLibrary] does for a page. */
@@ -1248,25 +1287,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!requireSignIn()) return
         val page = _detailStack.value.firstOrNull { it.browseId == browseId }
-        val current = page?.library ?: if (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RDAMPL")) {
+        val current = page?.library ?: _releaseLibrary.value[browseId] ?: if (browseId.startsWith("VL") || browseId.startsWith("PL") || browseId.startsWith("RDAMPL")) {
             val norm = normalizedPlaylistId(browseId)
             val saved = _playlists.value.any { normalizedPlaylistId(it.playlistId) == norm }
             LibraryState(playlistId = norm, saved = saved)
         } else null
-        if (current == null) return
+        if (current == null) {
+            viewModelScope.launch {
+                resolveReleaseLibraryState(browseId, page)?.let { state ->
+                    rememberReleaseLibraryState(browseId, state, page)
+                    toggleLibrary(browseId)
+                }
+            }
+            return
+        }
 
         val target = !current.saved
+        val identityIds = releaseIdentityIds(browseId, page, current.playlistId)
         val previousLibrary = _library.value
         val previousTimestamp = com.music.bitchord.data.LibraryRecentsStore.timestampFor(
             com.music.bitchord.data.LibraryRecentsStore.timestamps.value,
             browseId,
             page?.title,
         )
-        setSavedOnPage(browseId, target)
+        setSavedOnPage(browseId, target, current.playlistId)
+        rememberReleaseLibraryState(browseId, current.copy(saved = target), page)
         if (target) {
             val nowMs = System.currentTimeMillis()
             com.music.bitchord.data.LibraryRecentsStore.recordAdded(
-                ids = listOf(browseId, current.playlistId),
+                ids = identityIds.toList(),
                 title = page?.title,
                 atMs = nowMs,
             )
@@ -1284,10 +1333,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     videoId = null,
                     browseId = browseId,
                 )
-                val targetIds = setOf(
-                    normalizedPlaylistId(browseId),
-                    normalizedPlaylistId(current.playlistId),
-                )
+                val targetIds = identityIds.mapTo(HashSet(), ::normalizedPlaylistId)
                 when (page.type) {
                     BrowseType.ALBUM -> editAlbumsShelf { items ->
                         listOf(shelfItem) + items.filterNot {
@@ -1304,13 +1350,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         } else {
             com.music.bitchord.data.LibraryRecentsStore.remove(
-                ids = listOf(browseId, current.playlistId),
+                ids = identityIds.toList(),
                 title = page?.title,
             )
-            val targetIds = setOf(
-                normalizedPlaylistId(browseId),
-                normalizedPlaylistId(current.playlistId),
-            )
+            val targetIds = identityIds.mapTo(HashSet(), ::normalizedPlaylistId)
             when (page?.type) {
                 BrowseType.ALBUM -> editAlbumsShelf { items ->
                     items.filterNot { it.browseId?.let(::normalizedPlaylistId) in targetIds }
@@ -1333,7 +1376,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _playlists.value = _playlists.value.filterNot {
                         normalizedPlaylistId(it.playlistId) == normId
                     }
-                    purgeDeletedPlaylistsFromHomeCache(listOf(normId, current.playlistId, browseId))
+                    purgeDeletedPlaylistsFromHomeCache(identityIds.toList())
                     reconcileCurrentTopPicksWithLibrary()
                 }
                 withContext(Dispatchers.Main) {
@@ -1344,17 +1387,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ).show()
                 }
             } else {
-                setSavedOnPage(browseId, current.saved)
+                setSavedOnPage(browseId, current.saved, current.playlistId)
+                rememberReleaseLibraryState(browseId, current, page)
                 _library.value = previousLibrary
                 if (previousTimestamp > 0L) {
                     com.music.bitchord.data.LibraryRecentsStore.recordAdded(
-                        ids = listOf(browseId, current.playlistId),
+                        ids = identityIds.toList(),
                         title = page?.title,
                         atMs = previousTimestamp,
                     )
                 } else {
                     com.music.bitchord.data.LibraryRecentsStore.remove(
-                        ids = listOf(browseId, current.playlistId),
+                        ids = identityIds.toList(),
                         title = page?.title,
                     )
                 }
@@ -1471,13 +1515,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Restates whether a page is saved. By id rather than by index: the user may
      * have pushed or popped pages while the write was in flight.
      */
-    private fun setSavedOnPage(browseId: String, saved: Boolean) {
+    private fun setSavedOnPage(browseId: String, saved: Boolean, playlistId: String? = null) {
         val targetAppleId = PlaylistMotionStore.getApplePlaylistId(browseId)
             ?: LocalPlaylistStore.getPlaylist(browseId)?.applePlaylistId
             ?: browseId.takeIf { it.startsWith(APPLE_MUSIC_PAGE_PREFIX) }?.removePrefix(APPLE_MUSIC_PAGE_PREFIX)?.let {
                 if (it.contains(":")) it.substringAfter(":") else it
             }
         val targetNorm = normalizedPlaylistId(browseId)
+        val targetPlaylistNorm = playlistId?.let(::normalizedPlaylistId)
         _detailStack.value = _detailStack.value.map { page ->
             val pageAppleId = PlaylistMotionStore.getApplePlaylistId(page.browseId)
                 ?: LocalPlaylistStore.getPlaylist(page.browseId)?.applePlaylistId
@@ -1486,11 +1531,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             val matches = page.browseId == browseId ||
                 (targetAppleId != null && pageAppleId == targetAppleId) ||
-                (targetNorm.isNotBlank() && normalizedPlaylistId(page.browseId) == targetNorm)
+                (targetNorm.isNotBlank() && normalizedPlaylistId(page.browseId) == targetNorm) ||
+                (targetPlaylistNorm != null && (
+                    normalizedPlaylistId(page.browseId) == targetPlaylistNorm ||
+                        page.library?.playlistId?.let(::normalizedPlaylistId) == targetPlaylistNorm ||
+                        (page.songs as? UiState.Success<List<Song>>)?.data.orEmpty().any {
+                            it.albumId?.let(::normalizedPlaylistId) == targetPlaylistNorm
+                        }
+                    ))
             if (!matches) {
                 page
             } else {
-                val pId = page.library?.playlistId ?: targetAppleId ?: targetNorm
+                val pId = page.library?.playlistId ?: playlistId ?: targetAppleId ?: targetNorm
                 page.copy(library = LibraryState(playlistId = pId, saved = saved))
             }
         }
