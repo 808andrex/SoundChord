@@ -757,7 +757,7 @@ internal fun TransportRow(
             modifier = Modifier.fillMaxWidth(),
             // SpaceAround, not SpaceEvenly: the outer margins take half a gap, so
             // the three buttons spread a little further apart from each other.
-            horizontalArrangement = Arrangement.SpaceAround,
+            horizontalArrangement = if (radioPlaying) Arrangement.Center else Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!radioPlaying) TransportGlyph(
@@ -860,7 +860,7 @@ internal fun TransportRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = if (compact) 8.dp else 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = if (radioPlaying) Arrangement.Center else Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (!radioPlaying) {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -27,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -173,7 +173,10 @@ internal fun TopPicksShelf(
         }
     }
 
-    val rowState = rememberHomePersistentRowState("home_top_picks")
+    // This hero always opens at its first card. It deliberately does not use
+    // HomeScrollStateHolder: a previous visit's horizontal offset must not
+    // move the opening view to an arbitrary card (including Replay '26).
+    val rowState = remember { LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0) }
     // Rotate the featured Replay '26 Hero card in 4-hour cycles:
     // - even 4h blocks -> index 0 (lead spotlight)
     // - odd 4h blocks  -> intermediate slot (index 3 when >= 4 picks, else index 2 capped to size)
