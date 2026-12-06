@@ -6200,6 +6200,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun refreshLocalFolders() {
+        if (_detailStack.value.any { it.browseId == "local:downloads" || LocalGroups.folderOf(it.browseId) == "local:downloads" }) {
+            reloadLocalDetail("local:downloads")
+        }
+        if (_detailStack.value.any { it.browseId == "local:all" || LocalGroups.folderOf(it.browseId) == "local:all" }) {
+            reloadLocalDetail("local:all")
+        }
+    }
+
     fun reloadDetail(browseId: String) {
         if (browseId.startsWith(SPOTIFY_PAGE_PREFIX) || browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) || browseId.startsWith(APPLE_MUSIC_ALBUM_PREFIX)) return
         val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)

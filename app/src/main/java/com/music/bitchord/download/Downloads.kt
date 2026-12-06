@@ -711,19 +711,26 @@ object Downloads {
         context: Context,
         collectionIds: Collection<String>,
         videoIds: Collection<String>,
+        localUris: Collection<String> = emptyList(),
     ): Boolean {
         fun key(id: String): String = id.trim()
             .removePrefix(PLAYLIST_PREFIX)
             .removePrefix("VL")
             .lowercase(Locale.ROOT)
 
+        val uriSet = localUris.filterTo(HashSet()) { it.isNotBlank() }
+        val uriMatchedVideoIds = if (uriSet.isEmpty()) {
+            emptyList()
+        } else {
+            _saved.value.entries.mapNotNull { (id, uri) -> id.takeIf { uri in uriSet } }
+        }
         val aliases = collectionIds.filter(String::isNotBlank).toSet()
         val normalizedAliases = aliases.mapTo(HashSet(), ::key)
         val matchedCollectionIds = _collections.value.keys.filter { id ->
             id in aliases || key(id) in normalizedAliases
         }
         val allCollectionIds = aliases + matchedCollectionIds
-        val allVideoIds = (videoIds + matchedCollectionIds.flatMap { _collections.value[it]?.videoIds.orEmpty() })
+        val allVideoIds = (videoIds + uriMatchedVideoIds + matchedCollectionIds.flatMap { _collections.value[it]?.videoIds.orEmpty() })
             .filter(String::isNotBlank)
             .distinct()
 
@@ -732,13 +739,42 @@ object Downloads {
             _requested.value[id].orEmpty().forEach(::cancel)
             _requested.update { it - id }
         }
+        val deletedUris = HashSet<String>()
         var anyDeleted = false
         matchedCollectionIds.forEach { id ->
+            tracksOnlyIn(id, _collections.value, _saved.value)
+                .mapNotNullTo(deletedUris) { _saved.value[it] }
             if (deleteCollection(context, id)) anyDeleted = true
         }
         allVideoIds.forEach { videoId ->
             cancel(videoId)
+            _saved.value[videoId]?.let { deletedUris += it }
             if (delete(context, videoId)) anyDeleted = true
+        }
+        val remainingUris = uriSet.filter { it !in deletedUris }
+        if (remainingUris.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                remainingUris.forEach { uriStr ->
+                    runCatching {
+                        if (DownloadStore.delete(context, uriStr.toUri())) anyDeleted = true
+                    }
+                }
+            }
+        }
+        val deletedVideoIdSet = allVideoIds.toHashSet()
+        if (deletedVideoIdSet.isNotEmpty()) {
+            val savedNow = _saved.value
+            val activeNow = _active.value
+            val inProgress = _collectionDownloadsInProgress.value
+            _collections.value.entries
+                .filter { (id, record) ->
+                    id !in inProgress &&
+                        record.videoIds.any { it in deletedVideoIdSet } &&
+                        record.videoIds.none { it in savedNow } &&
+                        record.videoIds.none { it in activeNow }
+                }
+                .map { it.key }
+                .forEach(::forgetCollection)
         }
         return anyDeleted
     }

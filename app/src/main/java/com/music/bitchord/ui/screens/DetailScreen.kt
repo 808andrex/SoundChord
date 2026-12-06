@@ -291,7 +291,6 @@ private fun Modifier.zoomBackgroundOnPull(pull: () -> Float): Modifier = graphic
         transformOrigin = TransformOrigin(0.5f, 0f)
         scaleX = scale
         scaleY = scale
-        translationY = -p
     }
 }
 
@@ -448,6 +447,7 @@ fun DetailScreen(
     /** Triggers a fresh reload of this detail page if initial loading failed or was empty. */
     onRetry: (() -> Unit)? = null,
     onBack: () -> Unit = {},
+    onDownloadDeleted: () -> Unit = {},
     /** Loads related playlists recommendations for a playlist page. */
     onLoadRelatedPlaylists: ((DetailPage) -> Unit)? = null,
     /** Loads related editorial sections for an album page (videos, more by artist, appears on, you might like). */
@@ -712,17 +712,21 @@ fun DetailScreen(
             // An artist's photograph dissolves into [ArtworkPalette.wash]. Under LIQUID_GLASS,
             // Album & Playlist heroes also use [ArtworkPalette.wash] so the atmospheric full-bleed
             // artwork melts continuously into the dominant cover colour with zero hard edge.
+            val hasHeaderArtwork = effectiveThumbnailUrl != null
             val isLiquidGlassReleaseHero = isLiquidGlass &&
                 !isArtist &&
                 folder == null &&
-                (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST)
+                (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST || hasHeaderArtwork)
             val pageColor = if (isArtist || isLiquidGlassReleaseHero) palette.wash else palette.background
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
                 val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
                 val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
                 val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
-                val listOverscroll = if (isArtist || isLiquidGlassReleaseHero) {
+                val usesTopAnchoredOverscroll = isArtist ||
+                    isLiquidGlassReleaseHero ||
+                    (fullBleedSleeve && folder == null && hasHeaderArtwork)
+                val listOverscroll = if (usesTopAnchoredOverscroll) {
                     rememberIosOverscrollEffect(HERO_MAX_PULL)
                 } else {
                     rememberOverscrollEffect()
@@ -784,6 +788,8 @@ fun DetailScreen(
                             }
                         },
                         onBack = onBack,
+                        onDownloadDeleted = onDownloadDeleted,
+                        isDeviceFolder = folder != null,
                         onAddSongs = onAddSongs.takeUnless { isCuratedPlaylist },
                         isEditableUserPlaylist = isEditableUserPlaylist && !isCuratedPlaylist,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
@@ -1384,6 +1390,8 @@ private fun ReleaseHeader(
     releaseLibrary: Map<String, LibraryState> = emptyMap(),
     onDownloadRelease: ((List<Song>) -> Unit)? = null,
     onBack: () -> Unit = {},
+    onDownloadDeleted: () -> Unit = {},
+    isDeviceFolder: Boolean = false,
     onAddSongs: (() -> Unit)?,
     isEditableUserPlaylist: Boolean = false,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
@@ -1457,8 +1465,15 @@ private fun ReleaseHeader(
         )
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isDownloadedLocalPage = page.browseId.startsWith(Downloads.PLAYLIST_PREFIX)
-    val canRemoveFromLibrary = isInLibrary && !isDownloadedLocalPage && !isEditablePlaylist && onToggleLibrary != null
+    val isLocalStorePlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(page.browseId) != null ||
+        page.browseId.startsWith("local:playlist:sp_local_") ||
+        page.browseId.startsWith("local:playlist:replay_")
+    val isDownloadedLocalPage = (Downloads.recordIdOf(page.browseId) != null && !isLocalStorePlaylist) ||
+        LocalGroups.folderOf(page.browseId) == "local:downloads"
+    val isLocalMusicReleasePage = LocalGroups.folderOf(page.browseId) == "local:all" ||
+        OfflinePlaylists.isOfflinePlaylist(page.browseId)
+    val isDeviceReleasePage = isDownloadedLocalPage || isLocalMusicReleasePage
+    val canRemoveFromLibrary = isInLibrary && !isDeviceReleasePage && !isEditablePlaylist && onToggleLibrary != null
     var showDownloadRemovalDialog by remember(page.browseId) { mutableStateOf(false) }
     var deletingDownload by remember(page.browseId) { mutableStateOf(false) }
     val deleteReleaseDownload: (Boolean) -> Unit = { removeFromLibrary ->
@@ -1486,11 +1501,13 @@ private fun ReleaseHeader(
                     context = context,
                     collectionIds = collectionIds,
                     videoIds = songs.map { it.videoId },
+                    localUris = songs.mapNotNull { it.localUri },
                 )
                 if (removeFromLibrary) onToggleLibrary?.invoke()
+                onDownloadDeleted()
                 showDownloadRemovalDialog = false
                 deletingDownload = false
-                if (isDownloadedLocalPage) onBack()
+                if (isDeviceReleasePage) onBack()
             }
         }
     }
@@ -1514,10 +1531,11 @@ private fun ReleaseHeader(
                 )
                 Text(
                     text = stringResource(
-                        if (page.type == BrowseType.ALBUM) {
-                            R.string.delete_album_download_message
-                        } else {
-                            R.string.delete_playlist_download_message
+                        when {
+                            !canRemoveFromLibrary && page.type == BrowseType.ALBUM -> R.string.delete_album_download_only_message
+                            !canRemoveFromLibrary -> R.string.delete_playlist_download_only_message
+                            page.type == BrowseType.ALBUM -> R.string.delete_album_download_message
+                            else -> R.string.delete_playlist_download_message
                         },
                     ),
                     modifier = Modifier.padding(top = 4.dp),
@@ -1558,11 +1576,11 @@ private fun ReleaseHeader(
     }
     val effectiveCover = playlistCover ?: page.thumbnailUrl
     var artFailed by remember(effectiveCover) { mutableStateOf(false) }
-    val isCatalogRelease = !page.browseId.startsWith("local:") &&
-        (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST)
-    // Under LIQUID_GLASS, every album/playlist with artwork uses Zenith's full-bleed
-    // atmospheric hero with continuous fade into palette.wash and scroll parallax.
-    val isLiquidGlassHero = isLiquidGlass && isCatalogRelease && effectiveCover != null && !artFailed
+    // Under LIQUID_GLASS, every non-folder detail page with artwork (Library albums/playlists,
+    // Downloads, Local Music releases, and Library Artists such as MPLAUC...) uses Zenith's
+    // full-bleed atmospheric hero with continuous fade into palette.wash, scroll parallax,
+    // and top-anchored zoomOnPull overscroll.
+    val isLiquidGlassHero = isLiquidGlass && !isDeviceFolder && effectiveCover != null && !artFailed
     val bleed = (fullBleed || isLiquidGlassHero) && effectiveCover != null && !artFailed
     val replayAnnualYear = remember(page.browseId, page.type) {
         if (page.type == BrowseType.PLAYLIST) replayYearFromPlaylistId(page.browseId) else null
@@ -1732,6 +1750,13 @@ private fun ReleaseHeader(
                     )
                     if (showCircularReleaseActions) {
                         when {
+                            isDeviceReleasePage -> CircleIconButton(
+                                icon = Icons.Rounded.Check,
+                                contentDescription = stringResource(R.string.downloaded),
+                                onClick = { showDownloadRemovalDialog = true },
+                                size = RELEASE_SIDE_BUTTON,
+                                tint = Color.White,
+                            )
                             // A library removal is optimistic in MainViewModel.
                             // Let that state win over a stale downloaded snapshot
                             // so the action returns to '+' in the same frame.
@@ -2035,6 +2060,7 @@ private fun ReleaseHeader(
             } else if (bleed) {
                 Box(
                     Modifier
+                        .zoomOnPull(pull)
                         .fillMaxWidth()
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
@@ -2455,8 +2481,8 @@ private fun PageBackground(
             Modifier
                 .fillMaxWidth()
                 .height(artHeight)
-                .zoomBackgroundOnPull(pull)
                 .offset { IntOffset(0, listState.headerTop(artHeight.toPx()).roundToInt()) }
+                .zoomBackgroundOnPull(pull)
                 .coverSharedElement(page.browseId, RoundedCornerShape(0.dp)),
         ) {
             AsyncImage(

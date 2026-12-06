@@ -1855,6 +1855,7 @@ internal fun AppNavigationHost(
                     },
                     onDownloadRelease = { songs, target -> actions.onStartDownload(songs, target) },
                     onBack = { viewModel.closeDetail() },
+                    onDownloadDeleted = { viewModel.refreshLocalFolders() },
                     songSort = states.songSort,
                     folder = folder,
                     contentPadding = states.listPadding,
