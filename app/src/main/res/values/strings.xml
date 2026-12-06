@@ -1081,6 +1081,9 @@
     <string name="downloading">Downloading</string>
     <string name="delete_playlist">Delete playlist</string>
     <string name="delete_download">Delete download</string>
+    <string name="delete_download_only">Only delete download</string>
+    <string name="delete_album_download_message">Do you want to remove this album from downloads or your library? If you remove it from your library, its songs will also be removed from your liked songs.</string>
+    <string name="delete_playlist_download_message">Do you want to remove this playlist from downloads or your library? If you remove it from your library, its songs will also be removed from your liked songs.</string>
     <string name="delete_playlist_confirmation">Delete “%1$s”? Tap again to confirm.</string>
     <string name="delete_download_confirmation">Remove “%1$s” from this device? Tap again to confirm.</string>
     <string name="running">Running</string>

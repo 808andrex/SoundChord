@@ -842,6 +842,9 @@
     <string name="downloading">Descargando</string>
     <string name="delete_playlist">Eliminar playlist</string>
     <string name="delete_download">Eliminar descarga</string>
+    <string name="delete_download_only">Sólo eliminar la descarga</string>
+    <string name="delete_album_download_message">¿Quieres eliminar este álbum de las descargas o de tu biblioteca? Si lo eliminas de la biblioteca, también se borrarán sus canciones de tus favoritas.</string>
+    <string name="delete_playlist_download_message">¿Quieres eliminar esta playlist de las descargas o de tu biblioteca? Si la eliminas de la biblioteca, también se borrarán sus canciones de tus favoritas.</string>
     <string name="delete_playlist_confirmation">¿Eliminar “%1$s”? Toca de nuevo para confirmar.</string>
     <string name="delete_download_confirmation">¿Quitar “%1$s” de este dispositivo? Toca de nuevo para confirmar.</string>
     <string name="running">Activo</string>

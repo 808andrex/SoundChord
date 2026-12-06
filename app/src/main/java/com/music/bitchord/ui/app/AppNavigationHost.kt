@@ -1827,6 +1827,7 @@ internal fun AppNavigationHost(
                         null
                     },
                     onDownloadRelease = { songs, target -> actions.onStartDownload(songs, target) },
+                    onBack = { viewModel.closeDetail() },
                     songSort = states.songSort,
                     folder = folder,
                     contentPadding = states.listPadding,

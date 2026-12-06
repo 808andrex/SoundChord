@@ -2,6 +2,9 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.InfoAlert
+import com.music.bitchord.ui.components.LiquidGlassDialog
+import com.music.bitchord.ui.components.LiquidGlassDialogButton
+import com.music.bitchord.ui.components.LiquidGlassDialogDivider
 import com.music.bitchord.ui.components.Replay26AnimatedArtwork
 import com.music.bitchord.ui.components.replayYearFromPlaylistId
 import com.music.bitchord.data.canvas.PlaylistMotionStore
@@ -90,6 +93,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,6 +126,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -143,6 +148,7 @@ import coil3.request.ImageRequest
 import coil3.request.transformations
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -440,6 +446,7 @@ fun DetailScreen(
     reorder: (@Composable (ArtworkPalette) -> Unit)? = null,
     /** Triggers a fresh reload of this detail page if initial loading failed or was empty. */
     onRetry: (() -> Unit)? = null,
+    onBack: () -> Unit = {},
     /** Loads related playlists recommendations for a playlist page. */
     onLoadRelatedPlaylists: ((DetailPage) -> Unit)? = null,
     /** Loads related editorial sections for an album page (videos, more by artist, appears on, you might like). */
@@ -611,7 +618,9 @@ fun DetailScreen(
     // rest of the page. Null on any page that is itself a reading of this
     // device — the Downloads folder, one downloaded playlist — where every row
     // qualifies and the badge would be decoration rather than information.
-    val downloadedTint = palette.accent.takeUnless { page.browseId.startsWith("local:") }
+    val showDownloadedBadges =
+        page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST || !page.browseId.startsWith("local:")
+    val downloadedTint = palette.onBackgroundVariant.copy(alpha = 0.82f).takeIf { showDownloadedBadges }
 
     // Animated cover art on the header, the same feature the player has.
     // Albums only: a playlist's artwork is a collage and an artist page's is a
@@ -772,6 +781,7 @@ fun DetailScreen(
                                 )
                             }
                         },
+                        onBack = onBack,
                         onAddSongs = onAddSongs.takeUnless { isCuratedPlaylist },
                         isEditableUserPlaylist = isEditableUserPlaylist && !isCuratedPlaylist,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
@@ -1371,6 +1381,7 @@ private fun ReleaseHeader(
     onToggleLibrary: (() -> Unit)?,
     releaseLibrary: Map<String, LibraryState> = emptyMap(),
     onDownloadRelease: ((List<Song>) -> Unit)? = null,
+    onBack: () -> Unit = {},
     onAddSongs: (() -> Unit)?,
     isEditableUserPlaylist: Boolean = false,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
@@ -1434,6 +1445,96 @@ private fun ReleaseHeader(
         ?.takeIf { it.isNotEmpty() }
         ?.all { it in downloadedSongs }
         ?: (page.continuation == null && songs.isNotEmpty() && songs.all { it.videoId in downloadedSongs })
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isDownloadedLocalPage = page.browseId.startsWith(Downloads.PLAYLIST_PREFIX)
+    val canRemoveFromLibrary = isInLibrary && !isDownloadedLocalPage && !isEditablePlaylist && onToggleLibrary != null
+    var showDownloadRemovalDialog by remember(page.browseId) { mutableStateOf(false) }
+    var deletingDownload by remember(page.browseId) { mutableStateOf(false) }
+    val deleteReleaseDownload: (Boolean) -> Unit = { removeFromLibrary ->
+        if (!deletingDownload) {
+            deletingDownload = true
+            scope.launch {
+                val normalizedIds = releaseLibraryIds
+                    .mapTo(HashSet()) { com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it) }
+                    .apply { add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(collectionRecordId)) }
+                val collectionIds = downloadedCollections.keys.filter { id ->
+                    id == page.browseId || id == collectionRecordId ||
+                        com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(id) in normalizedIds
+                }
+                if (collectionIds.isNotEmpty()) {
+                    collectionIds.forEach { Downloads.deleteCollection(context, it) }
+                } else {
+                    val savedIds = Downloads.saved.value.keys
+                    songs.asSequence()
+                        .map { it.videoId }
+                        .distinct()
+                        .filter { it in savedIds }
+                        .forEach { Downloads.delete(context, it) }
+                }
+                if (removeFromLibrary) onToggleLibrary?.invoke()
+                showDownloadRemovalDialog = false
+                deletingDownload = false
+                if (isDownloadedLocalPage) onBack()
+            }
+        }
+    }
+    if (showDownloadRemovalDialog) {
+        LiquidGlassDialog(
+            onDismissRequest = { if (!deletingDownload) showDownloadRemovalDialog = false },
+            width = 300.dp,
+            dismissOnClickOutside = !deletingDownload,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 19.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.delete_download),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.W600),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(
+                        if (page.type == BrowseType.ALBUM) {
+                            R.string.delete_album_download_message
+                        } else {
+                            R.string.delete_playlist_download_message
+                        },
+                    ),
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            LiquidGlassDialogDivider()
+            LiquidGlassDialogButton(
+                label = stringResource(R.string.delete_download_only),
+                destructive = true,
+                enabled = !deletingDownload,
+                onClick = { deleteReleaseDownload(false) },
+            )
+            if (canRemoveFromLibrary) {
+                LiquidGlassDialogDivider()
+                LiquidGlassDialogButton(
+                    label = stringResource(R.string.remove_from_library),
+                    destructive = true,
+                    enabled = !deletingDownload,
+                    onClick = { deleteReleaseDownload(true) },
+                )
+            }
+            LiquidGlassDialogDivider()
+            LiquidGlassDialogButton(
+                label = stringResource(R.string.cancel),
+                enabled = !deletingDownload,
+                onClick = { showDownloadRemovalDialog = false },
+            )
+        }
+    }
     val playlistCover = remember(page.browseId) {
         if (page.type == BrowseType.PLAYLIST) {
             com.music.bitchord.data.canvas.PlaylistMotionStore.getCoverUrl(page.browseId)
@@ -1625,9 +1726,8 @@ private fun ReleaseHeader(
                             isDownloaded -> CircleIconButton(
                                 icon = Icons.Rounded.Check,
                                 contentDescription = stringResource(R.string.downloaded),
-                                onClick = {},
+                                onClick = { showDownloadRemovalDialog = true },
                                 size = RELEASE_SIDE_BUTTON,
-                                enabled = false,
                                 tint = Color.White,
                             )
                             isInLibrary -> ReleaseDownloadButton(
