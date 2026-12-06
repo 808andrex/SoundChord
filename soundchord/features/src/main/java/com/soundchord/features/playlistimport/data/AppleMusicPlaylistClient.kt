@@ -157,17 +157,29 @@ object AppleMusicPlaylistClient {
 
             // Paginate through remaining tracks if next URL exists
             var nextUrl = tracksRelationship?.get("next")?.jsonPrimitive?.contentOrNull
+            val visitedTrackPages = HashSet<String>()
             while (!nextUrl.isNullOrBlank()) {
                 val fullNextUrl = if (nextUrl.startsWith("http")) {
                     nextUrl
                 } else {
                     "https://amp-api.music.apple.com$nextUrl"
                 }
+                check(visitedTrackPages.add(fullNextUrl)) { "Apple Music playlist pagination repeated a page" }
 
-                val nextBody = executeGet(fullNextUrl, bearer) ?: break
-                val nextRoot = runCatching { json.parseToJsonElement(nextBody).jsonObject }.getOrNull() ?: break
-                val nextItems = nextRoot["data"]?.jsonArray ?: break
-                if (nextItems.isEmpty()) break
+                var nextBody = executeGet(fullNextUrl, bearer)
+                if (nextBody == null) {
+                    AppleMusicTokenProvider.invalidateToken(bearer)
+                    bearer = AppleMusicTokenProvider.token()
+                        ?: error("Could not refresh Apple Music authorization while loading playlist tracks")
+                    nextBody = executeGet(fullNextUrl, bearer)
+                }
+                val pageBody = nextBody
+                    ?: error("Failed to load a later page of the Apple Music playlist")
+                val nextRoot = runCatching { json.parseToJsonElement(pageBody).jsonObject }.getOrNull()
+                    ?: error("Failed to parse a later page of the Apple Music playlist")
+                val nextItems = nextRoot["data"]?.jsonArray
+                    ?: error("Apple Music playlist page did not contain its track list")
+                check(nextItems.isNotEmpty()) { "Apple Music playlist returned an empty page before the end" }
 
                 for (element in nextItems) {
                     parseTrack(element.jsonObject)?.let { allTracks.add(it) }

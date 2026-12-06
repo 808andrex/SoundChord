@@ -19,6 +19,7 @@ import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadQuality
+import com.music.bitchord.data.canvas.PlaylistMotionStore
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
@@ -628,9 +629,20 @@ object Downloads {
         if (songs.isEmpty()) return
         val ids = songs.map { it.videoId }.distinct()
         recordCollections { current ->
-            val existing = current[target.id]
+            val matching = current.values.filter { existing ->
+                sameCollectionIdentity(
+                    existingId = existing.id,
+                    existingTitle = existing.title,
+                    existingPlaylist = existing.playlist,
+                    candidateId = target.id,
+                    candidateTitle = target.title,
+                    candidatePlaylist = target.playlist,
+                )
+            }
+            val existing = matching.maxByOrNull { it.videoIds.size } ?: current[target.id]
+            val stableId = existing?.id ?: target.id
             val record = SavedCollection(
-                id = target.id,
+                id = stableId,
                 title = target.title,
                 subtitle = target.subtitle,
                 // Once the remote cover has been cached, do not replace it with
@@ -643,9 +655,9 @@ object Downloads {
                 // different depths of the same page, so the two asks are merged
                 // rather than the second replacing the first — but the new order
                 // leads, since it is the one just seen on screen.
-                videoIds = (ids + (existing?.videoIds ?: emptyList())).distinct(),
+                videoIds = (ids + matching.flatMap { it.videoIds } + (existing?.videoIds ?: emptyList())).distinct(),
             )
-            current + (target.id to record)
+            (current - matching.map { it.id }.toSet()) + (stableId to record)
         }
     }
 
@@ -688,6 +700,47 @@ object Downloads {
             .forEach { videoId -> if (delete(context, videoId)) any = true }
         forgetCollection(id)
         return any
+    }
+
+    /**
+     * Remove a collection and every known track association for it. The
+     * explicit track IDs cover Apple Music pages whose collection record was
+     * written under a different alias or was pruned before the dialog opened.
+     */
+    suspend fun deleteCollectionsAndTracks(
+        context: Context,
+        collectionIds: Collection<String>,
+        videoIds: Collection<String>,
+    ): Boolean {
+        fun key(id: String): String = id.trim()
+            .removePrefix(PLAYLIST_PREFIX)
+            .removePrefix("VL")
+            .lowercase(Locale.ROOT)
+
+        val aliases = collectionIds.filter(String::isNotBlank).toSet()
+        val normalizedAliases = aliases.mapTo(HashSet(), ::key)
+        val matchedCollectionIds = _collections.value.keys.filter { id ->
+            id in aliases || key(id) in normalizedAliases
+        }
+        val allCollectionIds = aliases + matchedCollectionIds
+        val allVideoIds = (videoIds + matchedCollectionIds.flatMap { _collections.value[it]?.videoIds.orEmpty() })
+            .filter(String::isNotBlank)
+            .distinct()
+
+        allCollectionIds.forEach { id ->
+            _collectionDownloadsInProgress.update { it - id }
+            _requested.value[id].orEmpty().forEach(::cancel)
+            _requested.update { it - id }
+        }
+        var anyDeleted = false
+        matchedCollectionIds.forEach { id ->
+            if (deleteCollection(context, id)) anyDeleted = true
+        }
+        allVideoIds.forEach { videoId ->
+            cancel(videoId)
+            if (delete(context, videoId)) anyDeleted = true
+        }
+        return anyDeleted
     }
 
     /**
@@ -781,7 +834,7 @@ object Downloads {
         val byId = songs.associateBy { it.videoId }
         val byUri = songs.mapNotNull { song -> song.localUri?.let { it to song } }.toMap()
         val uris = _saved.value
-        return _collections.value.values
+        val collections = _collections.value.values
             .filterNot { record ->
                 isSyntheticSystemPlaylist(record.id, record.title, record.subtitle)
             }
@@ -802,8 +855,71 @@ object Downloads {
                     )
                 }
             }
-            .sortedBy { it.title.lowercase(Locale.ROOT) }
+        val deduplicated = mutableListOf<DownloadedCollection>()
+        collections.forEach { candidate ->
+            val existingIndex = deduplicated.indexOfFirst { existing ->
+                sameCollectionIdentity(
+                    existingId = existing.id,
+                    existingTitle = existing.title,
+                    existingPlaylist = existing.playlist,
+                    candidateId = candidate.id,
+                    candidateTitle = candidate.title,
+                    candidatePlaylist = candidate.playlist,
+                )
+            }
+            if (existingIndex < 0) {
+                deduplicated += candidate
+            } else {
+                val existing = deduplicated[existingIndex]
+                val mostComplete = if (candidate.songs.size > existing.songs.size) candidate else existing
+                val mergedSongs = (existing.songs + candidate.songs).distinctBy { it.localUri ?: it.videoId }
+                deduplicated[existingIndex] = mostComplete.copy(
+                    songs = mergedSongs,
+                    thumbnailUrl = mostComplete.thumbnailUrl ?: existing.thumbnailUrl ?: candidate.thumbnailUrl,
+                )
+            }
+        }
+        return deduplicated.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
+
+    private fun sameCollectionIdentity(
+        existingId: String,
+        existingTitle: String,
+        existingPlaylist: Boolean,
+        candidateId: String,
+        candidateTitle: String,
+        candidatePlaylist: Boolean,
+    ): Boolean {
+        val existingAppleId = applePlaylistId(existingId)
+        val candidateAppleId = applePlaylistId(candidateId)
+        if (existingAppleId != null && candidateAppleId != null &&
+            existingAppleId.equals(candidateAppleId, ignoreCase = true)
+        ) return true
+
+        val existingKey = collectionIdKey(existingId)
+        val candidateKey = collectionIdKey(candidateId)
+        if (existingKey == candidateKey) return true
+
+        if (existingPlaylist != candidatePlaylist) return false
+
+        return existingPlaylist &&
+            (existingAppleId != null || candidateAppleId != null) &&
+            normalizedCollectionTitle(existingTitle) == normalizedCollectionTitle(candidateTitle)
+    }
+
+    private fun applePlaylistId(id: String): String? =
+        PlaylistMotionStore.getApplePlaylistId(id)?.takeIf(String::isNotBlank)
+            ?: id.removePrefix("apple:playlist:")
+                .takeIf { id.startsWith("apple:playlist:") }
+                ?.substringAfter(':')
+                ?.takeIf(String::isNotBlank)
+
+    private fun collectionIdKey(id: String): String = id.trim()
+        .removePrefix(PLAYLIST_PREFIX)
+        .removePrefix("VL")
+        .lowercase(Locale.ROOT)
+
+    private fun normalizedCollectionTitle(title: String): String = title.trim().lowercase(Locale.ROOT)
 
     /** True for app/system destinations represented as playlist-like pages. */
     fun isSyntheticSystemPlaylist(id: String, title: String, subtitle: String): Boolean {

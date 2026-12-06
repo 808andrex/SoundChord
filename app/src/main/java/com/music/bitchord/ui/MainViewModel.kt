@@ -128,6 +128,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import com.music.bitchord.data.sources.AddonSource
 import com.music.bitchord.data.sources.SourceKind
@@ -1152,10 +1153,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _showAppleMusicDriveNotice.value = false
     }
 
-    fun toggleAppleMusicLibrary(browseId: String) {
+    fun toggleAppleMusicLibrary(browseId: String, forceRemove: Boolean = false) {
         val page = _detailStack.value.firstOrNull { it.browseId == browseId } ?: return
         val currentSaved = page.library?.saved == true
-        val target = !currentSaved
+        val target = if (forceRemove) false else !currentSaved
         val raw = browseId.removePrefix(APPLE_MUSIC_PAGE_PREFIX)
         val appleId = PlaylistMotionStore.getApplePlaylistId(browseId)
             ?: if (raw.contains(":")) raw.substringAfter(":") else raw
@@ -1169,6 +1170,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val cachedSongs = applePlaylistCache[browseId]?.songs.orEmpty()
             val currentSongs = (page.songs as? UiState.Success)?.data.orEmpty()
             val songs = if (cachedSongs.size > currentSongs.size) cachedSongs else currentSongs
+            applePlaylistLatestSongs[appleId] = songs
             val videoIds = songs.map { it.videoId }
 
             val curator = PlaylistMotionStore.getAuthor(browseId)
@@ -1211,6 +1213,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 description = description,
                 author = curator,
             ) { createdBrowseId, _, _ ->
+                // Paged Apple Music resolution can finish while createPlaylistWithVideoIds
+                // is still creating the one library entity. Flush its newest full snapshot
+                // into that same entity instead of leaving it at the first page.
+                applePlaylistLatestSongs[appleId]?.let { latestSongs ->
+                    syncSavedApplePlaylistTracks(appleId, latestSongs)
+                }
                 createdBrowseId?.let { cId ->
                     com.music.bitchord.data.LibraryRecentsStore.recordAdded(
                         ids = listOf(browseId, appleId, cId),
@@ -1524,6 +1532,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         val targetNorm = normalizedPlaylistId(browseId)
         val targetPlaylistNorm = playlistId?.let(::normalizedPlaylistId)
+        val optimisticAliases = buildSet {
+            add(browseId)
+            add(targetNorm)
+            targetAppleId?.let(::add)
+            playlistId?.let(::add)
+            targetPlaylistNorm?.let(::add)
+        }
+        _releaseLibrary.update { current ->
+            current + optimisticAliases.associateWith { id ->
+                (current[id] ?: LibraryState(playlistId ?: targetAppleId ?: targetNorm, saved)).copy(saved = saved)
+            }
+        }
         _detailStack.value = _detailStack.value.map { page ->
             val pageAppleId = PlaylistMotionStore.getApplePlaylistId(page.browseId)
                 ?: LocalPlaylistStore.getPlaylist(page.browseId)?.applePlaylistId
@@ -5059,6 +5079,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     private val applePlaylistCache = ConcurrentHashMap<String, CachedApplePlaylist>()
+    /** Latest cumulative Apple Music playlist snapshot, kept while the library entity is created. */
+    private val applePlaylistLatestSongs = ConcurrentHashMap<String, List<Song>>()
+    private val applePlaylistSyncMutexes = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     private fun isStrictAlbumTitleMatch(appleTitle: String, candidateTitle: String): Boolean {
         fun normalize(text: String): String {
@@ -5976,6 +5999,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun syncSavedApplePlaylistTracks(applePlaylistId: String, songs: List<Song>, complete: Boolean = false) {
+        if (songs.isNotEmpty()) applePlaylistLatestSongs[applePlaylistId] = songs
         val applePage = _detailStack.value.firstOrNull { page ->
             page.library?.playlistId == applePlaylistId ||
                 PlaylistMotionStore.getApplePlaylistId(page.browseId) == applePlaylistId ||
@@ -6010,7 +6034,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (songs.isEmpty()) return
         // 1. Sync LocalPlaylistStore
         val local = LocalPlaylistStore.playlists.value.firstOrNull { it.applePlaylistId == applePlaylistId }
-        if (local != null && local.songs.size < songs.size) {
+        if (local != null && local.songs.map { it.videoId } != songs.map { it.videoId }) {
             LocalPlaylistStore.updatePlaylistFromAppleMusic(id = local.id, songs = songs)
             DriveBackup.syncSilently(getApplication())
         }
@@ -6021,34 +6045,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (remote != null) {
             val remoteId = normalizedPlaylistId(remote.playlistId)
-            val existingSongs = pendingPlaylistSongs[remote.browseId]
-                ?: pendingPlaylistSongs[remoteId]
-                ?: pendingPlaylistSongs["VL$remoteId"]
-                ?: emptyList()
-            val existingVideoIds = existingSongs.map { it.videoId }.toSet()
-            val newSongs = if (existingVideoIds.isNotEmpty()) {
-                songs.filter { it.videoId !in existingVideoIds }
-            } else {
-                val currentCount = optimisticPlaylistCounts[remoteId] ?: existingSongs.size
-                if (songs.size > currentCount) songs.drop(currentCount) else emptyList()
-            }
-            val newVideoIds = newSongs.map { it.videoId }.filter { it.isNotBlank() }
-            if (newVideoIds.isNotEmpty()) {
-                viewModelScope.launch {
+            val syncMutex = applePlaylistSyncMutexes.getOrPut(applePlaylistId) { kotlinx.coroutines.sync.Mutex() }
+            viewModelScope.launch {
+                syncMutex.withLock {
+                    val existingSongs = pendingPlaylistSongs[remote.browseId]
+                        ?: pendingPlaylistSongs[remoteId]
+                        ?: pendingPlaylistSongs["VL$remoteId"]
+                        ?: emptyList()
+                    val existingVideoIds = existingSongs.map { it.videoId }.toSet()
+                    val newSongs = if (existingVideoIds.isNotEmpty()) {
+                        songs.filter { it.videoId !in existingVideoIds }
+                    } else {
+                        val currentCount = optimisticPlaylistCounts[remoteId] ?: existingSongs.size
+                        if (songs.size > currentCount) songs.drop(currentCount) else emptyList()
+                    }
+                    val newVideoIds = newSongs.map { it.videoId }.filter { it.isNotBlank() }
                     newVideoIds.chunked(50).forEach { chunk ->
                         YtMusicRepository.addToPlaylist(remoteId, chunk)
                     }
-                    setPlaylistSongCount(remote, songs.size)
+                    if (newVideoIds.isNotEmpty() || songs.size > (optimisticPlaylistCounts[remoteId] ?: 0)) {
+                        setPlaylistSongCount(remote, songs.size)
+                        DriveBackup.syncSilently(getApplication())
+                    }
+                    // Reserve IDs before another page callback calculates its delta.
                     pendingPlaylistSongs[remote.browseId] = songs
                     pendingPlaylistSongs[remoteId] = songs
                     pendingPlaylistSongs["VL$remoteId"] = songs
-                    DriveBackup.syncSilently(getApplication())
                 }
-            } else if (songs.size > (optimisticPlaylistCounts[remoteId] ?: 0)) {
-                setPlaylistSongCount(remote, songs.size)
-                pendingPlaylistSongs[remote.browseId] = songs
-                pendingPlaylistSongs[remoteId] = songs
-                pendingPlaylistSongs["VL$remoteId"] = songs
             }
         }
         // 3. Update any open detail page with this applePlaylistId in the navigation stack

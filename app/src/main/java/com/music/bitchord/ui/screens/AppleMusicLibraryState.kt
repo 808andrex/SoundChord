@@ -15,6 +15,8 @@ import com.music.bitchord.data.LibraryRecentsStore
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.PlaylistCovers
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.canvas.PlaylistMotionStore
+import com.music.bitchord.data.spotify.LocalPlaylistStore
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShelfItem
@@ -234,6 +236,9 @@ fun buildAppleMusicLibraryUiState(
         .filterNot { it.isSystemFolderItem() }
     val recentAlbumsPool = rawAlbums
         .filterNot { it.isSystemFolderItem() }
+    val applePlaylistTitles = recentPlaylistsPool
+        .filter { it.appleMusicPlaylistId() != null }
+        .mapTo(HashSet()) { it.titleSubtitleKey() }
     val libraryReleaseIds = (recentAlbumsPool + recentPlaylistsPool)
         .mapNotNullTo(HashSet()) { item ->
             item.browseId?.let { PlaylistCovers.normalizePlaylistId(it) }
@@ -241,7 +246,10 @@ fun buildAppleMusicLibraryUiState(
     val recentDevicePool = deviceItems
         .filterNot { item ->
             if (item.isAppleMusicExcludedPlaylistCard() || item.isSystemFolderItem()) return@filterNot true
-            val downloadedId = item.browseId?.let(Downloads::recordIdOf) ?: return@filterNot false
+            val recordId = item.browseId?.let(Downloads::recordIdOf)
+            val appleId = item.appleMusicPlaylistId(recordId)
+            if (appleId != null || item.titleSubtitleKey() in applePlaylistTitles) return@filterNot true
+            val downloadedId = recordId ?: return@filterNot false
             if (Downloads.isSyntheticSystemPlaylist(downloadedId, item.title, item.subtitle)) return@filterNot true
             PlaylistCovers.normalizePlaylistId(downloadedId) in libraryReleaseIds
         }
@@ -253,7 +261,7 @@ fun buildAppleMusicLibraryUiState(
     val unifiedByKey = LinkedHashMap<String, RecentCandidate>()
     fun addPool(items: List<ShelfItem>, sourceOrder: Int) {
         items.forEachIndexed { index, item ->
-            val key = item.normalizedKey()
+            val key = item.recentIdentityKey()
             val addedAt = LibraryRecentsStore.timestampFor(recentTimestamps, item.browseId, item.title)
             val existing = unifiedByKey[key]
             if (existing == null) {
@@ -388,6 +396,23 @@ private fun ShelfItem.normalizedKey(): String {
         "title:${title.trim().lowercase()}"
     }
 }
+
+/** Prefer the Apple catalog identity shared by remote and on-device aliases. */
+private fun ShelfItem.recentIdentityKey(): String = appleMusicPlaylistId()?.let {
+    "apple:${it.trim().lowercase()}"
+} ?: normalizedKey()
+
+private fun ShelfItem.appleMusicPlaylistId(recordId: String? = null): String? {
+    val ids = listOfNotNull(browseId, recordId)
+    return ids.firstNotNullOfOrNull { id ->
+        PlaylistMotionStore.getApplePlaylistId(id)
+            ?: LocalPlaylistStore.getPlaylist(id)?.applePlaylistId
+            ?: id.removePrefix("apple:playlist:").takeIf { id.startsWith("apple:playlist:") }
+    }?.takeIf(String::isNotBlank)
+}
+
+private fun ShelfItem.titleSubtitleKey(): String =
+    "${title.trim().lowercase()}|${subtitle.trim().lowercase()}"
 
 internal fun ShelfItem.isAppleMusicExcludedPlaylistCard(): Boolean =
     isLikedMusicItem() || isNewEpisodesItem()

@@ -1485,6 +1485,29 @@ internal fun GlobalSheetsHost(
         } else {
             null
         }
+        val deleteAssociatedDownloads: () -> Unit = {
+            val collectionIds = buildSet {
+                target.browseId?.let(::add)
+                target.downloadId?.let(::add)
+                applePlaylistId?.let(::add)
+                savedAppleLocal?.let {
+                    add(it.id)
+                    add(it.browseId)
+                    it.applePlaylistId?.let(::add)
+                }
+                savedAppleRemote?.let {
+                    add(it.browseId)
+                    add(it.playlistId)
+                }
+            }
+            scope.launch {
+                Downloads.deleteCollectionsAndTracks(
+                    context = context,
+                    collectionIds = collectionIds,
+                    videoIds = target.songs.map { it.videoId },
+                )
+            }
+        }
 
         BrowseActionsMenu(
             target = target.copy(
@@ -1657,6 +1680,7 @@ internal fun GlobalSheetsHost(
                 isReplayAnnual -> localMatch?.let { p ->
                     {
                         actions.onDismissBrowseActions()
+                        deleteAssociatedDownloads()
                         if (state.detail?.browseId == p.browseId || state.detail?.browseId == target.browseId) {
                             viewModel.closeDetail()
                         }
@@ -1665,6 +1689,7 @@ internal fun GlobalSheetsHost(
                 } ?: savedRemotePlaylist?.let { p ->
                     {
                         actions.onDismissBrowseActions()
+                        deleteAssociatedDownloads()
                         if (state.detail?.browseId == p.browseId) {
                             viewModel.closeDetail()
                             actions.onSelectTab(TAB_LIBRARY)
@@ -1680,8 +1705,10 @@ internal fun GlobalSheetsHost(
                         if (detailId != null && detailId == targetBrowseId &&
                             detailId.startsWith(com.music.bitchord.ui.APPLE_MUSIC_PAGE_PREFIX)
                         ) {
-                            viewModel.toggleAppleMusicLibrary(detailId)
+                            viewModel.toggleAppleMusicLibrary(detailId, forceRemove = true)
+                            deleteAssociatedDownloads()
                         } else {
+                            deleteAssociatedDownloads()
                             val openedDeletedSavedCopy = detailId != null && (
                                 detailId == savedAppleLocal?.browseId ||
                                     detailId == savedAppleRemote?.browseId ||
@@ -1703,6 +1730,7 @@ internal fun GlobalSheetsHost(
                 else -> playlist?.let { p ->
                     {
                         actions.onDismissBrowseActions()
+                        deleteAssociatedDownloads()
                         if (state.detail?.browseId == p.browseId) {
                             viewModel.closeDetail()
                             actions.onSelectTab(TAB_LIBRARY)
@@ -1712,21 +1740,29 @@ internal fun GlobalSheetsHost(
                 } ?: offlineEditable?.let { p ->
                     {
                         actions.onDismissBrowseActions()
+                        deleteAssociatedDownloads()
                         if (state.detail?.browseId == p.browseId) viewModel.closeDetail()
                         OfflinePlaylists.delete(p.browseId)
                     }
                 } ?: importEditable?.let { p ->
                     {
                         actions.onDismissBrowseActions()
+                        deleteAssociatedDownloads()
                         if (state.detail?.browseId == p.browseId) viewModel.closeDetail()
                         com.music.bitchord.data.spotify.LocalPlaylistStore.deletePlaylist(p.browseId)
                     }
                 }
             },
-            onDeleteDownload = target.downloadId?.let { id ->
+            onDeleteDownload = target.downloadId?.takeIf { target.fromCard }?.let { id ->
                 {
                     actions.onDismissBrowseActions()
-                    scope.launch { Downloads.deleteCollection(context, id) }
+                    scope.launch {
+                        Downloads.deleteCollectionsAndTracks(
+                            context = context,
+                            collectionIds = setOf(id, target.browseId.orEmpty()).filter(String::isNotBlank).toSet(),
+                            videoIds = target.songs.map { it.videoId },
+                        )
+                    }
                 }
             },
         )

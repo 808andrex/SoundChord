@@ -1417,12 +1417,15 @@ private fun ReleaseHeader(
             }
         }.filterTo(linkedSetOf()) { it.isNotBlank() }
     }
-    // Keep this as a positive merge: an early lookup under the route browseId
-    // can be stale while the loaded header/page already knows its OLAK playlist
-    // id and saved state. A false alias must never mask a true one.
+    val isAppleLibraryPage = page.browseId.startsWith("apple:playlist:") ||
+        com.music.bitchord.data.canvas.PlaylistMotionStore.getApplePlaylistId(page.browseId) != null ||
+        com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(page.browseId)?.applePlaylistId != null
+    // Normal catalog releases merge aliases because an early lookup can be stale.
+    // Apple playlist pages carry the canonical library state, including its
+    // immediate optimistic removal, so stale track-album aliases cannot revive it.
     val isInLibrary = isEditablePlaylist ||
         page.library?.saved == true ||
-        releaseLibraryIds.any { releaseLibrary[it]?.saved == true }
+        (!(isAppleLibraryPage && page.library != null) && releaseLibraryIds.any { releaseLibrary[it]?.saved == true })
     val downloadActive by Downloads.active.collectAsStateWithLifecycle()
     val downloadRequested by Downloads.requested.collectAsStateWithLifecycle()
     val activeCollectionDownloads by Downloads.collectionDownloadsInProgress.collectAsStateWithLifecycle()
@@ -1462,23 +1465,28 @@ private fun ReleaseHeader(
         if (!deletingDownload) {
             deletingDownload = true
             scope.launch {
-                val normalizedIds = releaseLibraryIds
-                    .mapTo(HashSet()) { com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it) }
-                    .apply { add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(collectionRecordId)) }
-                val collectionIds = downloadedCollections.keys.filter { id ->
-                    id == page.browseId || id == collectionRecordId ||
-                        com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(id) in normalizedIds
+                val collectionAliases = buildSet {
+                    add(page.browseId)
+                    add(collectionRecordId)
+                    add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(page.browseId))
+                    page.library?.playlistId?.let { id ->
+                        add(id)
+                        add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(id))
+                    }
                 }
-                if (collectionIds.isNotEmpty()) {
-                    collectionIds.forEach { Downloads.deleteCollection(context, it) }
-                } else {
-                    val savedIds = Downloads.saved.value.keys
-                    songs.asSequence()
-                        .map { it.videoId }
-                        .distinct()
-                        .filter { it in savedIds }
-                        .forEach { Downloads.delete(context, it) }
+                val normalizedCollectionAliases = collectionAliases.mapTo(HashSet()) {
+                    com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it)
                 }
+                val collectionIds = collectionAliases + downloadedCollections.keys
+                    .filter { id ->
+                        val normalized = com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(id)
+                        normalized in normalizedCollectionAliases
+                    }
+                Downloads.deleteCollectionsAndTracks(
+                    context = context,
+                    collectionIds = collectionIds,
+                    videoIds = songs.map { it.videoId },
+                )
                 if (removeFromLibrary) onToggleLibrary?.invoke()
                 showDownloadRemovalDialog = false
                 deletingDownload = false
@@ -1724,6 +1732,17 @@ private fun ReleaseHeader(
                     )
                     if (showCircularReleaseActions) {
                         when {
+                            // A library removal is optimistic in MainViewModel.
+                            // Let that state win over a stale downloaded snapshot
+                            // so the action returns to '+' in the same frame.
+                            !isInLibrary -> CircleIconButton(
+                                icon = BitChordIcons.Plus,
+                                contentDescription = stringResource(R.string.add_to_library),
+                                onClick = { onToggleLibrary?.invoke() },
+                                haptic = Haptic.ToggleOn,
+                                size = RELEASE_SIDE_BUTTON,
+                                tint = Color.White,
+                            )
                             isDownloading -> ReleaseDownloadButton(
                                 downloading = true,
                                 downloaded = false,
@@ -1743,14 +1762,7 @@ private fun ReleaseHeader(
                                 progress = 0f,
                                 onClick = { onDownloadRelease?.invoke(songs) },
                             )
-                            else -> CircleIconButton(
-                                icon = BitChordIcons.Plus,
-                                contentDescription = stringResource(R.string.add_to_library),
-                                onClick = { onToggleLibrary?.invoke() },
-                                haptic = Haptic.ToggleOn,
-                                size = RELEASE_SIDE_BUTTON,
-                                tint = Color.White,
-                            )
+                            else -> Unit
                         }
                     }
                 }

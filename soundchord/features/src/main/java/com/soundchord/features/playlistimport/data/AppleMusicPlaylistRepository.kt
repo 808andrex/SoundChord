@@ -6,12 +6,14 @@ import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -54,16 +56,6 @@ object AppleMusicPlaylistRepository {
                 it.isNotBlank()
         }
 
-        val query = if (cleanLang != null) {
-            "${track.title} ${track.artist} $cleanLang".trim()
-        } else {
-            "${track.title} ${track.artist}".trim()
-        }
-
-        val searchResult = YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull()
-        val candidates = searchResult?.filterIsInstance<SearchResult.Track>()
-            ?.map { it.song }.orEmpty()
-
         val target = TrackMatcher.Target(
             title = track.title,
             artist = track.artist,
@@ -71,7 +63,45 @@ object AppleMusicPlaylistRepository {
             album = track.album,
         )
 
-        val bestMatch = TrackMatcher.best(candidates, target) ?: candidates.firstOrNull()
+        val primaryArtist = track.artist
+            .split(Regex("\\s*(?:,|&|\\bfeat\\.?|\\bft\\.?)\\s*", RegexOption.IGNORE_CASE))
+            .firstOrNull()
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
+            ?: track.artist.trim()
+        val flexibleTitle = track.title
+            .replace(Regex("\\s*\\([^)]*\\)|\\s*\\[[^\\]]*\\]"), " ")
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val queries = buildList {
+            add(listOf(track.title, track.artist, cleanLang).filterNotNull().joinToString(" ").trim())
+            if (flexibleTitle.isNotBlank()) {
+                add(listOf(flexibleTitle, primaryArtist, cleanLang).filterNotNull().joinToString(" ").trim())
+                add("$flexibleTitle $primaryArtist".trim())
+            }
+        }.distinct().filter(String::isNotBlank)
+
+        val candidateMap = LinkedHashMap<String, Song>()
+        var matched: Song? = null
+        for (query in queries) {
+            val searchResult = try {
+                YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            searchResult?.filterIsInstance<SearchResult.Track>()
+                ?.map { it.song }
+                .orEmpty()
+                .forEach { candidateMap.putIfAbsent(it.videoId, it) }
+            val candidates = candidateMap.values.toList()
+            matched = TrackMatcher.best(candidates, target)
+            if (matched != null) break
+        }
+        val candidates = candidateMap.values.toList()
+        val bestMatch = matched ?: candidates.firstOrNull()
 
         return if (cleanLang != null && candidates.isNotEmpty()) {
             val conflictingLangs = knownLanguages.filter { !it.equals(cleanLang, ignoreCase = true) }
@@ -109,53 +139,60 @@ object AppleMusicPlaylistRepository {
         val semaphore = Semaphore(concurrency)
         val initialTracks = tracks.take(initialBatchSize)
         val remainingTracks = tracks.drop(initialBatchSize)
+        val matchedByIndex = arrayOfNulls<Song>(tracks.size)
 
         // 1. Resolve first batch
-        val initialDeferred = initialTracks.map { track ->
+        val initialDeferred = initialTracks.mapIndexed { index, track ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    val song = resolveTrack(track, language)
-                    Pair(song, if (song == null) track else null)
+                    index to resolveTrackSafely(track, language)
                 }
             }
         }
         val initialResults = initialDeferred.awaitAll()
-        val initialMatchedSongs = initialResults.mapNotNull { it.first }
-        val allMatchedSongs = java.util.Collections.synchronizedList(initialMatchedSongs.toMutableList())
-        val allUnmatched = java.util.Collections.synchronizedList(initialResults.mapNotNull { it.second }.toMutableList())
+        initialResults.forEach { (index, song) -> matchedByIndex[index] = song }
+        val initialMatchedSongs = matchedByIndex.take(initialTracks.size).filterNotNull()
 
         if (initialMatchedSongs.isNotEmpty()) {
-            onInitialBatchReady(initialMatchedSongs.toList())
+            onInitialBatchReady(initialMatchedSongs)
         }
 
-        // 2. Resolve remaining tracks in parallel with Semaphore(8)
+        // 2. Resolve every remaining source index with bounded parallelism.
         if (remainingTracks.isNotEmpty()) {
-            val remainingDeferred = remainingTracks.map { track ->
+            val results = Channel<Pair<Int, Song?>>(Channel.UNLIMITED)
+            val remainingDeferred = remainingTracks.mapIndexed { localIndex, track ->
                 async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        val song = resolveTrack(track, language)
-                        if (song != null) {
-                            allMatchedSongs.add(song)
-                        } else {
-                            allUnmatched.add(track)
-                        }
-                    }
+                    val song = semaphore.withPermit { resolveTrackSafely(track, language) }
+                    results.send((initialTracks.size + localIndex) to song)
                 }
             }
 
-            var lastUpdateCount = allMatchedSongs.size
-            for (def in remainingDeferred) {
-                def.await()
-                val currentSize = allMatchedSongs.size
-                if (currentSize - lastUpdateCount >= 5) {
-                    lastUpdateCount = currentSize
-                    onProgressiveUpdate(allMatchedSongs.toList())
+            var completedSinceUpdate = 0
+            repeat(remainingTracks.size) {
+                val (index, song) = results.receive()
+                matchedByIndex[index] = song
+                completedSinceUpdate++
+                if (completedSinceUpdate >= 5) {
+                    completedSinceUpdate = 0
+                    onProgressiveUpdate(matchedByIndex.filterNotNull())
                 }
             }
-            onProgressiveUpdate(allMatchedSongs.toList())
+            remainingDeferred.awaitAll()
+            results.close()
+            onProgressiveUpdate(matchedByIndex.filterNotNull())
         }
 
-        Pair(allMatchedSongs.toList(), allUnmatched.toList())
+        val matchedSongs = matchedByIndex.filterNotNull()
+        val unmatchedTracks = tracks.filterIndexed { index, _ -> matchedByIndex[index] == null }
+        Pair(matchedSongs, unmatchedTracks)
+    }
+
+    private suspend fun resolveTrackSafely(track: AppleMusicTrack, language: String?): Song? = try {
+        resolveTrack(track, language)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -175,7 +212,7 @@ object AppleMusicPlaylistRepository {
         val deferredResults = tracks.map { track ->
             async(Dispatchers.IO) {
                 semaphore.withPermit {
-                    val song = resolveTrack(track, language)
+                    val song = resolveTrackSafely(track, language)
                     val done = completedCount.incrementAndGet()
                     onProgress(done, total)
 
