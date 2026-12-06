@@ -624,6 +624,7 @@ object Downloads {
      * [collectionsAmong].
      */
     fun rememberCollection(target: DownloadTarget, songs: List<Song>) {
+        if (isSyntheticSystemPlaylist(target.id, target.title, target.subtitle)) return
         if (songs.isEmpty()) return
         val ids = songs.map { it.videoId }.distinct()
         recordCollections { current ->
@@ -781,6 +782,9 @@ object Downloads {
         val byUri = songs.mapNotNull { song -> song.localUri?.let { it to song } }.toMap()
         val uris = _saved.value
         return _collections.value.values
+            .filterNot { record ->
+                isSyntheticSystemPlaylist(record.id, record.title, record.subtitle)
+            }
             .mapNotNull { record ->
                 val tracks = record.videoIds
                     .mapNotNull { id -> byId[id] ?: uris[id]?.let(byUri::get) }
@@ -799,6 +803,32 @@ object Downloads {
                 }
             }
             .sortedBy { it.title.lowercase(Locale.ROOT) }
+    }
+
+    /** True for app/system destinations represented as playlist-like pages. */
+    fun isSyntheticSystemPlaylist(id: String, title: String, subtitle: String): Boolean {
+        val releaseId = (recordIdOf(id) ?: id).removePrefix("VL").lowercase(Locale.ROOT)
+        val titleKey = title.trim().lowercase(Locale.ROOT)
+        val subtitleKey = subtitle.trim().lowercase(Locale.ROOT)
+        val systemIds = setOf(
+            "femusic_liked_videos",
+            "local:downloads",
+            "local:all",
+            "downloads",
+            "local_music",
+        )
+        if (releaseId in systemIds) return true
+
+        val systemTitles = setOf(
+            "songs", "canciones", "downloads", "descargas",
+            "local music", "música local", "musica local",
+        )
+        val libraryLabels = setOf("library", "biblioteca")
+        val playlistSubtitle = subtitleKey.contains("playlist") ||
+            subtitleKey.contains("lista de reproducción") || subtitleKey.contains("lista de reproduccion")
+        return titleKey in systemTitles && (
+            subtitleKey in libraryLabels || playlistSubtitle || id.startsWith(PLAYLIST_PREFIX)
+        )
     }
 
     /** Prefer stable release identifiers when an older saved record has a stale type flag. */

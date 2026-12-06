@@ -167,7 +167,13 @@ object LocalGroups {
 
     /** The downloaded playlists tab; playlists cannot be inferred from track tags. */
     fun downloadedPlaylistsOf(collections: List<DownloadedCollection>): List<LocalGroup> =
-        collections.filter { it.playlist }
+        collections.filter { collection ->
+            collection.playlist && !Downloads.isSyntheticSystemPlaylist(
+                collection.id,
+                collection.title,
+                collection.subtitle,
+            )
+        }
             .map { collection ->
                 LocalGroup(
                     browseId = Downloads.pageIdFor(collection.id),

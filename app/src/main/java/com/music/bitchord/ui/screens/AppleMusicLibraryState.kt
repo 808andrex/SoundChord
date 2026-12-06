@@ -187,7 +187,9 @@ fun buildAppleMusicLibraryUiState(
     val rawPodcasts = shelves.firstOrNull { it.title == YtMusicRepository.PODCASTS_SHELF }?.items.orEmpty()
 
     val downloadedAlbumItems = downloadedReleases
-        .filter { !it.playlist }
+        .filterNot { release ->
+            release.playlist || Downloads.isSyntheticSystemPlaylist(release.id, release.title, release.subtitle)
+        }
         .map { release ->
             ShelfItem(
                 title = release.title,
@@ -199,7 +201,10 @@ fun buildAppleMusicLibraryUiState(
         }
 
     val mergedPlaylists = (savedPlaylistItems + rawPlaylists).distinctByNormalizedKey()
-    val userOnlyPlaylists = mergedPlaylists.filterNot { it.isAppleMusicExcludedPlaylistCard() }
+    val userOnlyPlaylists = mergedPlaylists.filterNot { item ->
+        item.isAppleMusicExcludedPlaylistCard() ||
+            Downloads.isSyntheticSystemPlaylist(item.browseId.orEmpty(), item.title, item.subtitle)
+    }
     val mergedArtists = (rawArtists + rawSubscriptions).distinctBy { it.browseId ?: it.title.lowercase() }
     val mergedAlbums = (rawAlbums + downloadedAlbumItems).distinctByNormalizedKey()
     val mergedPodcasts = rawPodcasts.distinctBy { it.browseId ?: it.title.lowercase() }
@@ -225,8 +230,8 @@ fun buildAppleMusicLibraryUiState(
     val likedCustomCoverUri = likedMusicCard.browseId
         ?.let { PlaylistCovers.coverUriFrom(playlistCovers, it)?.toString() }
 
-    val recentPlaylistsPool = mergedPlaylists
-        .filterNot { it.isAppleMusicExcludedPlaylistCard() || it.isSystemFolderItem() }
+    val recentPlaylistsPool = userOnlyPlaylists
+        .filterNot { it.isSystemFolderItem() }
     val recentAlbumsPool = rawAlbums
         .filterNot { it.isSystemFolderItem() }
     val libraryReleaseIds = (recentAlbumsPool + recentPlaylistsPool)
@@ -237,6 +242,7 @@ fun buildAppleMusicLibraryUiState(
         .filterNot { item ->
             if (item.isAppleMusicExcludedPlaylistCard() || item.isSystemFolderItem()) return@filterNot true
             val downloadedId = item.browseId?.let(Downloads::recordIdOf) ?: return@filterNot false
+            if (Downloads.isSyntheticSystemPlaylist(downloadedId, item.title, item.subtitle)) return@filterNot true
             PlaylistCovers.normalizePlaylistId(downloadedId) in libraryReleaseIds
         }
 

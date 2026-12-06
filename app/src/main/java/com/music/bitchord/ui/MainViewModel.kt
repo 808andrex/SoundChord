@@ -1623,10 +1623,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun withPlaylistCovers(page: LibraryPage): LibraryPage {
         val existingShelf = page.shelves.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
         val existingItems = existingShelf?.items.orEmpty().filterNot { item ->
-            item.browseId?.let(::normalizedPlaylistId) in pendingDeletedPlaylistIds
+            item.browseId?.let(::normalizedPlaylistId) in pendingDeletedPlaylistIds ||
+                Downloads.isSyntheticSystemPlaylist(item.browseId.orEmpty(), item.title, item.subtitle)
         }
         val existingIds = existingItems.mapNotNull { it.browseId?.let(::normalizedPlaylistId) }.toSet()
         val knownPlaylists = (_playlists.value + pendingCreatedPlaylists.values)
+            .filterNot { Downloads.isSyntheticSystemPlaylist(it.playlistId, it.title, it.subtitle) }
             .distinctBy { normalizedPlaylistId(it.playlistId) }
         val knownById = knownPlaylists.associateBy { normalizedPlaylistId(it.playlistId) }
         val missingItems = knownPlaylists

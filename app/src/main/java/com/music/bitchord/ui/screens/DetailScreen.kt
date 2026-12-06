@@ -155,6 +155,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.matchesSearch
 import com.music.bitchord.data.sortedForLibrary
 import com.music.bitchord.data.useTrackTags
@@ -1399,6 +1400,8 @@ private fun ReleaseHeader(
     val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     val artist = songs.firstOrNull()
     val isReleaseCollection = page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST
+    val isLibrarySongsPage = page.browseId == YtMusicRepository.LIBRARY_SONGS
+    val showCircularReleaseActions = isReleaseCollection && !isLibrarySongsPage
     val isEditablePlaylist = isEditableUserPlaylist || page.isEditableUserPlaylist
     val releaseLibraryIds = remember(page.browseId, page.library?.playlistId, songs) {
         buildSet {
@@ -1690,7 +1693,7 @@ private fun ReleaseHeader(
                     horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (isReleaseCollection) {
+                    if (showCircularReleaseActions) {
                         CircleIconButton(
                             icon = BitChordIcons.Shuffle,
                             contentDescription = stringResource(R.string.shuffle),
@@ -1719,7 +1722,7 @@ private fun ReleaseHeader(
                         size = RELEASE_SIDE_BUTTON,
                         modifier = Modifier.weight(1f),
                     )
-                    if (isReleaseCollection) {
+                    if (showCircularReleaseActions) {
                         when {
                             isDownloading -> ReleaseDownloadButton(
                                 downloading = true,
