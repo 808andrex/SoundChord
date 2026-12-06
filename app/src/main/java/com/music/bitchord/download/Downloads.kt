@@ -119,10 +119,27 @@ object Downloads {
     private val _requested = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     val requested: StateFlow<Map<String, Set<String>>> = _requested.asStateFlow()
 
+    /** Collection downloads whose page still has continuations to enqueue. */
+    private val _collectionDownloadsInProgress = MutableStateFlow<Set<String>>(emptySet())
+    val collectionDownloadsInProgress: StateFlow<Set<String>> = _collectionDownloadsInProgress.asStateFlow()
+
     /** Record that [videoIds] were asked for as [browseId]'s own release. */
-    fun markRequested(browseId: String, videoIds: Collection<String>) {
-        if (videoIds.isEmpty()) return
-        _requested.update { it + (browseId to (it[browseId].orEmpty() + videoIds)) }
+    fun markRequested(browseId: String, videoIds: Collection<String>, keepFetching: Boolean = false) {
+        if (videoIds.isNotEmpty()) {
+            _requested.update { it + (browseId to (it[browseId].orEmpty() + videoIds)) }
+        }
+        if (keepFetching) _collectionDownloadsInProgress.update { it + browseId }
+    }
+
+    /** Stop both queued tracks and any later pages of a collection download. */
+    fun cancelCollectionRequest(browseId: String) {
+        _collectionDownloadsInProgress.update { it - browseId }
+        _requested.value[browseId].orEmpty().forEach(::cancel)
+    }
+
+    /** Called when the release's final continuation has been consumed. */
+    fun finishCollectionRequest(browseId: String) {
+        _collectionDownloadsInProgress.update { it - browseId }
     }
 
     private val pendingJobs = LinkedHashMap<String, PendingDownload>()
@@ -776,12 +793,27 @@ object Downloads {
                         title = record.title,
                         subtitle = record.subtitle,
                         thumbnailUrl = record.thumbnailUrl ?: tracks.firstNotNullOfOrNull { it.thumbnailUrl },
-                        playlist = record.playlist,
+                        playlist = isPlaylistCollection(record.id, record.playlist),
                         songs = tracks,
                     )
                 }
             }
             .sortedBy { it.title.lowercase(Locale.ROOT) }
+    }
+
+    /** Prefer stable release identifiers when an older saved record has a stale type flag. */
+    private fun isPlaylistCollection(id: String, recordedAsPlaylist: Boolean): Boolean {
+        val releaseId = id.removePrefix(PLAYLIST_PREFIX)
+        return when {
+            releaseId.startsWith("MPREb", ignoreCase = true) ||
+                releaseId.startsWith("OLAK", ignoreCase = true) ||
+                releaseId.contains("album", ignoreCase = true) -> false
+            releaseId.startsWith("VL", ignoreCase = true) ||
+                releaseId.startsWith("PL", ignoreCase = true) ||
+                releaseId.startsWith("RDAMPL", ignoreCase = true) ||
+                releaseId.contains("playlist", ignoreCase = true) -> true
+            else -> recordedAsPlaylist
+        }
     }
 
     private fun recordCollections(update: (Map<String, SavedCollection>) -> Map<String, SavedCollection>) {
@@ -1997,6 +2029,8 @@ data class DownloadTarget(
     val thumbnailUrl: String? = null,
     /** Playlists and albums are grouped alike but not billed alike. */
     val playlist: Boolean = false,
+    /** True when a detail page still has songs to fetch after this batch. */
+    val hasMore: Boolean = false,
 )
 
 /**

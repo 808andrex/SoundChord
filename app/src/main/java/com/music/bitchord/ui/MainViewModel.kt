@@ -152,6 +152,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 const val APPLE_MUSIC_PAGE_PREFIX = "apple:playlist:"
+private const val APPLE_MUSIC_TRACKS_PENDING = "apple-music:tracks-pending"
 const val APPLE_MUSIC_ALBUM_PREFIX = "apple:album:"
 
 /** What the Search tab searches: YouTube Music, or the Local Music folder on this device. */
@@ -5186,6 +5187,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     thumbnailUrl = applePlaylist.coverUrl ?: page.thumbnailUrl,
                     description = applePlaylist.description,
                     motionVideoUrl = applePlaylist.motionVideoUrl,
+                    continuation = APPLE_MUSIC_TRACKS_PENDING,
                     library = LibraryState(playlistId = playlistId, saved = isSavedInLibrary),
                     isEditableUserPlaylist = false,
                 )
@@ -5212,10 +5214,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrElse { Pair(emptyList(), emptyList()) }
 
             if (matchedSongs.isEmpty()) {
-                setPage { it.copy(songs = UiState.Error(text(R.string.no_tracks_here))) }
+                setPage { it.copy(songs = UiState.Error(text(R.string.no_tracks_here)), continuation = null) }
+                Downloads.finishCollectionRequest(browseId)
             } else {
-                setPage { it.copy(songs = UiState.Success(matchedSongs)) }
-                syncSavedApplePlaylistTracks(playlistId, matchedSongs)
+                setPage { it.copy(songs = UiState.Success(matchedSongs), continuation = null) }
+                syncSavedApplePlaylistTracks(playlistId, matchedSongs, complete = true)
                 loadPlaylistRecommendations(browseId, applePlaylist.name, matchedSongs, curatorName = applePlaylist.curator)
                 // Save in memory cache for instant future loads
                 applePlaylistCache[browseId] = CachedApplePlaylist(
@@ -5970,7 +5973,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun syncSavedApplePlaylistTracks(applePlaylistId: String, songs: List<Song>) {
+    fun syncSavedApplePlaylistTracks(applePlaylistId: String, songs: List<Song>, complete: Boolean = false) {
+        val applePage = _detailStack.value.firstOrNull { page ->
+            page.library?.playlistId == applePlaylistId ||
+                PlaylistMotionStore.getApplePlaylistId(page.browseId) == applePlaylistId ||
+                page.browseId == "$APPLE_MUSIC_PAGE_PREFIX$applePlaylistId" ||
+                page.browseId.substringAfterLast(':') == applePlaylistId && page.browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX)
+        }
+        val appleBrowseId = applePage?.browseId
+        if (appleBrowseId != null && appleBrowseId in Downloads.collectionDownloadsInProgress.value) {
+            if (songs.isNotEmpty()) {
+                val requested = Downloads.requested.value[appleBrowseId].orEmpty()
+                val newDownloads = songs.filter { it.videoId !in Downloads.saved.value && it.videoId !in requested }
+                Downloads.rememberCollection(
+                    com.music.bitchord.download.DownloadTarget(
+                        id = appleBrowseId,
+                        title = applePage.title,
+                        subtitle = applePage.subtitle,
+                        thumbnailUrl = applePage.thumbnailUrl,
+                        playlist = true,
+                        hasMore = !complete,
+                    ),
+                    songs,
+                )
+                newDownloads.forEach { Downloads.enqueue(getApplication<Application>(), it, applePage.title) }
+                Downloads.markRequested(
+                    appleBrowseId,
+                    newDownloads.map { it.videoId },
+                    keepFetching = !complete,
+                )
+            }
+            if (complete) Downloads.finishCollectionRequest(appleBrowseId)
+        }
         if (songs.isEmpty()) return
         // 1. Sync LocalPlaylistStore
         val local = LocalPlaylistStore.playlists.value.firstOrNull { it.applePlaylistId == applePlaylistId }
@@ -6313,7 +6347,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             delay(150)
             var next: String? = token
             while (next != null) {
-                val fetched = YtMusicRepository.moreSongs(next).getOrNull() ?: return@launch
+                val fetched = YtMusicRepository.moreSongs(next).getOrNull() ?: run {
+                    Downloads.finishCollectionRequest(browseId)
+                    return@launch
+                }
                 // Repository calls may finish after cancellation. Do not let
                 // an in-flight UI page append after the playback service has
                 // taken the continuation over.
@@ -6323,8 +6360,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // second walk replaces the first, so each copy merges by key
                 // and only takes a token from a page that taught it something.
                 val stack = _detailStack.value
-                if (stack.none { it.browseId == browseId }) return@launch
+                if (stack.none { it.browseId == browseId }) {
+                    Downloads.finishCollectionRequest(browseId)
+                    return@launch
+                }
                 var progressed = false
+                val newlyAddedSongs = mutableListOf<Song>()
                 val updated = stack.map { current ->
                     if (current.browseId != browseId) return@map current
                     val existing = (current.songs as? UiState.Success)?.data ?: return@map current
@@ -6332,6 +6373,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val added = fetched.songs
                         .filter { known.add(it.contextEntryKey()) }
                         .withArtwork(artworkFallback)
+                    newlyAddedSongs += added
                     val knownVideoIds = (existing + added).mapTo(HashSet()) { it.videoId }
                     // Suggestions can arrive on a later page than the real
                     // tracks, once the playlist's own continuation runs dry —
@@ -6349,9 +6391,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         continuation = fetched.continuation,
                     )
                 }
+                if (browseId in Downloads.collectionDownloadsInProgress.value) {
+                    val completedPage = updated.firstOrNull { it.browseId == browseId }
+                    val allSongs = (completedPage?.songs as? UiState.Success)?.data.orEmpty()
+                    if (completedPage != null && allSongs.isNotEmpty()) {
+                        val target = com.music.bitchord.download.DownloadTarget(
+                            id = browseId,
+                            title = completedPage.title,
+                            subtitle = completedPage.subtitle,
+                            thumbnailUrl = completedPage.thumbnailUrl,
+                            playlist = completedPage.type == BrowseType.PLAYLIST,
+                            hasMore = fetched.continuation != null,
+                        )
+                        Downloads.rememberCollection(target, allSongs)
+                        val newDownloads = newlyAddedSongs.distinctBy { it.videoId }
+                            .filter { it.videoId !in Downloads.saved.value }
+                        newDownloads.forEach { Downloads.enqueue(getApplication<Application>(), it, completedPage.title) }
+                        Downloads.markRequested(
+                            browseId,
+                            newlyAddedSongs.map { it.videoId },
+                            keepFetching = fetched.continuation != null,
+                        )
+                    }
+                }
+                if (fetched.continuation == null) {
+                    Downloads.finishCollectionRequest(browseId)
+                }
                 // A page with nothing new for any copy means the feed has looped
                 // back rather than run dry with a token still attached.
-                if (!progressed) return@launch
+                if (!progressed) {
+                    Downloads.finishCollectionRequest(browseId)
+                    return@launch
+                }
                 _detailStack.value = updated
                 next = fetched.continuation
             }

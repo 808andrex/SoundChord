@@ -50,6 +50,8 @@ object LocalGroups {
     private const val ALBUM = "album"
     private const val ARTIST = "artist"
     private const val FOLDER = "folder"
+    private val DOWNLOAD_ARTIST_CREDIT_SEPARATOR =
+        Regex("\\s*(?:,|\\bfeat\\.?|\\bft\\.?|&|\\bx\\b|\\band\\b)\\s*", RegexOption.IGNORE_CASE)
 
     fun albumPageId(folderId: String, name: String): String = pageId(ALBUM, folderId, name)
 
@@ -100,7 +102,10 @@ object LocalGroups {
         return when (group.kind) {
             ALBUM -> folderSongs.filter { it.albumName == group.name }.sortedForAlbum()
             FOLDER -> folderSongs.filter { it.directory() == group.name }.sortedByTitle()
-            else -> folderSongs.filter { it.artist == group.name }.sortedByTitle()
+            else -> folderSongs.filter {
+                if (group.folderId == "local:downloads") primaryArtist(it) == group.name
+                else it.artist == group.name
+            }.sortedByTitle()
         }
     }
 
@@ -127,8 +132,9 @@ object LocalGroups {
         folderId: String,
         songs: List<Song>,
         collections: List<DownloadedCollection>,
+        includeDerived: Boolean = true,
     ): List<LocalGroup> {
-        val asked = collections.map { collection ->
+        val asked = collections.filterNot { it.playlist }.map { collection ->
             LocalGroup(
                 browseId = Downloads.pageIdFor(collection.id),
                 title = collection.title,
@@ -144,7 +150,7 @@ object LocalGroups {
             )
         }
         val claimed = asked.mapTo(HashSet()) { it.title.lowercase(Locale.ROOT) }
-        val derived = songs
+        val derived = if (!includeDerived) emptyList() else songs
             .groupBy { it.albumName }
             .mapNotNull { (name, group) ->
                 // Null is every track that never said what release it was off,
@@ -159,6 +165,22 @@ object LocalGroups {
         )
     }
 
+    /** The downloaded playlists tab; playlists cannot be inferred from track tags. */
+    fun downloadedPlaylistsOf(collections: List<DownloadedCollection>): List<LocalGroup> =
+        collections.filter { it.playlist }
+            .map { collection ->
+                LocalGroup(
+                    browseId = Downloads.pageIdFor(collection.id),
+                    title = collection.title,
+                    subtitle = collection.subtitle,
+                    thumbnailUrl = collection.thumbnailUrl,
+                    type = BrowseType.PLAYLIST,
+                    songs = collection.songs,
+                    downloadId = collection.id,
+                )
+            }
+            .sortedBy { it.title.lowercase(Locale.ROOT) }
+
     /**
      * The Artists tab, by name. No cover of their own: a track's sleeve is not
      * a picture of whoever made it, so the page opens on a placeholder.
@@ -167,6 +189,21 @@ object LocalGroups {
         songs.groupBy { it.artist }
             .map { (name, group) -> artist(folderId, name, group) }
             .sortedBy { it.title.lowercase(Locale.ROOT) }
+
+    /** Downloads groups collaborative credits under their leading artist. */
+    fun downloadedArtistsOf(folderId: String, songs: List<Song>): List<LocalGroup> =
+        songs.groupBy(::primaryArtist)
+            .map { (name, group) -> artist(folderId, name, group) }
+            .sortedBy { it.title.lowercase(Locale.ROOT) }
+
+    private fun primaryArtist(song: Song): String {
+        val credited = song.artist.trim()
+        return credited.split(DOWNLOAD_ARTIST_CREDIT_SEPARATOR, limit = 2)
+            .firstOrNull()
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
+            ?: credited
+    }
 
     /**
      * The Folders tab: every directory on the device holding any of [songs],

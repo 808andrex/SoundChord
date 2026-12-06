@@ -229,8 +229,16 @@ fun buildAppleMusicLibraryUiState(
         .filterNot { it.isAppleMusicExcludedPlaylistCard() || it.isSystemFolderItem() }
     val recentAlbumsPool = rawAlbums
         .filterNot { it.isSystemFolderItem() }
+    val libraryReleaseIds = (recentAlbumsPool + recentPlaylistsPool)
+        .mapNotNullTo(HashSet()) { item ->
+            item.browseId?.let { PlaylistCovers.normalizePlaylistId(it) }
+        }
     val recentDevicePool = deviceItems
-        .filterNot { it.isAppleMusicExcludedPlaylistCard() || it.isSystemFolderItem() }
+        .filterNot { item ->
+            if (item.isAppleMusicExcludedPlaylistCard() || item.isSystemFolderItem()) return@filterNot true
+            val downloadedId = item.browseId?.let(Downloads::recordIdOf) ?: return@filterNot false
+            PlaylistCovers.normalizePlaylistId(downloadedId) in libraryReleaseIds
+        }
 
     // Unified pool combining playlists, saved albums, and local/downloaded collections
     // without giving fixed priority to playlists over albums. Sorted strictly descending

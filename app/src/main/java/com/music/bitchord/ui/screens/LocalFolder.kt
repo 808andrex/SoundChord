@@ -240,8 +240,17 @@ fun rememberLocalFolderGroups(
         subtitle.contains(query, ignoreCase = true)
     when (tab) {
         LocalFolderTab.SONGS -> emptyList()
-        LocalFolderTab.ARTISTS -> LocalGroups.artistsOf(browseId, songs).filter { it.matches() }
-        LocalFolderTab.ALBUMS -> LocalGroups.albumsOf(browseId, songs, folder.collections).filter { it.matches() }
+        LocalFolderTab.ARTISTS -> (if (browseId == "local:downloads") {
+            LocalGroups.downloadedArtistsOf(browseId, songs)
+        } else {
+            LocalGroups.artistsOf(browseId, songs)
+        }).filter { it.matches() }
+        LocalFolderTab.ALBUMS -> LocalGroups.albumsOf(
+            browseId,
+            songs,
+            folder.collections,
+            includeDerived = browseId != "local:downloads",
+        ).filter { it.matches() }
         LocalFolderTab.PLAYLISTS -> folder.playlists.filter { it.matches() }
         LocalFolderTab.FOLDERS -> LocalGroups.foldersOf(browseId, songs).filter { it.matches() }
     }
@@ -270,13 +279,15 @@ internal fun LazyListScope.localFolderItems(
     onSongSwipe: (Song) -> Unit,
 ) {
     val tabs = folder.tabs
-    item(key = "folder-tabs") {
-        SegmentedControl(
-            options = tabs.map { it.label() },
-            selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
-            onSelect = { state.tab = tabs[it] },
-            modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
-        )
+    if (tabs.isNotEmpty()) {
+        item(key = "folder-tabs") {
+            SegmentedControl(
+                options = tabs.map { it.label() },
+                selectedIndex = tabs.indexOf(state.tab).coerceAtLeast(0),
+                onSelect = { state.tab = tabs[it] },
+                modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 14.dp),
+            )
+        }
     }
 
     // Ahead of the list rather than in the top bar: making a playlist is the

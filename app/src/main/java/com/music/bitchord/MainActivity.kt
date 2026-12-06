@@ -1863,7 +1863,11 @@ private fun rememberBitChordAppActions(
             songs.isEmpty() -> Unit
             granted -> {
                 songs.forEach { Downloads.enqueue(context, it, from?.title) }
-                if (from != null) Downloads.markRequested(from.id, songs.map { it.videoId })
+                if (from != null) Downloads.markRequested(
+                    from.id,
+                    songs.map { it.videoId },
+                    keepFetching = from.hasMore,
+                )
             }
             // The one case where refusing is fatal: below API 29 there is no
             // other way to reach the Music folder.
@@ -1994,7 +1998,11 @@ private fun rememberBitChordAppActions(
                 storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             } else {
                 songs.forEach { Downloads.enqueue(context, it, from?.title) }
-                if (from != null) Downloads.markRequested(from.id, songs.map { it.videoId })
+                if (from != null) Downloads.markRequested(
+                    from.id,
+                    songs.map { it.videoId },
+                    keepFetching = from.hasMore,
+                )
             }
             // Said once per addon and reason per session, and only for a batch
             // that will reach the sources at all — a copy out of the song cache
@@ -2013,6 +2021,11 @@ private fun rememberBitChordAppActions(
         // nothing on disk for it to group.
         if (from != null && !blocked) {
             Downloads.rememberCollection(from, requested)
+            // The visible first page can already be entirely on disk. Keep the
+            // collection request alive anyway so fillIn can enqueue later pages.
+            if (songs.isEmpty() && from.hasMore) {
+                Downloads.markRequested(from.id, emptyList(), keepFetching = true)
+            }
             // A collection cover is not part of any audio file. Cache the
             // header image separately so its Downloads card still has artwork
             // with no connection, then atomically replace the remote URL in

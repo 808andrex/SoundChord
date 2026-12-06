@@ -777,6 +777,7 @@ fun DetailScreen(
                                         subtitle = page.subtitle,
                                         thumbnailUrl = page.thumbnailUrl,
                                         playlist = page.type == BrowseType.PLAYLIST,
+                                        hasMore = page.continuation != null,
                                     ),
                                 )
                             }
@@ -1421,6 +1422,7 @@ private fun ReleaseHeader(
         releaseLibraryIds.any { releaseLibrary[it]?.saved == true }
     val downloadActive by Downloads.active.collectAsStateWithLifecycle()
     val downloadRequested by Downloads.requested.collectAsStateWithLifecycle()
+    val activeCollectionDownloads by Downloads.collectionDownloadsInProgress.collectAsStateWithLifecycle()
     val downloadedSongs by Downloads.saved.collectAsStateWithLifecycle()
     val downloadedCollections by Downloads.collections.collectAsStateWithLifecycle()
     val collectionRecordId = Downloads.recordIdOf(page.browseId) ?: page.browseId
@@ -1428,7 +1430,7 @@ private fun ReleaseHeader(
         ?: downloadRequested[collectionRecordId]
         ?: emptySet()
     val collectionDownloadStates = requestedIds.mapNotNull(downloadActive::get)
-    val isDownloading = collectionDownloadStates.any {
+    val isDownloading = page.browseId in activeCollectionDownloads || collectionRecordId in activeCollectionDownloads || collectionDownloadStates.any {
         it is DownloadState.Queued || it is DownloadState.Running
     }
     val downloadProgress = if (requestedIds.isEmpty()) 0f else {
@@ -1441,10 +1443,12 @@ private fun ReleaseHeader(
     }
     val downloadedCollection = downloadedCollections[page.browseId]
         ?: downloadedCollections[collectionRecordId]
-    val isDownloaded = downloadedCollection?.videoIds
-        ?.takeIf { it.isNotEmpty() }
-        ?.all { it in downloadedSongs }
-        ?: (page.continuation == null && songs.isNotEmpty() && songs.all { it.videoId in downloadedSongs })
+    val isDownloaded = page.continuation == null && (
+        downloadedCollection?.videoIds
+            ?.takeIf { it.isNotEmpty() }
+            ?.all { it in downloadedSongs }
+            ?: (songs.isNotEmpty() && songs.all { it.videoId in downloadedSongs })
+        )
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isDownloadedLocalPage = page.browseId.startsWith(Downloads.PLAYLIST_PREFIX)
@@ -1721,7 +1725,7 @@ private fun ReleaseHeader(
                                 downloading = true,
                                 downloaded = false,
                                 progress = downloadProgress,
-                                onClick = { requestedIds.forEach(Downloads::cancel) },
+                                onClick = { Downloads.cancelCollectionRequest(page.browseId) },
                             )
                             isDownloaded -> CircleIconButton(
                                 icon = Icons.Rounded.Check,

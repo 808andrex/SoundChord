@@ -75,6 +75,7 @@ import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.LocalGroup
+import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.Account
@@ -1639,8 +1640,26 @@ internal fun AppNavigationHost(
                     val downloadCollections = remember(folderSongs, states.savedCollections, isDownloads) {
                         if (isDownloads) Downloads.collectionsAmong(folderSongs) else emptyList()
                     }
+                    val downloadedPlaylists = downloadCollections.filter { it.playlist }
+                    val downloadedAlbums = downloadCollections.filterNot { it.playlist }
+                    val visibleDownloadTabs = if (isDownloads) buildList {
+                        if (downloadedPlaylists.isNotEmpty()) add(LocalFolderTab.PLAYLISTS)
+                        if (downloadedAlbums.isNotEmpty()) add(LocalFolderTab.ALBUMS)
+                        if (folderSongs.isNotEmpty()) {
+                            add(LocalFolderTab.SONGS)
+                            add(LocalFolderTab.ARTISTS)
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    val folderState = localFolderStates.getOrPut(page.browseId) { LocalFolderState() }
+                    LaunchedEffect(page.browseId, visibleDownloadTabs) {
+                        if (isDownloads) {
+                            folderState.tab = visibleDownloadTabs.firstOrNull() ?: LocalFolderTab.SONGS
+                        }
+                    }
                     LocalFolder(
-                        state = localFolderStates.getOrPut(page.browseId) { LocalFolderState() },
+                        state = folderState,
                         sort = actions.onFolderSortOf(page.browseId),
                         viewType = actions.onFolderViewTypeOf(page.browseId),
                         collections = downloadCollections,
@@ -1677,8 +1696,16 @@ internal fun AppNavigationHost(
                         },
                         onDownload = if (isCache) actions.onDownloadFromCache else null,
                         onRemoveFromCache = if (isCache) actions.onRemoveFromCache else null,
-                        tabs = if (isDevice) LocalFolderTab.DEVICE else LocalFolderTab.BASIC,
-                        playlists = if (isDevice) states.offlinePlaylistGroups else emptyList(),
+                        tabs = when {
+                            isDownloads -> visibleDownloadTabs
+                            isDevice -> LocalFolderTab.DEVICE
+                            else -> LocalFolderTab.BASIC
+                        },
+                        playlists = when {
+                            isDevice -> states.offlinePlaylistGroups
+                            isDownloads -> LocalGroups.downloadedPlaylistsOf(downloadCollections)
+                            else -> emptyList()
+                        },
                         onCreatePlaylist = if (isDevice) ({ actions.onCreatingOfflinePlaylist() }) else null,
                     )
                 } else {
