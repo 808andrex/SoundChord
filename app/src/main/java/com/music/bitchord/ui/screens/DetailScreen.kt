@@ -184,6 +184,7 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.SubscriptionState
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
@@ -333,6 +334,14 @@ private val HEADER_DROP = 44.dp
 
 /** How far the artist name/logo and everything under it sit above the usual [HEADER_DROP]. */
 private val ARTIST_HEADER_LIFT = 64.dp
+
+/** The artist action row: a large Play flanked by two smaller glass circles. */
+private val ARTIST_PLAY_BUTTON = 70.dp
+
+/** A larger share of a smaller circle than the release headers' 0.44. */
+private const val ARTIST_PLAY_ICON_SCALE = 0.56f
+private val ARTIST_SIDE_BUTTON = 52.dp
+private val ARTIST_ACTION_GAP = 24.dp
 
 /** The title logo's widest share of the page, and tallest share of the photo. */
 private const val ARTIST_LOGO_WIDTH = 0.82f
@@ -846,8 +855,10 @@ fun DetailScreen(
                         ActionRow(
                             onPlay = { onPlay(songs) },
                             onShuffle = { onShuffle(songs) },
+                            subscription = page.subscription?.takeIf { onToggleSubscription != null },
+                            onToggleSubscription = onToggleSubscription,
                             bottomSpace = 22.dp,
-                            isLiquidGlass = isLiquidGlass,
+                            playColor = appleArt?.keyColor?.let { Color(it) },
                         )
                     }
                 }
@@ -2612,34 +2623,54 @@ private fun ActionRow(
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     bottomSpace: Dp = 22.dp,
-    isLiquidGlass: Boolean,
+    /** The artist header's subscribe state, or null where it isn't offered. */
+    subscription: SubscriptionState? = null,
+    onToggleSubscription: (() -> Unit)? = null,
+    /** Apple's fill for the Play circle; null leaves it white. */
+    playColor: Color? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HEADER_GUTTER)
             .padding(bottom = bottomSpace),
-        horizontalArrangement = Arrangement.spacedBy(RELEASE_ACTION_GAP),
+        horizontalArrangement = Arrangement.spacedBy(ARTIST_ACTION_GAP, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ActionPill(
+        CircleIconButton(
             icon = BitChordIcons.Shuffle,
-            label = stringResource(R.string.shuffle),
+            contentDescription = stringResource(R.string.shuffle),
             onClick = onShuffle,
-            filled = false,
-            isLiquidGlass = isLiquidGlass,
-            modifier = Modifier.weight(1f),
-            size = RELEASE_SIDE_BUTTON,
+            haptic = Haptic.Resume,
+            size = ARTIST_SIDE_BUTTON,
         )
-        ActionPill(
-            icon = BitChordIcons.Play,
-            label = stringResource(R.string.play),
+
+        PlayCircle(
             onClick = onPlay,
-            filled = true,
-            isLiquidGlass = isLiquidGlass,
-            modifier = Modifier.weight(1f),
-            size = RELEASE_SIDE_BUTTON,
+            size = ARTIST_PLAY_BUTTON,
+            iconScale = ARTIST_PLAY_ICON_SCALE,
+            containerColor = playColor ?: Color.White,
         )
+
+        if (subscription != null) {
+            CircleIconButton(
+                icon = if (subscription.subscribed) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = stringResource(
+                    if (subscription.subscribed) R.string.unsubscribe else R.string.subscribe,
+                ),
+                onClick = { onToggleSubscription?.invoke() },
+                haptic = if (subscription.subscribed) Haptic.ToggleOff else Haptic.ToggleOn,
+                size = ARTIST_SIDE_BUTTON,
+            )
+        } else {
+            CircleIconButton(
+                icon = Icons.Rounded.StarBorder,
+                contentDescription = stringResource(R.string.subscribe),
+                onClick = {},
+                size = ARTIST_SIDE_BUTTON,
+                enabled = false,
+            )
+        }
     }
 }
 
