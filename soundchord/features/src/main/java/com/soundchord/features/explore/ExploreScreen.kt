@@ -52,7 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +78,11 @@ import com.music.bitchord.ui.components.trackColumnWidth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.music.bitchord.ui.components.LongPressOrigin
 import com.music.bitchord.ui.components.coverSharedElement
+import com.music.bitchord.ui.components.leftOutOfHeldPicture
+import com.music.bitchord.ui.components.longPressMenuClickable
+import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.components.rememberCoverTap
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeShelf
@@ -244,27 +250,13 @@ fun ExploreScreen(
     onOpenCharts: () -> Unit = {},
     onPlaySong: ((Song) -> Unit)? = null,
     onSongMenu: ((Song) -> Unit)? = null,
+    onShelfItemLongPress: ((ShelfItem) -> Unit)? = null,
     getRowScrollPosition: ((String) -> Pair<Int, Int>)? = null,
     onSaveRowScrollPosition: ((String, Int, Int) -> Unit)? = null,
     onEditorialItemClick: (AppleMusicEditorialItem) -> Unit = { item ->
-        val storefront = item.storefront.ifBlank { "us" }
-        val browseId = if (item.id.startsWith("MPREb") || item.id.startsWith("VL") || item.id.startsWith("PL") || item.id.startsWith("UC") || item.id.startsWith("apple:")) {
-            item.id
-        } else {
-            when (item.kind) {
-                EditorialItemKind.PLAYLIST -> "apple:playlist:$storefront:${item.id}"
-                EditorialItemKind.ALBUM -> "apple:album:$storefront:${item.id}"
-            }
-        }
         onShelfItemClick(
             HomeShelf(title = "Editorial", items = emptyList()),
-            ShelfItem(
-                title = item.title,
-                subtitle = item.subtitle,
-                thumbnailUrl = item.thumbnailUrl ?: item.wideImageUrl,
-                videoId = null,
-                browseId = browseId,
-            ),
+            item.toShelfItem(),
         )
     },
 ) {
@@ -288,6 +280,9 @@ fun ExploreScreen(
     }
     var resolvingSongId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val handleEditorialItemLongPress: ((AppleMusicEditorialItem) -> Unit)? = onShelfItemLongPress?.let { lp ->
+        { item -> lp(item.toShelfItem()) }
+    }
 
     LaunchedEffect(editorialEnabled) {
         if (editorialEnabled) {
@@ -510,6 +505,7 @@ fun ExploreScreen(
                         AppleMusicEditorialHeroCarousel(
                             items = heroCards,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             sectionKey = "hero_featured",
                             replay26Active = replay26Active,
                             replayYear = replayYear,
@@ -532,25 +528,9 @@ fun ExploreScreen(
                             title = sectionTitle,
                             items = replayTopSongs,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             onHeaderClick = {
-                                val shelfItems = replayTopSongs.map { item ->
-                                    val storefront = item.storefront.ifBlank { "us" }
-                                    val browseId = if (item.id.startsWith("MPREb") || item.id.startsWith("VL") || item.id.startsWith("PL") || item.id.startsWith("UC") || item.id.startsWith("apple:")) {
-                                        item.id
-                                    } else {
-                                        when (item.kind) {
-                                            EditorialItemKind.PLAYLIST -> "apple:playlist:$storefront:${item.id}"
-                                            EditorialItemKind.ALBUM -> "apple:album:$storefront:${item.id}"
-                                        }
-                                    }
-                                    ShelfItem(
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        thumbnailUrl = item.thumbnailUrl ?: item.wideImageUrl,
-                                        videoId = null,
-                                        browseId = browseId,
-                                    )
-                                }
+                                val shelfItems = replayTopSongs.map { it.toShelfItem() }
                                 onShelfMore(HomeShelf(title = sectionTitle, items = shelfItems))
                             },
                             sectionKey = "replay_top_songs_$replayYear",
@@ -605,6 +585,30 @@ fun ExploreScreen(
                     }
                 }
 
+                val handleSongLongPress: ((AppleMusicEditorialSong) -> Unit)? = onSongMenu?.let { openMenu ->
+                    { song ->
+                        val held = LongPressOrigin.consume()
+                        scope.launch {
+                            resolvingSongId = song.id
+                            val track = AppleMusicTrack(
+                                id = song.id,
+                                title = song.title,
+                                artist = song.artist,
+                                album = song.album,
+                                durationMs = song.durationMs,
+                                isrc = song.isrc,
+                                coverUrl = song.thumbnailUrl,
+                            )
+                            val resolved = AppleMusicPlaylistRepository.resolveTrack(track)
+                            resolvingSongId = null
+                            if (resolved != null) {
+                                held?.let(LongPressOrigin::rearm)
+                                openMenu(resolved)
+                            }
+                        }
+                    }
+                }
+
                 // 2. Canciones nuevas destacadas (4 canciones por columna)
                 val newSongs = editorialFeed.newSongs
                 if (newSongs.isNotEmpty()) {
@@ -615,6 +619,7 @@ fun ExploreScreen(
                             resolvingSongId = resolvingSongId,
                             onSongClick = handleSongClick,
                             onSongMenuClick = handleSongMenuClick,
+                            onSongLongPress = handleSongLongPress,
                             sectionKey = "featured_new_songs",
                         )
                     }
@@ -628,6 +633,7 @@ fun ExploreScreen(
                             title = stringResource(R.string.editorial_section_updated_playlists),
                             items = updatedPlaylists,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             sectionKey = "updated_playlists",
                         )
                     }
@@ -640,6 +646,7 @@ fun ExploreScreen(
                             title = stringResource(ExploreShelfCategory.NEW_RELEASES.titleRes),
                             shelves = newReleaseShelves,
                             onItemClick = onShelfItemClick,
+                            onItemLongPress = onShelfItemLongPress,
                             onMore = onShelfMore,
                             sectionKey = "cat_NEW_RELEASES",
                         )
@@ -654,6 +661,7 @@ fun ExploreScreen(
                             title = stringResource(R.string.editorial_section_decade_hits),
                             items = decadeHits,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             sectionKey = "decade_hits",
                         )
                     }
@@ -667,6 +675,7 @@ fun ExploreScreen(
                             title = stringResource(R.string.editorial_section_dj_mixes),
                             items = djMixes,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             sectionKey = "latest_dj_mixes",
                         )
                     }
@@ -680,26 +689,10 @@ fun ExploreScreen(
                             title = stringResource(R.string.editorial_section_everyone_listening),
                             items = everyoneListening,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             onHeaderClick = {
                                 val shelfTitle = "Toda la gente está escuchando..."
-                                val shelfItems = everyoneListening.map { item ->
-                                    val storefront = item.storefront.ifBlank { "us" }
-                                    val browseId = if (item.id.startsWith("MPREb") || item.id.startsWith("VL") || item.id.startsWith("PL") || item.id.startsWith("UC") || item.id.startsWith("apple:")) {
-                                        item.id
-                                    } else {
-                                        when (item.kind) {
-                                            EditorialItemKind.PLAYLIST -> "apple:playlist:$storefront:${item.id}"
-                                            EditorialItemKind.ALBUM -> "apple:album:$storefront:${item.id}"
-                                        }
-                                    }
-                                    ShelfItem(
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        thumbnailUrl = item.thumbnailUrl ?: item.wideImageUrl,
-                                        videoId = null,
-                                        browseId = browseId,
-                                    )
-                                }
+                                val shelfItems = everyoneListening.map { it.toShelfItem() }
                                 onShelfMore(HomeShelf(title = shelfTitle, items = shelfItems))
                             },
                             sectionKey = "everyone_listening",
@@ -714,6 +707,7 @@ fun ExploreScreen(
                             title = stringResource(R.string.editorial_section_road_trip),
                             items = roadTripItems,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             sectionKey = "road_trip",
                         )
                     }
@@ -728,6 +722,7 @@ fun ExploreScreen(
                             resolvingSongId = resolvingSongId,
                             onSongClick = handleSongClick,
                             onSongMenuClick = handleSongMenuClick,
+                            onSongLongPress = handleSongLongPress,
                             sectionKey = "songs_of_the_moment",
                         )
                     }
@@ -742,25 +737,9 @@ fun ExploreScreen(
                             title = sectionTitle,
                             items = top100,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             onHeaderClick = {
-                                val shelfItems = top100.map { item ->
-                                    val storefront = item.storefront.ifBlank { "us" }
-                                    val browseId = if (item.id.startsWith("MPREb") || item.id.startsWith("VL") || item.id.startsWith("PL") || item.id.startsWith("UC") || item.id.startsWith("apple:")) {
-                                        item.id
-                                    } else {
-                                        when (item.kind) {
-                                            EditorialItemKind.PLAYLIST -> "apple:playlist:$storefront:${item.id}"
-                                            EditorialItemKind.ALBUM -> "apple:album:$storefront:${item.id}"
-                                        }
-                                    }
-                                    ShelfItem(
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        thumbnailUrl = item.thumbnailUrl ?: item.wideImageUrl,
-                                        videoId = null,
-                                        browseId = browseId,
-                                    )
-                                }
+                                val shelfItems = top100.map { it.toShelfItem() }
                                 onShelfMore(HomeShelf(title = sectionTitle, items = shelfItems))
                             },
                             sectionKey = "daily_top_100",
@@ -777,25 +756,9 @@ fun ExploreScreen(
                             title = sectionTitle,
                             items = cityCharts,
                             onItemClick = onEditorialItemClick,
+                            onItemLongPress = handleEditorialItemLongPress,
                             onHeaderClick = {
-                                val shelfItems = cityCharts.map { item ->
-                                    val storefront = item.storefront.ifBlank { "us" }
-                                    val browseId = if (item.id.startsWith("MPREb") || item.id.startsWith("VL") || item.id.startsWith("PL") || item.id.startsWith("UC") || item.id.startsWith("apple:")) {
-                                        item.id
-                                    } else {
-                                        when (item.kind) {
-                                            EditorialItemKind.PLAYLIST -> "apple:playlist:$storefront:${item.id}"
-                                            EditorialItemKind.ALBUM -> "apple:album:$storefront:${item.id}"
-                                        }
-                                    }
-                                    ShelfItem(
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        thumbnailUrl = item.thumbnailUrl ?: item.wideImageUrl,
-                                        videoId = null,
-                                        browseId = browseId,
-                                    )
-                                }
+                                val shelfItems = cityCharts.map { it.toShelfItem() }
                                 onShelfMore(HomeShelf(title = sectionTitle, items = shelfItems))
                             },
                             sectionKey = "city_charts",
@@ -810,6 +773,7 @@ fun ExploreScreen(
                             title = stringResource(ExploreShelfCategory.MUSIC_VIDEOS.titleRes),
                             shelves = videoShelves,
                             onItemClick = onShelfItemClick,
+                            onItemLongPress = onShelfItemLongPress,
                             onMore = onShelfMore,
                             sectionKey = "cat_MUSIC_VIDEOS",
                         )
@@ -825,6 +789,7 @@ fun ExploreScreen(
                             songs = trendingSongs,
                             resolvingSongId = resolvingSongId,
                             onSongClick = handleSongClick,
+                            onSongLongPress = handleSongLongPress,
                             sectionKey = "trending_songs",
                         )
                     }
@@ -845,6 +810,7 @@ fun ExploreScreen(
                         ExploreHeroCarousel(
                             shelves = heroShelves,
                             onItemClick = onShelfItemClick,
+                            onItemLongPress = onShelfItemLongPress,
                             sectionKey = "hero_featured",
                         )
                     }
@@ -867,6 +833,7 @@ fun ExploreScreen(
                             title = stringResource(category.titleRes),
                             shelves = catShelves,
                             onItemClick = onShelfItemClick,
+                            onItemLongPress = onShelfItemLongPress,
                             onMore = onShelfMore,
                             sectionKey = "cat_${category.name}",
                         )
@@ -1028,6 +995,31 @@ internal fun computeExploreReplayHeroSlotIndex(
     }
 }
 
+private fun AppleMusicEditorialItem.toShelfItem(): ShelfItem {
+    val storefront = storefront.ifBlank { "us" }
+    val resolvedBrowseId = if (
+        id.startsWith("MPREb") ||
+        id.startsWith("VL") ||
+        id.startsWith("PL") ||
+        id.startsWith("UC") ||
+        id.startsWith("apple:")
+    ) {
+        id
+    } else {
+        when (kind) {
+            EditorialItemKind.PLAYLIST -> "apple:playlist:$storefront:$id"
+            EditorialItemKind.ALBUM -> "apple:album:$storefront:$id"
+        }
+    }
+    return ShelfItem(
+        title = title,
+        subtitle = subtitle,
+        thumbnailUrl = thumbnailUrl ?: wideImageUrl,
+        videoId = null,
+        browseId = resolvedBrowseId,
+    )
+}
+
 /**
  * Apple Music / Mornye editorial panoramic Hero carousel (Novedades destacadas).
  * Injects the SoundChord Replay '26 Hero card when [replay26Active] is true, rotating on a 5-day cycle.
@@ -1036,6 +1028,7 @@ internal fun computeExploreReplayHeroSlotIndex(
 fun AppleMusicEditorialHeroCarousel(
     items: List<AppleMusicEditorialItem>,
     onItemClick: (AppleMusicEditorialItem) -> Unit,
+    onItemLongPress: ((AppleMusicEditorialItem) -> Unit)? = null,
     sectionKey: String = "hero_featured",
     replay26Active: Boolean = false,
     replayYear: Int = 2026,
@@ -1091,6 +1084,7 @@ fun AppleMusicEditorialHeroCarousel(
                     EditorialHeroCard(
                         item = item,
                         onClick = { onItemClick(item) },
+                        onLongPress = onItemLongPress?.let { lp -> { lp(item) } },
                         modifier = Modifier.fillParentMaxWidth(0.88f),
                     )
                 }
@@ -1115,6 +1109,7 @@ fun AppleMusicEditorialHeroCarousel(
                 EditorialHeroCard(
                     item = item,
                     onClick = { onItemClick(item) },
+                    onLongPress = onItemLongPress?.let { lp -> { lp(item) } },
                     modifier = Modifier.fillParentMaxWidth(0.88f),
                 )
             }
@@ -1126,10 +1121,20 @@ fun AppleMusicEditorialHeroCarousel(
 private fun EditorialHeroCard(
     item: AppleMusicEditorialItem,
     onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalHapticFeedback.current
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier.longPressMenuClickable(
+            onClick = onClick,
+            onLongClick = onLongPress?.let { lp ->
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    lp()
+                }
+            },
+        ),
     ) {
         // Top header outside of image container with safe horizontal padding to prevent letter clipping
         Column(
@@ -1348,11 +1353,13 @@ fun AppleMusicEditorialSongsSection(
     onSongClick: (AppleMusicEditorialSong) -> Unit,
     onSongMenuClick: (AppleMusicEditorialSong) -> Unit,
     modifier: Modifier = Modifier,
+    onSongLongPress: ((AppleMusicEditorialSong) -> Unit)? = null,
     sectionKey: String = title,
 ) {
     if (songs.isEmpty()) return
 
     val rowState = rememberPersistentRowState(sectionKey)
+    val haptics = LocalHapticFeedback.current
 
     Column(modifier = modifier.padding(bottom = 28.dp)) {
         Text(
@@ -1385,7 +1392,16 @@ fun AppleMusicEditorialSongsSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = !isResolving) { onSongClick(song) }
+                                    .longPressMenuClickable(
+                                        enabled = !isResolving,
+                                        onClick = { onSongClick(song) },
+                                        onLongClick = onSongLongPress?.let { lp ->
+                                            {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                lp(song)
+                                            }
+                                        },
+                                    )
                                     .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1469,7 +1485,10 @@ fun AppleMusicEditorialSongsSection(
 
                                 IconButton(
                                     onClick = { onSongMenuClick(song) },
-                                    modifier = Modifier.size(36.dp),
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .leftOutOfHeldPicture()
+                                        .menuAnchor(),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.MoreVert,
@@ -1504,6 +1523,7 @@ fun AppleMusicEditorialShelfSection(
     items: List<AppleMusicEditorialItem>,
     onItemClick: (AppleMusicEditorialItem) -> Unit,
     modifier: Modifier = Modifier,
+    onItemLongPress: ((AppleMusicEditorialItem) -> Unit)? = null,
     onHeaderClick: (() -> Unit)? = null,
     sectionKey: String = title,
 ) {
@@ -1559,6 +1579,7 @@ fun AppleMusicEditorialShelfSection(
                 AppleMusicEditorialCard(
                     item = item,
                     onClick = { onItemClick(item) },
+                    onLongPress = onItemLongPress?.let { lp -> { lp(item) } },
                 )
             }
         }
@@ -1569,13 +1590,23 @@ fun AppleMusicEditorialShelfSection(
 fun AppleMusicEditorialCard(
     item: AppleMusicEditorialItem,
     onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = modifier
             .width(170.dp)
-            .clickable(onClick = onClick),
+            .longPressMenuClickable(
+                onClick = onClick,
+                onLongClick = onLongPress?.let { lp ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        lp()
+                    }
+                },
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
@@ -1629,6 +1660,7 @@ fun AppleMusicTrendingSongsSection(
     resolvingSongId: String?,
     onSongClick: (AppleMusicEditorialSong) -> Unit,
     modifier: Modifier = Modifier,
+    onSongLongPress: ((AppleMusicEditorialSong) -> Unit)? = null,
     sectionKey: String = "trending_songs",
 ) {
     val validSongs = remember(songs) {
@@ -1637,6 +1669,7 @@ fun AppleMusicTrendingSongsSection(
     if (validSongs.isEmpty()) return
 
     val rowState = rememberPersistentRowState(sectionKey)
+    val haptics = LocalHapticFeedback.current
 
     Column(modifier = modifier.padding(bottom = 26.dp)) {
         Text(
@@ -1661,7 +1694,16 @@ fun AppleMusicTrendingSongsSection(
                 Column(
                     modifier = Modifier
                         .width(150.dp)
-                        .clickable(enabled = !isResolving) { onSongClick(song) },
+                        .longPressMenuClickable(
+                            enabled = !isResolving,
+                            onClick = { onSongClick(song) },
+                            onLongClick = onSongLongPress?.let { lp ->
+                                {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    lp(song)
+                                }
+                            },
+                        ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
@@ -1730,6 +1772,7 @@ fun AppleMusicTrendingSongsSection(
 fun ExploreHeroCarousel(
     shelves: List<HomeShelf>,
     onItemClick: (HomeShelf, ShelfItem) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)? = null,
     sectionKey: String = "hero_featured",
 ) {
     val cards = remember(shelves) {
@@ -1742,6 +1785,7 @@ fun ExploreHeroCarousel(
     if (cards.isEmpty()) return
 
     val rowState = rememberPersistentRowState(sectionKey)
+    val haptics = LocalHapticFeedback.current
 
     LazyRow(
         state = rowState,
@@ -1759,7 +1803,17 @@ fun ExploreHeroCarousel(
                     .fillParentMaxWidth(.88f)
                     .height(220.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .clickable { onItemClick(shelf, item) },
+                    .longPressMenuClickable(
+                        onClick = { onItemClick(shelf, item) },
+                        onLongClick = onItemLongPress
+                            ?.takeIf { item.browseId != null || item.videoId != null }
+                            ?.let { lp ->
+                                {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    lp(item)
+                                }
+                            },
+                    ),
             ) {
                 AsyncImage(
                     model = item.thumbnailUrl.artworkAt(CARD_ART_PX * 2),
@@ -1948,6 +2002,7 @@ fun ExploreShelfSection(
     shelves: List<HomeShelf>,
     onItemClick: (HomeShelf, ShelfItem) -> Unit,
     onMore: (HomeShelf) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)? = null,
     sectionKey: String = title,
 ) {
     if (shelves.isEmpty()) return
@@ -1998,6 +2053,9 @@ fun ExploreShelfSection(
                         item = item,
                         video = shelf.layout == ShelfLayout.VIDEO || item.isVideo,
                         onClick = { onItemClick(shelf, item) },
+                        onLongPress = onItemLongPress
+                            ?.takeIf { item.browseId != null || item.videoId != null }
+                            ?.let { lp -> { lp(item) } },
                     )
                 }
             }
@@ -2006,13 +2064,27 @@ fun ExploreShelfSection(
 }
 
 @Composable
-private fun ExploreShelfCard(item: ShelfItem, video: Boolean, onClick: () -> Unit) {
+private fun ExploreShelfCard(
+    item: ShelfItem,
+    video: Boolean,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+) {
     val cardWidth = if (video) 270.dp else 190.dp
     val cardToken = remember { Any() }
     val openCard = rememberCoverTap(item.browseId ?: item.videoId, cardToken, onClick)
     val shape = RoundedCornerShape(18.dp)
+    val haptics = LocalHapticFeedback.current
     Column(
-        Modifier.width(cardWidth).clickable(onClick = openCard),
+        Modifier.width(cardWidth).longPressMenuClickable(
+            onClick = openCard,
+            onLongClick = onLongPress?.let { lp ->
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    lp()
+                }
+            },
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(

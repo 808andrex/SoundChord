@@ -82,6 +82,11 @@ object LongPressOrigin {
         return item
     }
 
+    /** Re-arms a captured [HeldItem] after an async track lookup so [HeldContextMenu] still lifts it. */
+    fun rearm(item: HeldItem) {
+        record(item)
+    }
+
     private const val FRESH_NANOS = 500_000_000L
 }
 

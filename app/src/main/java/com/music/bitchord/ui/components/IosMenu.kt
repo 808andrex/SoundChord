@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -77,11 +78,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -146,6 +146,10 @@ fun iosMenuColors(): IosMenuColors {
 /** The panel's silhouette: a large, continuously curved corner. */
 val IosMenuShape: Shape = RoundedCornerShape(30.dp).continuous()
 
+/** Curved Liquid Glass corner radius matching [LiquidGlassDialog] and Apple Music menus. */
+internal val LIQUID_MENU_CORNER = 22.dp
+internal val LIQUID_MENU_SHAPE = RoundedCornerShape(LIQUID_MENU_CORNER)
+
 /** [IosMenuShape]'s plain rounded-rect twin, for a shadow drawn while it scales. */
 private val IosMenuShadowShape: Shape = RoundedCornerShape(30.dp)
 
@@ -181,56 +185,78 @@ fun Modifier.iosMenuPanel(
     val clarity = visualConfig.glassClarity
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val blurs = translucent && visualConfig.blurEnabled && !reduceDynamicBlur
-    val effectiveBackdrop = backdrop ?: if (visualConfig.isLiquidGlass && blurs && visualConfig.glassChromeEnabled && isGlassSupported()) {
+    val panelShape: Shape = if (visualConfig.isLiquidGlass) LIQUID_MENU_SHAPE else IosMenuShape
+    val shadowed = if (castsShadow) iosMenuShadow(panelShape) else this
+
+    if (!visualConfig.isLiquidGlass) {
+        return shadowed
+            .clip(panelShape)
+            .background(fillOverride ?: visualConfig.solidBarSurface, panelShape)
+            .border(0.5.dp, rimOverride ?: visualConfig.solidBarBorder, panelShape)
+    }
+
+    if (visualConfig.isTintedGlass || reduceDynamicBlur) {
+        val tintedFill = fillOverride ?: if (colors.dark) {
+            Color(0xFF18181E).copy(alpha = 0.92f)
+        } else {
+            Color(0xFFF4F4F8).copy(alpha = 0.92f)
+        }
+        val specularRim = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (!colors.dark) 0.78f else 0.44f),
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = if (!colors.dark) 0.24f else 0.18f),
+            ),
+        )
+        return shadowed
+            .clip(panelShape)
+            .background(tintedFill, panelShape)
+            .border(1.dp, specularRim, panelShape)
+    }
+
+    val blurs = translucent && visualConfig.blurEnabled
+    val effectiveBackdrop = backdrop ?: if (blurs && visualConfig.glassChromeEnabled && isGlassSupported()) {
         LocalAppBackdrop.current
     } else {
         null
     }
     val backdropFrost = blurs && effectiveBackdrop != null && isGlassSupported()
     val hazeFrost = blurs && !backdropFrost && hazeState != null
-    val panelShape: Shape = if (visualConfig.isLiquidGlass) RoundedCornerShape(20.dp) else IosMenuShape
-    val fill = fillOverride ?: if (backdropFrost || hazeFrost) {
-        // Zenith-calibrated menu translucency: lets blurred backdrop colors pass through clearly
-        // while keeping labels razor-sharp across Crystal / Balanced / Frosted clarity modes.
-        val baseAlpha = if (!colors.dark) 0.50f else if (plain) 0.66f else 0.44f
-        colors.fill.copy(alpha = (baseAlpha * clarity.tintScale).coerceIn(0.24f, 0.78f))
-    } else {
-        colors.fill
+    val fill = fillOverride ?: run {
+        val glassBase = if (colors.dark) Color(0xFF18181E) else Color(0xFFF4F4F8)
+        val targetAlpha = when {
+            !backdropFrost && !hazeFrost -> if (colors.dark) 0.88f else 0.92f
+            clarity == LiquidGlassClarity.CRYSTAL -> if (!colors.dark) 0.68f else if (plain) 0.66f else 0.58f
+            else -> if (!colors.dark) 0.78f else if (plain) 0.78f else 0.72f
+        }
+        glassBase.copy(alpha = targetAlpha)
     }
-    val shadowed = if (castsShadow) iosMenuShadow(panelShape) else this
     val surface = if (backdropFrost && effectiveBackdrop != null) {
         shadowed.menuBackdropFrost(
             backdrop = effectiveBackdrop,
             shape = panelShape,
             fill = fill,
-            opticalLens = visualConfig.isLiquidGlass,
+            opticalLens = true,
             reduceMotion = visualConfig.reduceMotion,
             blurScale = clarity.blurScale,
             saturation = (clarity.saturation * 1.18f).coerceAtLeast(1.65f),
             lensScale = clarity.lensScale,
         )
     } else if (hazeFrost) {
-        val style = remember(colors, fill) { menuFrost(colors.fill, alpha = fill.alpha) }
+        val style = remember(colors, fill) { menuFrost(fill.copy(alpha = 1f), alpha = fill.alpha) }
         shadowed.clip(panelShape).optimizedHazeEffect(state = hazeState, style = style)
     } else {
-        shadowed.clip(panelShape).background(fill)
+        shadowed.clip(panelShape).background(fill, panelShape)
     }
-    return if (visualConfig.isLiquidGlass && blurs) {
-        surface
-            .clip(panelShape)
-            .opticalLiquidGlassLens(
-                shape = RoundedCornerShape(20.dp),
-                preset = OpticalLensPreset.MENU_PANEL,
-                isLifted = false,
-                tintOverride = Color.Transparent,
-                enableRuntimeLens = false,
-            )
-    } else {
-        surface
-            .clip(panelShape)
-            .border(0.5.dp, rimOverride ?: colors.rim, panelShape)
-    }
+    return surface
+        .clip(panelShape)
+        .opticalLiquidGlassLens(
+            shape = LIQUID_MENU_SHAPE,
+            preset = OpticalLensPreset.MENU_PANEL,
+            isLifted = true,
+            tintOverride = Color.Transparent,
+            enableRuntimeLens = false,
+        )
 }
 
 /** The shadow the menu panel casts. */
@@ -481,7 +507,6 @@ fun IosMenuRow(
  * same arrangement [HeldContextMenu] uses.
  */
 @Composable
-@OptIn(ExperimentalHazeMaterialsApi::class)
 fun <T : Any> IosMenuPopover(
     item: T?,
     anchor: Rect?,
@@ -491,6 +516,7 @@ fun <T : Any> IosMenuPopover(
     centerOnAnchor: Boolean = false,
     /** Frost the page behind the popover too, as held-item menus do. */
     blurBackground: Boolean = false,
+    artworkUrlOf: (T) -> String? = { null },
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf<Pair<T, Rect?>?>(null) }
@@ -553,8 +579,8 @@ fun <T : Any> IosMenuPopover(
     val visualConfig = LocalSoundChordVisualConfig.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val scrim = Color.Black.copy(alpha = if (dark) 0.30f else 0.14f)
+    val shadowShape = if (visualConfig.isLiquidGlass) LIQUID_MENU_SHAPE else IosMenuShadowShape
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -567,28 +593,29 @@ fun <T : Any> IosMenuPopover(
             // in and pull the whole player down. Taps still go through.
             .containSheetGestures(),
         content = {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (blurBackground && visualConfig.blurEnabled && !reduceDynamicBlur && hazeState != null) {
-                            Modifier.optimizedHazeEffect(
-                                state = hazeState,
-                                style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),
-                            ) { alpha = progress.value.coerceIn(0f, 1f) }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
-                    .background(scrim)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
-                    ),
-            )
+            if (blurBackground) {
+                ContextMenuBackdrop(
+                    alphaProvider = { progress.value.coerceIn(0f, 1f) },
+                    backdrop = backdrop,
+                    hazeState = hazeState,
+                    artworkUrl = artworkUrlOf(menuItem),
+                    enabled = open,
+                    onDismiss = onDismiss,
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                        .background(scrim)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            enabled = open,
+                            onClick = onDismiss,
+                        ),
+                )
+            }
             // The panel's shadow, cast by a plate of its own behind it: the
             // panel is drawn into a layer of its own size (see the placement
             // below), which would cut a shadow of its own off at its edges.
@@ -597,7 +624,7 @@ fun <T : Any> IosMenuPopover(
             // and the GPU draws a rounded rect's straight off, where a path's
             // is a mask the size of the panel rasterized on the CPU — again
             // at each new scale, every frame of the growth.
-            Box(Modifier.iosMenuShadow(IosMenuShadowShape))
+            Box(Modifier.iosMenuShadow(shadowShape))
             Box(
                 Modifier
                     // Taps between rows land on the panel, not the scrim under it.

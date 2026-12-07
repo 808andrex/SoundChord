@@ -6092,6 +6092,88 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun resolveAppleAlbumMatch(title: String, subtitle: String): BrowseItem? {
+        val isVariousArtists = listOf(
+            "various artists", "varios artistas", "various", "varios", "soundtrack", "bso", "ost",
+        ).any { subtitle.trim().lowercase().startsWith(it) }
+
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return null
+        val query = if (isVariousArtists || subtitle.isBlank()) {
+            cleanTitle
+        } else {
+            "$cleanTitle $subtitle".trim()
+        }
+
+        // 1. Search Albums on YouTube Music
+        val albumResults = YtMusicRepository.search(query, SearchFilter.ALBUMS).getOrNull()
+        val albumCandidates = albumResults?.filterIsInstance<SearchResult.Browse>()
+            ?.map { it.item }
+            ?.filter { it.type == BrowseType.ALBUM }
+            .orEmpty()
+
+        val bestAlbumMatch = albumCandidates.firstOrNull {
+            isStrictAlbumTitleMatch(cleanTitle, it.title)
+        }
+
+        // 2. If no strict album match, fallback to search playlists (e.g. soundtracks/compilations)
+        return bestAlbumMatch ?: run {
+            val playlistResults = YtMusicRepository.search(cleanTitle, SearchFilter.PLAYLISTS).getOrNull()
+            val playlistCandidates = playlistResults?.filterIsInstance<SearchResult.Browse>()
+                ?.map { it.item }
+                ?.filter { it.type == BrowseType.PLAYLIST }
+                .orEmpty()
+            playlistCandidates.firstOrNull {
+                isStrictAlbumTitleMatch(cleanTitle, it.title)
+            }
+        }
+    }
+
+    private suspend fun collectAppleMusicPlaylistSongs(browseId: String): Result<List<Song>> {
+        val raw = browseId.removePrefix(APPLE_MUSIC_PAGE_PREFIX)
+        val storefront = if (raw.contains(":")) raw.substringBefore(":") else "us"
+        val playlistId = if (raw.contains(":")) raw.substringAfter(":") else raw
+        val now = System.currentTimeMillis()
+        val cached = applePlaylistCache[browseId]
+        if (cached != null && now - cached.timestamp < 30 * 60 * 1000L && cached.songs.isNotEmpty()) {
+            return Result.success(cached.songs)
+        }
+        val applePlaylist = runCatching {
+            AppleMusicPlaylistClient.fetchPlaylist(storefront, playlistId)
+        }.getOrNull() ?: return Result.failure(IllegalStateException(text(R.string.failed)))
+
+        val (matchedSongs, _) = runCatching {
+            AppleMusicPlaylistRepository.resolveAndMatchTracksProgressive(
+                tracks = applePlaylist.tracks,
+                initialBatchSize = 20,
+                concurrency = 8,
+            )
+        }.getOrElse { Pair(emptyList(), emptyList()) }
+
+        if (matchedSongs.isEmpty()) {
+            return Result.failure(IllegalStateException(text(R.string.no_tracks_here)))
+        }
+        PlaylistMotionStore.setEntry(
+            playlistIdOrBrowseId = browseId,
+            motionVideoUrl = applePlaylist.motionVideoUrl,
+            coverUrl = applePlaylist.coverUrl,
+            applePlaylistId = playlistId,
+            storefront = storefront,
+            description = applePlaylist.description,
+            author = applePlaylist.curator.takeIf(String::isNotBlank),
+        )
+        applePlaylistCache[browseId] = CachedApplePlaylist(
+            songs = matchedSongs,
+            name = applePlaylist.name,
+            curator = applePlaylist.curator,
+            coverUrl = applePlaylist.coverUrl,
+            description = applePlaylist.description,
+            motionVideoUrl = applePlaylist.motionVideoUrl,
+            timestamp = System.currentTimeMillis(),
+        )
+        return Result.success(matchedSongs)
+    }
+
     private fun openAppleMusicAlbumPage(
         browseId: String,
         title: String,
@@ -6108,39 +6190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             type = resolved,
         )
         viewModelScope.launch {
-            val isVariousArtists = listOf(
-                "various artists", "varios artistas", "various", "varios", "soundtrack", "bso", "ost"
-            ).any { subtitle.trim().lowercase().startsWith(it) }
-
-            val cleanTitle = title.trim()
-            val query = if (isVariousArtists || subtitle.isBlank()) {
-                cleanTitle
-            } else {
-                "$cleanTitle $subtitle".trim()
-            }
-
-            // 1. Search Albums on YouTube Music
-            val albumResults = YtMusicRepository.search(query, SearchFilter.ALBUMS).getOrNull()
-            val albumCandidates = albumResults?.filterIsInstance<SearchResult.Browse>()
-                ?.map { it.item }
-                ?.filter { it.type == BrowseType.ALBUM }
-                .orEmpty()
-
-            val bestAlbumMatch = albumCandidates.firstOrNull {
-                isStrictAlbumTitleMatch(cleanTitle, it.title)
-            }
-
-            // 2. If no strict album match, fallback to search playlists (e.g. soundtracks/compilations)
-            val bestMatch = bestAlbumMatch ?: run {
-                val playlistResults = YtMusicRepository.search(cleanTitle, SearchFilter.PLAYLISTS).getOrNull()
-                val playlistCandidates = playlistResults?.filterIsInstance<SearchResult.Browse>()
-                    ?.map { it.item }
-                    ?.filter { it.type == BrowseType.PLAYLIST }
-                    .orEmpty()
-                playlistCandidates.firstOrNull {
-                    isStrictAlbumTitleMatch(cleanTitle, it.title)
-                }
-            }
+            val bestMatch = resolveAppleAlbumMatch(title, subtitle)
 
             if (bestMatch != null) {
                 // Drop placeholder and open the matched YouTube Music album/playlist
@@ -6567,6 +6617,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun collectSongs(
         browseId: String,
         artworkFallback: String? = null,
+        title: String = "",
+        subtitle: String = "",
         onResult: (Result<List<Song>>) -> Unit,
     ) {
         viewModelScope.launch {
@@ -6574,7 +6626,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 is UiState.Success -> Result.success(local.data)
                 is UiState.Error -> Result.failure(IllegalStateException(local.message))
                 UiState.Loading -> Result.failure(IllegalStateException(text(R.string.no_tracks_here)))
-                null -> YtMusicRepository.allSongs(browseId)
+                null -> when {
+                    browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) -> collectAppleMusicPlaylistSongs(browseId)
+                    browseId.startsWith(APPLE_MUSIC_ALBUM_PREFIX) -> {
+                        val match = resolveAppleAlbumMatch(title, subtitle)
+                        if (match != null) {
+                            YtMusicRepository.allSongs(match.browseId)
+                        } else {
+                            Result.failure(IllegalStateException(text(R.string.album_not_found_in_ytm)))
+                        }
+                    }
+                    else -> YtMusicRepository.allSongs(browseId)
+                }
             }
             onResult(result.map { it.withArtwork(artworkFallback) })
         }

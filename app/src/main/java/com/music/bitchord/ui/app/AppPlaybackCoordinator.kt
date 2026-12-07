@@ -668,7 +668,12 @@ internal fun withBrowseSongs(
         target.songs.isNotEmpty() -> stamp(target.songs)
         target.browseId == null ->
             Toast.makeText(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT).show()
-        else -> viewModel.collectSongs(target.browseId, target.thumbnailUrl) { result ->
+        else -> viewModel.collectSongs(
+            browseId = target.browseId,
+            artworkFallback = target.thumbnailUrl,
+            title = target.title,
+            subtitle = target.subtitle,
+        ) { result ->
             result.fold(
                 onSuccess = stamp,
                 onFailure = {

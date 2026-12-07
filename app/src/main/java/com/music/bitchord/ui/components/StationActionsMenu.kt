@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
+import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.soundchord.features.R as FeaturesR
 import com.soundchord.features.radio.data.RadioStation
 import dev.chrisbanes.haze.HazeState
@@ -64,6 +65,7 @@ fun StationActionsMenu(
     target: StationMenuTarget?,
     hazeState: HazeState,
     onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
 ) {
     var infoStation by remember { mutableStateOf<RadioStation?>(null) }
     val context = LocalContext.current
@@ -74,8 +76,10 @@ fun StationActionsMenu(
             item = target,
             anchor = target?.anchor,
             onDismiss = onDismiss,
+            backdrop = backdrop,
             hazeState = hazeState,
             blurBackground = true,
+            artworkUrlOf = { it.station.favicon },
         ) { menuTarget ->
             val station = menuTarget.station
             var logoFailed by remember(station.uuid) { mutableStateOf(false) }

@@ -2230,6 +2230,7 @@ internal fun AppNavigationHost(
                                 )
                             },
                             onSongMenu = actions.onOpenSongMenu,
+                            onShelfItemLongPress = actions.onShelfLongPress,
                             getRowScrollPosition = viewModel::getExploreRowScroll,
                             onSaveRowScrollPosition = viewModel::saveExploreRowScroll,
                         )
@@ -2247,6 +2248,7 @@ internal fun AppNavigationHost(
                     onStartStation = actions.onStartRadio,
                     onStationLongPress = onRadioStationLongPress,
                     onSongLongPress = actions.onOpenSongMenu,
+                    onMixLongPress = actions.onBrowseLongPress,
                 )
                 TAB_SEARCH -> SearchScreen(
                     query = states.query,

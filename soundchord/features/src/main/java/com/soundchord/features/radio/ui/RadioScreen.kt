@@ -96,6 +96,7 @@ import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.ShelfRow
+import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.soundchord.features.R
 import com.soundchord.features.radio.data.RadioStation
@@ -158,6 +159,7 @@ fun RadioScreen(
     pullToRefreshState: androidx.compose.material3.pulltorefresh.PullToRefreshState? = null,
     listState: LazyListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
     onSongLongPress: ((Song) -> Unit)? = null,
+    onMixLongPress: ((ShelfItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val vm = viewModel ?: composeViewModel(factory = remember(context) { RadioViewModel.Factory(context) })
@@ -413,6 +415,7 @@ fun RadioScreen(
                         state = personalizedMixes,
                         onRetry = { vm.loadPersonalizedMixes(force = true) },
                         onPlayMix = { mix -> mix.browseId?.let { onPlayMix(it, mix.title, mix.thumbnailUrl) } },
+                        onMixLongPress = onMixLongPress,
                         glass = LocalLiquidGlassEnabled.current,
                         showQuickGrid = true,
                         showPersonalMixRows = false,
@@ -456,6 +459,7 @@ fun RadioScreen(
                         onPlayMix = { mix ->
                             mix.browseId?.let { id -> onPlayMix(id, mix.title, mix.thumbnailUrl) }
                         },
+                        onMixLongPress = onMixLongPress,
                         glass = LocalLiquidGlassEnabled.current,
                         showQuickGrid = false,
                         showPersonalMixRows = true,
@@ -522,6 +526,7 @@ private fun PersonalizedMixesSection(
     state: UiState<List<KeyedMix>>,
     onRetry: () -> Unit,
     onPlayMix: (ShelfItem) -> Unit,
+    onMixLongPress: ((ShelfItem) -> Unit)? = null,
     glass: Boolean,
     showQuickGrid: Boolean,
     showPersonalMixRows: Boolean,
@@ -577,7 +582,13 @@ private fun PersonalizedMixesSection(
                         chunkedQuick.forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 row.forEach { item ->
-                                    QuickMixCard(item, glass, Modifier.weight(1f), onClick = { onPlayMix(item) })
+                                    QuickMixCard(
+                                        item = item,
+                                        glass = glass,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { onPlayMix(item) },
+                                        onLongPress = onMixLongPress?.takeIf { item.browseId != null }?.let { lp -> { lp(item) } },
+                                    )
                                 }
                             }
                         }
@@ -596,7 +607,13 @@ private fun PersonalizedMixesSection(
                                 key = { it.browseId ?: it.title },
                                 contentType = { "mix_card" },
                             ) { item ->
-                                MixCarouselCard(item, glass, darkContainer = true, onClick = { onPlayMix(item) })
+                                MixCarouselCard(
+                                    item = item,
+                                    glass = glass,
+                                    darkContainer = true,
+                                    onClick = { onPlayMix(item) },
+                                    onLongPress = onMixLongPress?.takeIf { item.browseId != null }?.let { lp -> { lp(item) } },
+                                )
                             }
                         }
                     }
@@ -614,7 +631,13 @@ private fun PersonalizedMixesSection(
                                     key = { it.browseId ?: it.title },
                                     contentType = { "mix_card" },
                                 ) { item ->
-                                    MixCarouselCard(item, glass, darkContainer = false, onClick = { onPlayMix(item) })
+                                    MixCarouselCard(
+                                        item = item,
+                                        glass = glass,
+                                        darkContainer = false,
+                                        onClick = { onPlayMix(item) },
+                                        onLongPress = onMixLongPress?.takeIf { item.browseId != null }?.let { lp -> { lp(item) } },
+                                    )
                                 }
                             }
                         }
@@ -681,18 +704,32 @@ private fun NearbyStationsSection(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun QuickMixCard(item: ShelfItem, glass: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun QuickMixCard(
+    item: ShelfItem,
+    glass: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+) {
     val shape = RoundedCornerShape(if (glass) 18.dp else 12.dp)
     val cardKey = item.browseId ?: item.title
     val cardToken = remember(cardKey) { Any() }
     val onCardClick = rememberCoverTap(cardKey, cardToken, onClick)
+    val haptics = LocalHapticFeedback.current
     Box(
         modifier.aspectRatio(1f).clip(shape)
             .coverSharedElement(cardKey, shape, cardToken)
+            .longPressMenuClickable(
+                onClick = onCardClick,
+                onLongClick = onLongPress?.let { lp ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        lp()
+                    }
+                },
+            )
             .background(Brush.linearGradient(quickMixGradient(item)))
-            .combinedClickable(onClick = onCardClick)
     ) {
         Box(
             Modifier
@@ -728,17 +765,31 @@ private fun QuickMixCard(item: ShelfItem, glass: Boolean, modifier: Modifier, on
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MixCarouselCard(item: ShelfItem, glass: Boolean, darkContainer: Boolean, onClick: () -> Unit) {
+private fun MixCarouselCard(
+    item: ShelfItem,
+    glass: Boolean,
+    darkContainer: Boolean,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+) {
     val cardShape = RoundedCornerShape(if (glass) 20.dp else 12.dp)
     val cardKey = item.browseId ?: item.title
     val cardToken = remember(cardKey) { Any() }
     val onCardClick = rememberCoverTap(cardKey, cardToken, onClick)
+    val haptics = LocalHapticFeedback.current
     Column(
         Modifier.width(if (darkContainer) 280.dp else 150.dp)
             .clip(cardShape)
-            .combinedClickable(onClick = onCardClick),
+            .longPressMenuClickable(
+                onClick = onCardClick,
+                onLongClick = onLongPress?.let { lp ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        lp()
+                    }
+                },
+            ),
     ) {
         AsyncImage(
             model = item.thumbnailUrl.artworkAt(CARD_ART_PX),

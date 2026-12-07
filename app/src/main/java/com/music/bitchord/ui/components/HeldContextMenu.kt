@@ -30,9 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -49,7 +52,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.components.backdrop.Backdrop
+import com.music.bitchord.ui.components.backdrop.drawBackdrop
+import com.music.bitchord.ui.components.backdrop.effects.blur
+import com.music.bitchord.ui.components.backdrop.effects.colorControls
 import com.music.bitchord.ui.player.additiveChrome
+import com.music.bitchord.ui.theme.LiquidGlassClarity
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.rememberArtworkPalette
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -78,7 +88,6 @@ import kotlin.math.roundToInt
  * with nothing moving, and "Reduce dynamic blur" swaps the blurred page for a
  * plain dimming scrim, which is also the cost that setting exists to remove.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
 fun <T : Any> HeldContextMenu(
     item: T?,
@@ -87,6 +96,8 @@ fun <T : Any> HeldContextMenu(
     onDismiss: () -> Unit,
     /** Tapping the lifted item — open what it stands for. Null leaves it inert. */
     onPreviewClick: ((T) -> Unit)?,
+    backdrop: Backdrop? = null,
+    artworkUrlOf: (T) -> String? = { null },
     actions: @Composable (T) -> Unit,
 ) {
     val requested = if (item != null && held != null) item to held else null
@@ -132,28 +143,87 @@ fun <T : Any> HeldContextMenu(
 
     BackHandler(enabled = open, onBack = onDismiss)
 
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val clarity = visualConfig.glassClarity
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val plain by AppSettings.disableBlendEffects.collectAsStateWithLifecycle()
-    // Plain white or black at half strength, so the blur shows through as
-    // frost rather than the surface greys reading as a flat slab over it. With
-    // no blur behind there is nothing for that to frost, so the plate firms up
-    // to stay legible over the bare scrim.
-    val plate = (if (dark) Color.Black else Color.White).copy(alpha = if (reduceDynamicBlur) 0.85f else 0.5f)
-    val hairline = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-    // The scrim does less work when the blur is there to push the page back,
-    // and more when it is the only thing doing it.
-    val scrimColor = when {
-        reduceDynamicBlur && dark -> Color.Black.copy(alpha = 0.62f)
-        reduceDynamicBlur -> Color.Black.copy(alpha = 0.36f)
-        dark -> Color.Black.copy(alpha = 0.30f)
-        else -> Color.Black.copy(alpha = 0.10f)
-    }
-    val cardShape = RoundedCornerShape(CARD_RADIUS)
+    val cardCorner = if (visualConfig.isLiquidGlass) LIQUID_MENU_CORNER else CARD_RADIUS
+    val cardShape = RoundedCornerShape(cardCorner)
     val platePadding = 8.dp
     // The picture's corners run parallel to the plate's. It is taken inside
     // whatever clip the item had, so a card rounded by a parent comes up
     // square — and a square on a rounded plate reads as cut out of it.
-    val pictureShape = RoundedCornerShape(CARD_RADIUS - platePadding)
+    val pictureShape = RoundedCornerShape(cardCorner - platePadding)
+    val cardSurfaceModifier = when {
+        !visualConfig.isLiquidGlass -> Modifier
+            .then(if (reduceMotion) Modifier else Modifier.shadow(20.dp, cardShape, clip = false))
+            .clip(cardShape)
+            .background(visualConfig.solidBarSurface, cardShape)
+            .border(0.5.dp, visualConfig.solidBarBorder, cardShape)
+
+        visualConfig.isTintedGlass || reduceDynamicBlur -> {
+            val tintedFill = if (dark) {
+                Color(0xFF18181E).copy(alpha = 0.92f)
+            } else {
+                Color(0xFFF4F4F8).copy(alpha = 0.92f)
+            }
+            val specularRim = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (!dark) 0.78f else 0.44f),
+                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = if (!dark) 0.24f else 0.18f),
+                ),
+            )
+            Modifier
+                .then(
+                    if (reduceMotion) {
+                        Modifier
+                    } else {
+                        Modifier.shadow(
+                            elevation = 24.dp,
+                            shape = cardShape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = if (dark) 0.48f else 0.24f),
+                            spotColor = Color.Black.copy(alpha = if (dark) 0.48f else 0.24f),
+                        )
+                    },
+                )
+                .clip(cardShape)
+                .background(tintedFill, cardShape)
+                .border(1.dp, specularRim, cardShape)
+        }
+
+        else -> {
+            val glassFill = if (dark) {
+                Color(0xFF18181E).copy(alpha = if (clarity == LiquidGlassClarity.CRYSTAL) 0.64f else 0.76f)
+            } else {
+                Color(0xFFF4F4F8).copy(alpha = if (clarity == LiquidGlassClarity.CRYSTAL) 0.70f else 0.80f)
+            }
+            Modifier
+                .then(
+                    if (reduceMotion) {
+                        Modifier
+                    } else {
+                        Modifier.shadow(
+                            elevation = 24.dp,
+                            shape = cardShape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = if (dark) 0.48f else 0.24f),
+                            spotColor = Color.Black.copy(alpha = if (dark) 0.48f else 0.24f),
+                        )
+                    },
+                )
+                .clip(cardShape)
+                .background(glassFill, cardShape)
+                .opticalLiquidGlassLens(
+                    shape = cardShape,
+                    preset = OpticalLensPreset.MENU_PANEL,
+                    isLifted = true,
+                    tintOverride = Color.Transparent,
+                    enableRuntimeLens = false,
+                )
+        }
+    }
 
     val insets = WindowInsets.safeDrawing
     var overlayOffset by remember { mutableStateOf(Offset.Zero) }
@@ -166,42 +236,23 @@ fun <T : Any> HeldContextMenu(
             // second tap on a row mid-exit would run its action twice.
             .then(if (open) Modifier else Modifier.pointerInput(Unit) { swallowAll() }),
         content = {
-            // The page, pushed back. One alpha fades the whole of it rather
-            // than a blur radius being animated per frame.
-            val backdropAlpha = { progress.value.coerceIn(0f, 1f) }
-            Spacer(
-                Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (reduceDynamicBlur) {
-                            Modifier
-                        } else {
-                            Modifier.optimizedHazeEffect(
-                                state = hazeState,
-                                style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),
-                            ) {
-                                alpha = backdropAlpha()
-                            }
-                        },
-                    )
-                    .graphicsLayer { alpha = backdropAlpha() }
-                    .background(scrimColor)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = open,
-                        onClick = onDismiss,
-                    ),
+            // The page, pushed back behind a full-screen blurred dark veil +
+            // subtle ambient artwork wash so the menu isolates cleanly over grids,
+            // mini-player and bottom navigation.
+            ContextMenuBackdrop(
+                alphaProvider = { progress.value.coerceIn(0f, 1f) },
+                backdrop = backdrop,
+                hazeState = hazeState,
+                artworkUrl = artworkUrlOf(menuItem),
+                enabled = open,
+                onDismiss = onDismiss,
             )
             // The held item, on its plate. Sized by the layout below to the
             // item's own bounds plus the plate's margin.
             Box(
                 Modifier
-                    .then(if (reduceMotion) Modifier else Modifier.shadow(20.dp, cardShape, clip = false))
+                    .then(cardSurfaceModifier)
                     .pointerInput(Unit) {}
-                    .clip(cardShape)
-                    .background(plate)
-                    .border(0.5.dp, hairline, cardShape)
                     .then(
                         if (onPreviewClick != null) {
                             Modifier.clickable(enabled = open) { onPreviewClick(menuItem) }
@@ -224,9 +275,12 @@ fun <T : Any> HeldContextMenu(
                 Modifier
                     // Taps between rows land on the menu, not the scrim under it.
                     .pointerInput(Unit) {}
-                    // The same frosted plate the held item sits on, so the
-                    // item and its menu read as one thing lifted off the page.
-                    .iosMenuPanel(fillOverride = plate, rimOverride = hairline)
+                    .iosMenuPanel(
+                        translucent = true,
+                        backdrop = backdrop,
+                        hazeState = hazeState,
+                        castsShadow = !reduceMotion,
+                    )
                     .padding(vertical = 8.dp),
             ) {
                 // Added onto the plate, on a dark one only: see [IosMenuPopover].
@@ -345,6 +399,113 @@ fun <T : Any> HeldContextMenu(
     }
 }
 
+/**
+ * Full-screen dark blurred backdrop with a subtle ambient artwork tint used by
+ * [HeldContextMenu] and [IosMenuPopover] (`blurBackground = true`) to isolate
+ * contextual menus above the grid, mini-player and bottom navigation bar.
+ */
+@OptIn(ExperimentalHazeMaterialsApi::class)
+@Composable
+internal fun ContextMenuBackdrop(
+    alphaProvider: () -> Float,
+    backdrop: Backdrop?,
+    hazeState: HazeState?,
+    artworkUrl: String?,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val canBlur = visualConfig.isLiquidGlass && visualConfig.blurEnabled && !reduceDynamicBlur
+    val useSnapshotBlur = canBlur && backdrop != null && isGlassSupported()
+    val useHazeBlur = canBlur && !useSnapshotBlur && hazeState != null
+    val resolvedArtworkUrl = artworkUrl?.takeIf { visualConfig.isLiquidGlass && it.isNotBlank() }
+    val artworkPalette = rememberArtworkPalette(imageUrl = resolvedArtworkUrl, dark = true)
+    val ambientWashColor = if (resolvedArtworkUrl == null) {
+        Color.Transparent
+    } else {
+        artworkPalette.wash.copy(alpha = if (canBlur) 0.24f else 0.18f)
+    }
+    val scrimColor = when {
+        canBlur && dark -> Color.Black.copy(alpha = 0.74f)
+        canBlur -> Color.Black.copy(alpha = 0.72f)
+        dark -> Color.Black.copy(alpha = 0.78f)
+        else -> Color.Black.copy(alpha = 0.74f)
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                onClick = onDismiss,
+            ),
+    ) {
+        if (useSnapshotBlur && backdrop != null) {
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = alphaProvider() }
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { RectangleShape },
+                        effects = {
+                            colorControls(saturation = 1.20f)
+                            blur(CONTEXT_BACKDROP_BLUR.toPx() * CONTEXT_BACKDROP_SCALE)
+                        },
+                        highlight = null,
+                        shadow = null,
+                        innerShadow = null,
+                        backdropScale = CONTEXT_BACKDROP_SCALE,
+                    ),
+            )
+        } else if (useHazeBlur && hazeState != null) {
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .optimizedHazeEffect(
+                        state = hazeState,
+                        style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background),
+                    ) {
+                        alpha = alphaProvider()
+                    },
+            )
+        }
+
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = alphaProvider() }
+                .drawWithCache {
+                    val ambientBrush = if (ambientWashColor.alpha > 0.001f && size.width > 0f && size.height > 0f) {
+                        Brush.radialGradient(
+                            colors = listOf(
+                                ambientWashColor,
+                                ambientWashColor.copy(alpha = ambientWashColor.alpha * 0.45f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.36f),
+                            radius = maxOf(size.width, size.height) * 0.78f,
+                        )
+                    } else {
+                        null
+                    }
+                    onDrawBehind {
+                        drawRect(scrimColor)
+                        if (ambientBrush != null) {
+                            drawRect(ambientBrush)
+                        }
+                    }
+                },
+        )
+    }
+}
+
+private val CONTEXT_BACKDROP_BLUR = 28.dp
+private const val CONTEXT_BACKDROP_SCALE = 0.25f
 private val CARD_RADIUS = 20.dp
 
 private suspend fun PointerInputScope.swallowAll() {

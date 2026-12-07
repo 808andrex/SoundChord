@@ -161,6 +161,7 @@ import com.music.bitchord.ui.screens.PartyServerEditor
 import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.SourceEditorAlert
 import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1041,11 +1042,13 @@ internal fun GlobalSheetsHost(
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
 
     Isolated {
+        val visualConfig = LocalSoundChordVisualConfig.current
         val pageMenuUp =
-            (state.songActions != null && state.songMenuOrigin == null && !(state.menuFromPlayer && state.playerRaised)) ||
-                (state.browseActions != null && state.browseMenuOrigin == null && !state.browseRenameInSheet)
-        LaunchedEffect(pageMenuUp, state.reduceDynamicBlur) {
-            if (pageMenuUp && !state.reduceDynamicBlur && isGlassSupported()) {
+            (state.songActions != null && !(state.menuFromPlayer && state.playerRaised)) ||
+                (state.browseActions != null && !state.browseRenameInSheet) ||
+                state.stationActions != null
+        LaunchedEffect(pageMenuUp, state.reduceDynamicBlur, visualConfig.blurEnabled) {
+            if (pageMenuUp && visualConfig.blurEnabled && !state.reduceDynamicBlur && isGlassSupported()) {
                 state.pageBackdrop.capture()
             } else {
                 delay(SNAPSHOT_RELEASE_DELAY_MS)
@@ -1111,6 +1114,7 @@ internal fun GlobalSheetsHost(
             target = state.stationActions,
             hazeState = state.hazeState,
             onDismiss = actions.onDismissStationActions,
+            backdrop = state.pageBackdrop,
         )
         HeldContextMenu(
             item = state.songActions,
@@ -1123,6 +1127,8 @@ internal fun GlobalSheetsHost(
                     viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
                 }
             },
+            backdrop = state.pageBackdrop,
+            artworkUrlOf = { it.thumbnailUrl },
         ) { song ->
             SongMenuContent(song, state.songMenuState, actions.onSongMenuActions, controller, viewModel)
         }
@@ -1389,7 +1395,12 @@ internal fun GlobalSheetsHost(
             target.songs.isNotEmpty() -> stamp(target.songs)
             target.browseId == null ->
                 Toast.makeText(context, context.getString(R.string.no_tracks_here), Toast.LENGTH_SHORT).show()
-            else -> viewModel.collectSongs(target.browseId, target.thumbnailUrl) { result ->
+            else -> viewModel.collectSongs(
+                browseId = target.browseId,
+                artworkFallback = target.thumbnailUrl,
+                title = target.title,
+                subtitle = target.subtitle,
+            ) { result ->
                 result.fold(
                     onSuccess = stamp,
                     onFailure = { Toast.makeText(context, context.getString(R.string.failed), Toast.LENGTH_SHORT).show() },
@@ -1537,7 +1548,7 @@ internal fun GlobalSheetsHost(
                 QueueShuffle.enableForNextQueue()
                 actions.onPlayFrom(songs, songs.indices.random())
             }.takeIf { target.fromCard },
-            onAddToPlaylists = if (target.type == BrowseType.ALBUM && target.browseId != null && state.signedIn) {
+            onAddToPlaylists = if ((target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) && target.browseId != null && state.signedIn) {
                 {
                     actions.onDismissBrowseActions()
                     viewModel.loadPlaylists()
@@ -1814,6 +1825,8 @@ internal fun GlobalSheetsHost(
                     )
                 }
             },
+            backdrop = state.pageBackdrop,
+            artworkUrlOf = { it.thumbnailUrl },
         ) { target ->
             browseMenuBody(target)
         }
