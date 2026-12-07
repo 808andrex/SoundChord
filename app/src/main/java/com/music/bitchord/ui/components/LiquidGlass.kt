@@ -46,6 +46,7 @@ import com.music.bitchord.ui.components.backdrop.internal.ShapeProvider
 import com.music.bitchord.ui.components.backdrop.shadow.InnerShadow
 import com.music.bitchord.ui.components.backdrop.shadow.Shadow
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
@@ -157,16 +158,9 @@ fun Modifier.lightweightLiquidGlass(
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
     if (visualConfig.isTintedGlass && LocalLiquidGlassEnabled.current) {
-        val isLightTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        val tint = if (isLightTheme) Color(0xFFF2F2F7) else Color(0xFF121216)
-        val specularRim = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isLightTheme) 0.78f else 0.58f),
-                Color.White.copy(alpha = 0.16f),
-                Color.Black.copy(alpha = if (isLightTheme) 0.16f else 0.42f),
-            ),
-        )
-        return clip(shape).background(tint.copy(alpha = 0.90f), shape).border(1.dp, specularRim, shape)
+        return clip(shape)
+            .background(visualConfig.tintedControlSurface, shape)
+            .border(TINTED_BORDER_WIDTH, visualConfig.tintedControlBorder, shape)
     }
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
@@ -260,16 +254,9 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
     if (visualConfig.isTintedGlass) {
-        val isLightTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        val tint = if (isLightTheme) Color(0xFFF2F2F7) else Color(0xFF121216)
-        val specularRim = Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isLightTheme) 0.78f else 0.58f),
-                Color.White.copy(alpha = 0.16f),
-                Color.Black.copy(alpha = if (isLightTheme) 0.16f else 0.42f),
-            ),
-        )
-        return background(tint.copy(alpha = 0.90f), shape).border(1.dp, specularRim, shape)
+        return clip(shape)
+            .background(visualConfig.tintedBarSurface, shape)
+            .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, shape)
     }
     if (visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS || !visualConfig.glassChromeEnabled) {
         return background(visualConfig.solidBarSurface, shape)

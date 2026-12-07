@@ -89,6 +89,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -212,7 +213,7 @@ fun FrostedTopBar(
     val visualConfig = LocalSoundChordVisualConfig.current
     val density = LocalDensity.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val useFloatingChrome = artworkPageChrome || visualConfig.glassChromeEnabled
+    val useFloatingChrome = artworkPageChrome || visualConfig.glassChromeEnabled || visualConfig.isTintedGlass
     var trailingActionsWidthPx by remember { mutableIntStateOf(0) }
     // Every bounded bar uses the same hairline, whether its pane is blurred or
     // solid. A transparent artwork page has no pane edge for a line to mark.
@@ -686,6 +687,13 @@ private fun artworkPageSurface(
     val container = MaterialTheme.colorScheme.surface
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS && visualConfig.glassChromeEnabled
+
+    if (visualConfig.isTintedGlass) {
+        return Modifier
+            .clip(shape)
+            .background(visualConfig.tintedControlSurface, shape)
+            .border(TINTED_BORDER_WIDTH, visualConfig.tintedControlBorder, shape)
+    }
 
     if (!visualConfig.blurEnabled || visualConfig.visualTheme != AppVisualTheme.LIQUID_GLASS) {
         return Modifier

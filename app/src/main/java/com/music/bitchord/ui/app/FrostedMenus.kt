@@ -157,6 +157,7 @@ import com.music.bitchord.ui.player.rememberBottomPlayerBarState
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.ArtworkPalette
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.soundchord.features.icons.SoundChordIcons
 
@@ -398,7 +399,11 @@ internal fun FrostedLibraryImportMenu(
                 }
                 .clip(shape)
                 .then(
-                    if (!visualConfig.blurEnabled || reduceDynamicBlur) {
+                    if (visualConfig.isTintedGlass) {
+                        Modifier
+                            .background(visualConfig.tintedBarSurface)
+                            .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, shape)
+                    } else if (!visualConfig.blurEnabled || reduceDynamicBlur) {
                         Modifier
                             .background(visualConfig.solidBarSurface)
                             .border(
@@ -561,7 +566,11 @@ internal fun FrostedMenuPanel(
                 }
                 .clip(shape)
                 .then(
-                    if (!visualConfig.blurEnabled || reduceDynamicBlur) {
+                    if (visualConfig.isTintedGlass) {
+                        Modifier
+                            .background(visualConfig.tintedBarSurface)
+                            .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, shape)
+                    } else if (!visualConfig.blurEnabled || reduceDynamicBlur) {
                         Modifier
                             .background(visualConfig.solidBarSurface)
                             .border(0.5.dp, visualConfig.solidBarBorder, shape)
@@ -593,7 +602,11 @@ internal fun historyDialogSurface(hazeState: HazeState, reduceDynamicBlur: Boole
     return Modifier
         .clip(shape)
         .then(
-            if (!visualConfig.blurEnabled || reduceDynamicBlur) {
+            if (visualConfig.isTintedGlass) {
+                Modifier
+                    .background(visualConfig.tintedBarSurface)
+                    .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, shape)
+            } else if (!visualConfig.blurEnabled || reduceDynamicBlur) {
                 Modifier
                     .background(visualConfig.solidBarSurface)
                     .border(0.5.dp, visualConfig.solidBarBorder, shape)

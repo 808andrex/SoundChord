@@ -265,7 +265,9 @@ fun FloatingBottomBar(
             .padding(bottom = NAV_BAR_LIFT)
             .fillMaxWidth()
             .then(
-                if (!visualConfig.blurEnabled) {
+                if (visualConfig.isTintedGlass) {
+                    Modifier.liquidGlass(shape = pillShape)
+                } else if (!visualConfig.blurEnabled) {
                     Modifier
                         .clip(pillShape)
                         .background(visualConfig.solidBarSurface)

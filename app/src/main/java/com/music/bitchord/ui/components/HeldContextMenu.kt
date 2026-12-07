@@ -59,6 +59,7 @@ import com.music.bitchord.ui.components.backdrop.effects.colorControls
 import com.music.bitchord.ui.player.additiveChrome
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
@@ -161,7 +162,25 @@ fun <T : Any> HeldContextMenu(
             .background(visualConfig.solidBarSurface, cardShape)
             .border(0.5.dp, visualConfig.solidBarBorder, cardShape)
 
-        visualConfig.isTintedGlass || reduceDynamicBlur -> {
+        visualConfig.isTintedGlass -> Modifier
+            .then(
+                if (reduceMotion) {
+                    Modifier
+                } else {
+                    Modifier.shadow(
+                        elevation = 18.dp,
+                        shape = cardShape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.18f),
+                        spotColor = Color.Black.copy(alpha = if (dark) 0.42f else 0.18f),
+                    )
+                },
+            )
+            .clip(cardShape)
+            .background(visualConfig.tintedBarSurface, cardShape)
+            .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, cardShape)
+
+        reduceDynamicBlur -> {
             val tintedFill = if (dark) {
                 Color(0xFF18181E).copy(alpha = 0.92f)
             } else {

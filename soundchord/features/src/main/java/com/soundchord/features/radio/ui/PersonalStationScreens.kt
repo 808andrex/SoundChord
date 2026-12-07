@@ -62,6 +62,7 @@ import com.music.bitchord.ui.components.opticalLiquidGlassLens
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import com.soundchord.features.R
 
 @Composable
@@ -324,30 +325,10 @@ private fun PersonalStationHero(
                 .background(editorialFill, cardShape)
                 .border(0.5.dp, visualConfig.solidBarBorder, cardShape)
         }
-        isTintedGlass -> {
-            val tintedFill = if (isDark) {
-                Color(0xFF1F1F23).copy(alpha = 0.96f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
-            }
-            val tintedRim = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isDark) 0.42f else 0.84f),
-                    Color.White.copy(alpha = if (isDark) 0.12f else 0.24f),
-                    if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f),
-                ),
-            )
-            Modifier
-                .shadow(
-                    elevation = if (isDark) 4.dp else 6.dp,
-                    shape = cardShape,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.30f else 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.30f else 0.10f),
-                )
-                .clip(cardShape)
-                .background(tintedFill, cardShape)
-                .border(1.dp, tintedRim, cardShape)
-        }
+        isTintedGlass -> Modifier
+            .clip(cardShape)
+            .background(visualConfig.tintedBarSurface, cardShape)
+            .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, cardShape)
         else -> {
             val glassFill = if (isDark) {
                 Color(0xFF1F1F23).copy(alpha = if (clarity == LiquidGlassClarity.CRYSTAL) 0.84f else 0.92f)

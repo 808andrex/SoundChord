@@ -80,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import com.music.bitchord.ui.components.backdrop.backdrops.SnapshotBackdrop
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.first
@@ -195,7 +196,14 @@ fun Modifier.iosMenuPanel(
             .border(0.5.dp, rimOverride ?: visualConfig.solidBarBorder, panelShape)
     }
 
-    if (visualConfig.isTintedGlass || reduceDynamicBlur) {
+    if (visualConfig.isTintedGlass) {
+        return shadowed
+            .clip(panelShape)
+            .background(fillOverride ?: visualConfig.tintedBarSurface, panelShape)
+            .border(TINTED_BORDER_WIDTH, rimOverride ?: visualConfig.tintedBarBorder, panelShape)
+    }
+
+    if (reduceDynamicBlur) {
         val tintedFill = fillOverride ?: if (colors.dark) {
             Color(0xFF18181E).copy(alpha = 0.92f)
         } else {

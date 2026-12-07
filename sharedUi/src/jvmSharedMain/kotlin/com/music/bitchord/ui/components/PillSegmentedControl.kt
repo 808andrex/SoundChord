@@ -47,6 +47,7 @@ import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
@@ -101,20 +102,10 @@ fun PillSegmentedControl(
         !isLiquidGlass -> Modifier
             .clip(TrackShape)
             .background(trackColor)
-        isTintedGlass -> {
-            val tintedFill = (if (light) Color(0xFFF2F2F7) else Color(0xFF121216)).copy(alpha = 0.90f)
-            val tintedRim = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (light) 0.78f else 0.58f),
-                    Color.White.copy(alpha = 0.16f),
-                    Color.Black.copy(alpha = if (light) 0.16f else 0.42f),
-                ),
-            )
-            Modifier
-                .clip(CircleShape)
-                .background(tintedFill, CircleShape)
-                .border(1.dp, tintedRim, CircleShape)
-        }
+        isTintedGlass -> Modifier
+            .clip(CircleShape)
+            .background(visualConfig.tintedBarSurface, CircleShape)
+            .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, CircleShape)
         else -> {
             val topAlpha = ((if (light) 0.20f else 0.34f) * clarity.tintScale).coerceIn(0.06f, 0.45f)
             val bottomAlpha = ((if (light) 0.09f else 0.18f) * clarity.tintScale).coerceIn(0.04f, 0.28f)
@@ -141,24 +132,11 @@ fun PillSegmentedControl(
             .clip(PillShape)
             .background(pillColor)
         isTintedGlass -> {
-            val tintedPillFill = if (light) Color.White else Color.White.copy(alpha = 0.18f)
-            val tintedPillRim = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (light) 0.90f else 0.54f),
-                    Color.White.copy(alpha = if (light) 0.30f else 0.14f),
-                    Color.White.copy(alpha = if (light) 0.50f else 0.24f),
-                ),
-            )
+            val tintedPillFill = if (light) Color.White else Color.White.copy(alpha = 0.16f)
             Modifier
-                .shadow(
-                    elevation = 3.dp,
-                    shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (light) 0.10f else 0.30f),
-                    spotColor = Color.Black.copy(alpha = if (light) 0.10f else 0.30f),
-                )
                 .clip(CircleShape)
                 .background(tintedPillFill, CircleShape)
-                .border(1.dp, tintedPillRim, CircleShape)
+                .border(TINTED_BORDER_WIDTH, visualConfig.tintedControlBorder, CircleShape)
         }
         else -> {
             val glassPillFill = if (light) {

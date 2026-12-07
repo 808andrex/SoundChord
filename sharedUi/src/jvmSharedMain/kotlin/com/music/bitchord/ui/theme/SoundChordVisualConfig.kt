@@ -3,6 +3,10 @@ package com.music.bitchord.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+/** Uniform subtle border width for Apple Music Android-style Tinted ("Tintado") surfaces. */
+val TINTED_BORDER_WIDTH = 0.8.dp
 
 /**
  * SoundChord's global visual rendering mode (Ticket #103).
@@ -52,7 +56,10 @@ enum class LiquidGlassClarity(
         chromaticStrength = 0.22f,
     ),
 
-    /** Richer frosted translucency for maximum contrast over bright/busy artwork. */
+    /**
+     * Apple Music Android-style clean solid-tinted finish ("Tintado"):
+     * zero live blur/haze/refraction, uniform 0.8.dp border, and no intense specular gradient.
+     */
     FROSTED(
         tintScale = 3.0f,
         blurScale = 0f,
@@ -75,9 +82,32 @@ data class SoundChordVisualConfig(
     val glassSupported: Boolean = false,
     val glassClarity: LiquidGlassClarity = LiquidGlassClarity.BALANCED,
 ) {
-    /** Tintado is a solid tinted surface with a specular rim and no backdrop processing. */
+    /**
+     * Tintado is an Apple Music Android-style clean solid-tinted surface with a subtle uniform
+     * 0.8.dp border and zero backdrop processing/blur/refraction.
+     */
     val isTintedGlass: Boolean
         get() = visualTheme == AppVisualTheme.LIQUID_GLASS && glassClarity == LiquidGlassClarity.FROSTED
+
+    /** Floating bar, mini-player, and floating card surface under Tintado. */
+    val tintedBarSurface: Color
+        get() = if (darkTheme) Color(0xFF1F1F23).copy(alpha = 0.95f) else Color(0xFFF2F2F7).copy(alpha = 0.95f)
+
+    /** Uniform subtle border for floating bars and cards under Tintado. */
+    val tintedBarBorder: Color
+        get() = if (darkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+
+    /** Top action capsule and circular button surface under Tintado. */
+    val tintedControlSurface: Color
+        get() = if (darkTheme) Color(0xFF28282D).copy(alpha = 0.86f) else Color(0xFFE5E5EA).copy(alpha = 0.88f)
+
+    /** Subtle translucent tint for circular buttons resting over colored artwork gradients. */
+    val tintedArtworkControlSurface: Color
+        get() = if (darkTheme) Color.White.copy(alpha = 0.12f) else Color(0xFFE5E5EA).copy(alpha = 0.88f)
+
+    /** Uniform subtle border for top capsules and circular controls under Tintado. */
+    val tintedControlBorder: Color
+        get() = if (darkTheme) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
 
     /** True when the zero-blur Editorial Minimal mode is active. */
     val isEditorialMinimal: Boolean

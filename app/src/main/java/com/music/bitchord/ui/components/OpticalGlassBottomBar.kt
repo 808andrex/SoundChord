@@ -16,6 +16,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -101,6 +102,7 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.player.AndroidMusicVideo
 import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
@@ -145,6 +147,15 @@ fun Modifier.opticalGlassBackdropSurface(
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
     if (!visualConfig.isLiquidGlass) return this
+    if (visualConfig.isTintedGlass) {
+        val isControl = preset == OpticalLensPreset.PLAYER_CONTROL || preset == OpticalLensPreset.SELECTION_PILL
+        val fill = if (isControl) visualConfig.tintedControlSurface else visualConfig.tintedBarSurface
+        val border = if (isControl) visualConfig.tintedControlBorder else visualConfig.tintedBarBorder
+        return this
+            .clip(shape)
+            .background(fill, shape)
+            .border(TINTED_BORDER_WIDTH, border, shape)
+    }
 
     val lifted = isLifted || elevated
     val dark = visualConfig.darkTheme

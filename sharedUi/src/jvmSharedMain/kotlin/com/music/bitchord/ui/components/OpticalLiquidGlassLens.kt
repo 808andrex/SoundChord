@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 
 /**
  * Dual-state optical calibration constants ported from Zenith's Liquid Glass engine:
@@ -172,6 +173,19 @@ fun Modifier.opticalLiquidGlassLens(
 ): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
     if (!visualConfig.isLiquidGlass) return this
+    if (visualConfig.isTintedGlass) {
+        val isControl = preset == OpticalLensPreset.PLAYER_CONTROL || preset == OpticalLensPreset.SELECTION_PILL
+        val fill = tintOverride ?: if (isControl) {
+            visualConfig.tintedControlSurface
+        } else {
+            visualConfig.tintedBarSurface
+        }
+        val border = if (isControl) visualConfig.tintedControlBorder else visualConfig.tintedBarBorder
+        return this
+            .clip(shape)
+            .then(if (fill.alpha > 0.001f) Modifier.background(fill, shape) else Modifier)
+            .border(TINTED_BORDER_WIDTH, border, shape)
+    }
 
     val lifted = isLifted || elevated
     val reduceMotion = visualConfig.reduceMotion
@@ -406,6 +420,20 @@ fun Modifier.liquidGlassControlSurface(
             .clip(shape)
             .background(solidBg, shape)
             .border(0.5.dp, solidBorder, shape)
+    }
+
+    if (visualConfig.isTintedGlass) {
+        val isCardOrBar = preset == OpticalLensPreset.FLOATING_BAR || preset == OpticalLensPreset.MENU_PANEL
+        val tintedFill = when {
+            isCardOrBar -> visualConfig.tintedBarSurface
+            useLightOnDarkVeil -> visualConfig.tintedArtworkControlSurface
+            else -> visualConfig.tintedControlSurface
+        }
+        val tintedBorder = if (isCardOrBar) visualConfig.tintedBarBorder else visualConfig.tintedControlBorder
+        return this
+            .clip(shape)
+            .background(tintedFill, shape)
+            .border(TINTED_BORDER_WIDTH, tintedBorder, shape)
     }
 
     val dark = visualConfig.darkTheme

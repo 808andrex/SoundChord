@@ -27,6 +27,7 @@ import com.music.bitchord.ui.components.liveMenuFrost
 import com.music.bitchord.ui.components.opticalLiquidGlassLens
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -169,6 +170,12 @@ fun Modifier.playerBarSurface(shape: Shape, hazeState: HazeState?): Modifier {
             .border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
     }
     val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(18.dp)
+    if (visualConfig.isTintedGlass) {
+        return this
+            .clip(cornerShape)
+            .background(Color(0xFF1F1F23).copy(alpha = 0.95f), cornerShape)
+            .border(TINTED_BORDER_WIDTH, Color.White.copy(alpha = 0.08f), cornerShape)
+    }
     if (!visualConfig.blurEnabled) {
         return this
             .clip(cornerShape)

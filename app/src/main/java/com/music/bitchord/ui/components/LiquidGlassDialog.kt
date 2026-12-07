@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
@@ -110,6 +111,13 @@ fun Modifier.liquidGlassDialogSurface(
 
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+
+    if (visualConfig.isTintedGlass) {
+        return this
+            .clip(shape)
+            .background(visualConfig.tintedBarSurface, shape)
+            .border(TINTED_BORDER_WIDTH, visualConfig.tintedBarBorder, shape)
+    }
 
     if (!visualConfig.blurEnabled || reduceDynamicBlur) {
         val edgeColor = if (isLight) Color.Black.copy(alpha = 0.12f) else GLASS_EDGE_COLOR

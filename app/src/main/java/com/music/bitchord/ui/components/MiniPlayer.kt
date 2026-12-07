@@ -395,7 +395,9 @@ fun MiniPlayer(
                 onBlocked = onBlockedControl,
             )
             .then(
-                if (!visualConfig.blurEnabled) {
+                if (visualConfig.isTintedGlass) {
+                    Modifier.liquidGlass(shape = shape)
+                } else if (!visualConfig.blurEnabled) {
                     Modifier
                         .clip(shape)
                         .background(visualConfig.solidBarSurface)
