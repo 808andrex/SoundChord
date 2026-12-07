@@ -83,12 +83,7 @@ private class LayerBackdropNode(
             drawContent()
             return
         }
-        if (backdrop.frozen && backdrop.hasRecorded) {
-            drawContent()
-            return
-        }
         recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
-        backdrop.hasRecorded = true
         drawLayer(backdrop.graphicsLayer)
     }
 

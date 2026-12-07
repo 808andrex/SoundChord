@@ -46,6 +46,7 @@ import com.music.bitchord.ui.components.backdrop.internal.ShapeProvider
 import com.music.bitchord.ui.components.backdrop.shadow.InnerShadow
 import com.music.bitchord.ui.components.backdrop.shadow.Shadow
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -391,12 +392,15 @@ fun Modifier.zenithGlassBarSurface(shape: CornerBasedShape): Modifier {
         return background(MaterialTheme.colorScheme.surface, shape)
             .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
     }
+    val clarity = visualConfig.glassClarity
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val smokedTint = if (isLight) {
-        Color(0xFFF2F2F7).copy(alpha = 0.58f)
+        Color(0xFFF2F2F7).copy(alpha = (0.58f * clarity.tintScale).coerceIn(0.32f, 0.72f))
     } else {
-        Color(0xFF121216).copy(alpha = 0.28f)
+        Color(0xFF121216).copy(alpha = (0.28f * clarity.tintScale).coerceIn(0.14f, 0.42f))
     }
+    val barBlurScale = (0.66f * (clarity.blurScale / LiquidGlassClarity.BALANCED.blurScale))
+        .coerceIn(0.20f, 1.0f)
     val topSpec = Color.White.copy(alpha = if (isLight) 0.72f else 0.42f)
     val bottomSpec = Color.White.copy(alpha = if (isLight) 0.30f else 0.16f)
 
@@ -407,7 +411,7 @@ fun Modifier.zenithGlassBarSurface(shape: CornerBasedShape): Modifier {
             edgeDepth = 1.9f,
             refractionWidthScale = 0.36f,
             refractionAmountScale = 0.99f,
-            blurScaleOverride = 0.66f,
+            blurScaleOverride = barBlurScale,
             shadowAlphaScale = if (isLight) 1.0f else 1.68f,
             highlightAlpha = if (isLight) 1.0f else 0.62f,
         )

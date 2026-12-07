@@ -44,10 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1003,14 +1001,36 @@ internal fun AppNavigationHost(
     val isNavTransitionRunning by remember(navTransition) {
         derivedStateOf { navTransition.currentState != navTransition.targetState }
     }
-    SideEffect {
-        appBackdrop.frozen = isNavTransitionRunning
-    }
-    DisposableEffect(appBackdrop) {
-        onDispose { appBackdrop.frozen = false }
-    }
     val navMeta = remember { NavTransitionMeta() }
+    val useAppBackdrop = visualConfig.isLiquidGlass &&
+        visualConfig.glassChromeEnabled &&
+        glassActive &&
+        glassSamplesBackdrop
 
+    Box(
+        modifier = modifier
+            .then(
+                if (visualConfig.blurEnabled) {
+                    Modifier.hazeSource(hazeState)
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (useAppBackdrop) {
+                    Modifier.layerBackdrop(appBackdrop)
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (visualConfig.isLiquidGlass) {
+                    Modifier.nestedScroll(navBarScroll)
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
     navTransition.AnimatedContent(
         contentKey = { destination ->
             if (destination is AppDestination.Tab) "tabs" else destination.key
@@ -1078,37 +1098,7 @@ internal fun AppNavigationHost(
                 }
             }
         },
-        modifier = run {
-            val useAppBackdrop = visualConfig.isLiquidGlass &&
-                visualConfig.glassChromeEnabled &&
-                glassActive &&
-                glassSamplesBackdrop
-            modifier
-                .then(
-                    // Avoid double full-screen offscreen recording on Android 12+ LIQUID_GLASS:
-                    // all chrome & dialogs sample `appBackdrop` directly; keep root `hazeSource`
-                    // only when `appBackdrop` is inactive (e.g. Android 10–11 fallback).
-                    if (visualConfig.blurEnabled && !useAppBackdrop) {
-                        Modifier.hazeSource(hazeState)
-                    } else {
-                        Modifier
-                    },
-                )
-                .then(
-                    if (useAppBackdrop) {
-                        Modifier.layerBackdrop(appBackdrop)
-                    } else {
-                        Modifier
-                    },
-                )
-                .then(
-                    if (visualConfig.isLiquidGlass) {
-                        Modifier.nestedScroll(navBarScroll)
-                    } else {
-                        Modifier
-                    },
-                )
-        },
+        modifier = Modifier.fillMaxSize(),
     ) { destination ->
         val key = destination.key
         val pageRoute = (destination as? AppDestination.Route)?.entry?.route
@@ -2620,11 +2610,6 @@ internal fun AppNavigationHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
-                    .then(
-                        if (visualConfig.blurEnabled && (pageRoute == AppRoute.RadioHistory || pageRoute == AppRoute.RecognitionHistory)) {
-                            Modifier.hazeSource(hazeState)
-                        } else Modifier
-                    )
                     .drawWithContent {
                         drawContent()
                         val dimAlpha = scrimAlphaState.value
@@ -2643,6 +2628,7 @@ internal fun AppNavigationHost(
                 }
             }
         }
+    }
     }
 }
 
