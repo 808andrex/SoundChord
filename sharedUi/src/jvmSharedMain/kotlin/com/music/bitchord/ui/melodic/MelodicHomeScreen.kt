@@ -49,8 +49,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -111,8 +113,23 @@ private val MelodicBackground = Color(0xFF121214)
 private val MelodicSurface = Color(0xFF1E1E22)
 private val MelodicSurfaceElevated = Color(0xFF26262B)
 private val MelodicBorder = Color.White.copy(alpha = 0.08f)
+private val MelodicBorderSubtle = Color.White.copy(alpha = 0.14f)
 private val MelodicTextPrimary = Color.White
-private val MelodicTextSecondary = Color(0xFF9A9AA2)
+private val MelodicTextSecondary = Color(0xFF9E9EA4)
+
+@Composable
+private fun melodicTextStyle(
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    lineHeight: TextUnit = TextUnit.Unspecified,
+    letterSpacing: TextUnit = 0.sp,
+): TextStyle = TextStyle(
+    fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
+    fontSize = fontSize,
+    fontWeight = fontWeight,
+    lineHeight = lineHeight,
+    letterSpacing = letterSpacing,
+)
 
 private val MelodicMoodStripePalette = listOf(
     Color(0xFFE53935),
@@ -787,7 +804,7 @@ private fun MelodicTopHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(Color.White)
                 .border(width = 1.dp, color = Color.White.copy(alpha = 0.20f), shape = CircleShape)
@@ -815,7 +832,7 @@ private fun MelodicTopHeader(
                     imageVector = Icons.Rounded.Person,
                     contentDescription = stringResource(Res.string.melodic_open_profile),
                     tint = Color(0xFF121214),
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
@@ -824,23 +841,27 @@ private fun MelodicTopHeader(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = stringResource(Res.string.melodic_greeting_hello),
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = MelodicTextSecondary,
+                text = listenerName?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.melodic_guest_name),
+                style = melodicTextStyle(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 22.sp,
+                ),
+                color = MelodicTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = listenerName?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.melodic_guest_name),
-                style = MaterialTheme.typography.titleMedium,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MelodicTextPrimary,
+                text = stringResource(Res.string.melodic_greeting_hello),
+                style = melodicTextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 18.sp,
+                ),
+                color = MelodicTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -848,10 +869,10 @@ private fun MelodicTopHeader(
 
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .background(MelodicSurface)
-                .border(width = 0.8.dp, color = MelodicBorder, shape = CircleShape)
+                .border(width = 1.dp, color = MelodicBorderSubtle, shape = CircleShape)
                 .then(
                     if (onSettingsClick != null) {
                         Modifier.clickable(
@@ -868,7 +889,7 @@ private fun MelodicTopHeader(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = stringResource(Res.string.melodic_open_settings),
                 tint = MelodicTextPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
     }
@@ -882,15 +903,17 @@ private fun MelodicSectionHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+            style = melodicTextStyle(
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 26.sp,
+            ),
             color = MelodicTextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -903,16 +926,18 @@ private fun MelodicSectionHeader(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(MelodicSurface)
-                    .border(width = 0.8.dp, color = MelodicBorder, shape = CircleShape)
+                    .border(width = 1.dp, color = MelodicBorderSubtle, shape = CircleShape)
                     .clickable(onClick = onMoreClick)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = stringResource(Res.string.more),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = melodicTextStyle(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 16.sp,
+                    ),
                     color = MelodicTextPrimary,
                     maxLines = 1,
                     softWrap = false,
@@ -939,7 +964,7 @@ private fun MelodicTrackListSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             tracks.forEach { item ->
                 val isCurrent = item.matchesSong(currentSong)
@@ -964,7 +989,7 @@ private fun MelodicCompactTrackRow(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
 ) {
-    val artShape = RoundedCornerShape(8.dp)
+    val artShape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -972,13 +997,12 @@ private fun MelodicCompactTrackRow(
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
-            )
-            .padding(vertical = 6.dp),
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(56.dp)
                 .clip(artShape)
                 .background(MelodicSurface),
             contentAlignment = Alignment.Center,
@@ -1004,14 +1028,16 @@ private fun MelodicCompactTrackRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 12.dp, end = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(start = 14.dp, end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = item.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontSize = 15.sp,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                style = melodicTextStyle(
+                    fontSize = 16.sp,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                    lineHeight = 21.sp,
+                ),
                 color = MelodicTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1019,8 +1045,11 @@ private fun MelodicCompactTrackRow(
             if (item.subtitle.isNotBlank()) {
                 Text(
                     text = item.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 13.sp,
+                    style = melodicTextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 18.sp,
+                    ),
                     color = MelodicTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1031,13 +1060,13 @@ private fun MelodicCompactTrackRow(
         if (onLongPress != null) {
             IconButton(
                 onClick = onLongPress,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = stringResource(Res.string.melodic_more_options),
                     tint = MelodicTextSecondary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -1055,13 +1084,13 @@ private fun MelodicSquareCarouselSection(
     onItemLongPress: ((ShelfItem) -> Unit)?,
 ) {
     val rowState = rememberHomePersistentRowState(sectionKey)
-    val cardShape = RoundedCornerShape(12.dp)
+    val cardShape = RoundedCornerShape(14.dp)
     Column(modifier = Modifier.fillMaxWidth()) {
         MelodicSectionHeader(title = title, onMoreClick = onMoreClick)
         LazyRow(
             state = rowState,
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(
                 items = items,
@@ -1069,7 +1098,7 @@ private fun MelodicSquareCarouselSection(
             ) { item ->
                 Column(
                     modifier = Modifier
-                        .width(156.dp)
+                        .width(172.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .combinedClickable(
                             onClick = { onItemClick(item) },
@@ -1081,16 +1110,18 @@ private fun MelodicSquareCarouselSection(
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(156.dp)
+                            .size(172.dp)
                             .clip(cardShape)
                             .background(MelodicSurface),
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(9.dp))
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = melodicTextStyle(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 20.sp,
+                        ),
                         color = MelodicTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1099,12 +1130,15 @@ private fun MelodicSquareCarouselSection(
                     if (item.subtitle.isNotBlank()) {
                         Text(
                             text = item.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 12.sp,
+                            style = melodicTextStyle(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                lineHeight = 18.sp,
+                            ),
                             color = MelodicTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                         )
                     }
                 }
@@ -1130,7 +1164,7 @@ private fun MelodicClipsCarouselSection(
         LazyRow(
             state = rowState,
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(
                 items = items,
@@ -1138,8 +1172,8 @@ private fun MelodicClipsCarouselSection(
             ) { item ->
                 Box(
                     modifier = Modifier
-                        .width(150.dp)
-                        .height(235.dp)
+                        .width(162.dp)
+                        .height(252.dp)
                         .clip(cardShape)
                         .background(MelodicSurface)
                         .combinedClickable(
@@ -1170,17 +1204,17 @@ private fun MelodicClipsCarouselSection(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f))
-                            .border(width = 0.6.dp, color = Color.White.copy(alpha = 0.25f), shape = CircleShape),
+                            .border(width = 0.8.dp, color = Color.White.copy(alpha = 0.25f), shape = CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                     Column(
@@ -1188,13 +1222,15 @@ private fun MelodicClipsCarouselSection(
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
                             text = item.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = melodicTextStyle(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 20.sp,
+                            ),
                             color = Color.White,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -1202,8 +1238,11 @@ private fun MelodicClipsCarouselSection(
                         if (item.subtitle.isNotBlank()) {
                             Text(
                                 text = item.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 12.sp,
+                                style = melodicTextStyle(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    lineHeight = 18.sp,
+                                ),
                                 color = Color.White.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1228,27 +1267,27 @@ private fun MelodicTwoRowGridSection(
 ) {
     val rowState = rememberHomePersistentRowState(sectionKey)
     val columns = remember(items) { items.chunked(2) }
-    val cardShape = RoundedCornerShape(10.dp)
+    val cardShape = RoundedCornerShape(12.dp)
     Column(modifier = Modifier.fillMaxWidth()) {
         MelodicSectionHeader(title = title, onMoreClick = onMoreClick)
         LazyRow(
             state = rowState,
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(
                 items = columns,
                 key = { col -> "${sectionKey}:${col.first().videoId ?: col.first().title}" },
             ) { pair ->
                 Column(
-                    modifier = Modifier.width(112.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.width(132.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     pair.forEach { item ->
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .combinedClickable(
                                     onClick = { onItemClick(item) },
                                     onLongClick = onItemLongPress?.let { cb -> { cb(item) } },
@@ -1259,16 +1298,18 @@ private fun MelodicTwoRowGridSection(
                                 contentDescription = item.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(112.dp)
+                                    .size(132.dp)
                                     .clip(cardShape)
                                     .background(MelodicSurface),
                             )
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(7.dp))
                             Text(
                                 text = item.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = melodicTextStyle(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 20.sp,
+                                ),
                                 color = MelodicTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1277,12 +1318,15 @@ private fun MelodicTwoRowGridSection(
                             if (item.subtitle.isNotBlank()) {
                                 Text(
                                     text = item.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontSize = 11.sp,
+                                    style = melodicTextStyle(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        lineHeight = 18.sp,
+                                    ),
                                     color = MelodicTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
                                 )
                             }
                         }
@@ -1317,7 +1361,7 @@ private fun MelodicAmbientFeaturedCard(
 
     Column(
         modifier = Modifier
-            .width(312.dp)
+            .width(328.dp)
             .clip(cardShape)
             .background(
                 Brush.verticalGradient(
@@ -1326,7 +1370,7 @@ private fun MelodicAmbientFeaturedCard(
             )
             .border(width = 0.8.dp, color = Color.White.copy(alpha = 0.09f), shape = cardShape)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(
             modifier = Modifier
@@ -1341,7 +1385,7 @@ private fun MelodicAmbientFeaturedCard(
                 contentDescription = card.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(68.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MelodicSurfaceElevated),
             )
@@ -1351,9 +1395,11 @@ private fun MelodicAmbientFeaturedCard(
             ) {
                 Text(
                     text = card.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = melodicTextStyle(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 23.sp,
+                    ),
                     color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1361,9 +1407,12 @@ private fun MelodicAmbientFeaturedCard(
                 if (card.subtitle.isNotBlank()) {
                     Text(
                         text = card.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.68f),
+                        style = melodicTextStyle(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            lineHeight = 18.sp,
+                        ),
+                        color = Color.White.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1371,7 +1420,7 @@ private fun MelodicAmbientFeaturedCard(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             card.tracks.take(3).forEach { track ->
                 val isCurrent = track.matchesSong(currentSong)
                 Row(
@@ -1381,13 +1430,12 @@ private fun MelodicAmbientFeaturedCard(
                         .combinedClickable(
                             onClick = { onTrackClick(track) },
                             onLongClick = onTrackLongPress?.let { cb -> { cb(track) } },
-                        )
-                        .padding(vertical = 3.dp),
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(46.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(MelodicSurfaceElevated),
                         contentAlignment = Alignment.Center,
@@ -1412,14 +1460,16 @@ private fun MelodicAmbientFeaturedCard(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 10.dp, end = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                            .padding(start = 12.dp, end = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
                             text = track.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontSize = 14.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                            style = melodicTextStyle(
+                                fontSize = 15.sp,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                lineHeight = 20.sp,
+                            ),
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1427,9 +1477,12 @@ private fun MelodicAmbientFeaturedCard(
                         if (track.subtitle.isNotBlank()) {
                             Text(
                                 text = track.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.68f),
+                                style = melodicTextStyle(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    lineHeight = 18.sp,
+                                ),
+                                color = Color.White.copy(alpha = 0.70f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1438,13 +1491,13 @@ private fun MelodicAmbientFeaturedCard(
                     if (onTrackLongPress != null) {
                         IconButton(
                             onClick = { onTrackLongPress(track) },
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = stringResource(Res.string.melodic_more_options),
-                                tint = Color.White.copy(alpha = 0.68f),
-                                modifier = Modifier.size(16.dp),
+                                tint = Color.White.copy(alpha = 0.70f),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -1459,10 +1512,10 @@ private fun MelodicAmbientFeaturedCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.16f))
-                    .border(width = 0.8.dp, color = Color.White.copy(alpha = 0.22f), shape = CircleShape)
+                    .border(width = 1.dp, color = Color.White.copy(alpha = 0.22f), shape = CircleShape)
                     .clickable(onClick = onPlayClick),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1470,19 +1523,19 @@ private fun MelodicAmbientFeaturedCard(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(Res.string.play),
                     tint = Color.White,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
 
             IconButton(
                 onClick = onCardMoreClick,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = stringResource(Res.string.melodic_more_options),
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(18.dp),
+                    tint = Color.White.copy(alpha = 0.74f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -1516,7 +1569,7 @@ private fun MelodicMoodsGenresSection(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(50.dp)
+                                .height(54.dp)
                                 .clip(tileShape)
                                 .background(MelodicSurface)
                                 .clickable { onTileClick(tile) },
@@ -1530,9 +1583,11 @@ private fun MelodicMoodsGenresSection(
                             )
                             Text(
                                 text = tile.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = melodicTextStyle(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 20.sp,
+                                ),
                                 color = MelodicTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1554,27 +1609,27 @@ private fun MelodicLoadingSkeleton() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Box(
             modifier = Modifier
-                .width(150.dp)
-                .height(22.dp)
+                .width(160.dp)
+                .height(24.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(MelodicSurface),
         )
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(5) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(MelodicSurface),
                     )
                     Column(
@@ -1584,14 +1639,14 @@ private fun MelodicLoadingSkeleton() {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.65f)
-                                .height(14.dp)
+                                .height(16.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(MelodicSurface),
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.4f)
-                                .height(11.dp)
+                                .height(13.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(MelodicSurfaceElevated),
                         )
@@ -1599,12 +1654,12 @@ private fun MelodicLoadingSkeleton() {
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             repeat(2) {
                 Box(
                     modifier = Modifier
-                        .size(156.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(172.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(MelodicSurface),
                 )
             }

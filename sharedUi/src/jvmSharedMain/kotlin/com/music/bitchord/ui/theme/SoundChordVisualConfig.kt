@@ -16,17 +16,14 @@ val FLOATING_CARD_CORNER = 24.dp
 val FLOATING_SECTION_CORNER = 22.dp
 
 /**
- * SoundChord's global visual rendering mode (Ticket #103 / #129).
+ * SoundChord's global visual rendering mode (Ticket #103 / #129 / #130).
  *
- * - [EDITORIAL_MINIMAL] (default): zero GPU Haze/blur/glass shader passes; clean solid
- *   surfaces (`#FFFFFF` light / `#000000` AMOLED dark) optimized for low-end devices.
  * - [LIQUID_GLASS]: glass/frosted chrome pipeline, preserving existing glass behavior
  *   until the optical AGSL engine arrives in Ticket #106.
- * - [MELODIC_DARK]: dark editorial `#121214` home presentation inspired by Your Melodic Journey,
- *   with zero GPU Haze/AGSL blur overhead.
+ * - [MELODIC_DARK] (default): dark editorial `#121214` home presentation inspired by
+ *   Your Melodic Journey, with zero GPU Haze/AGSL blur overhead.
  */
 enum class AppVisualTheme {
-    EDITORIAL_MINIMAL,
     LIQUID_GLASS,
     MELODIC_DARK,
 }
@@ -36,7 +33,7 @@ enum class AppVisualTheme {
  * ported from Zenith's `GlassClarity` & `GlassPreset.DEFAULT` tuning without exposing
  * dozens of technical sliders.
  *
- * Ignored completely under [AppVisualTheme.EDITORIAL_MINIMAL] (0% GPU blur/shader cost).
+ * Ignored completely when [AppVisualTheme.LIQUID_GLASS] is not active (0% GPU blur/shader cost).
  */
 enum class LiquidGlassClarity(
     val tintScale: Float,
@@ -86,7 +83,7 @@ enum class LiquidGlassClarity(
  */
 @Immutable
 data class SoundChordVisualConfig(
-    val visualTheme: AppVisualTheme = AppVisualTheme.EDITORIAL_MINIMAL,
+    val visualTheme: AppVisualTheme = AppVisualTheme.MELODIC_DARK,
     val darkTheme: Boolean = false,
     val reduceMotion: Boolean = false,
     val glassSupported: Boolean = false,
@@ -119,9 +116,9 @@ data class SoundChordVisualConfig(
     val tintedControlBorder: Color
         get() = if (darkTheme) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
 
-    /** True when the zero-blur Editorial Minimal mode is active. */
+    /** Legacy flag kept for shared component compatibility; Editorial Minimal was removed in Ticket #130. */
     val isEditorialMinimal: Boolean
-        get() = visualTheme == AppVisualTheme.EDITORIAL_MINIMAL
+        get() = false
 
     /** True only when Liquid Glass is selected. */
     val isLiquidGlass: Boolean
@@ -133,7 +130,7 @@ data class SoundChordVisualConfig(
 
     /**
      * Whether GPU Haze / backdrop blur passes are allowed to register and execute.
-     * Always `false` under [AppVisualTheme.EDITORIAL_MINIMAL] so zero GPU blur nodes are created.
+     * Always `false` outside [AppVisualTheme.LIQUID_GLASS] so zero GPU blur nodes are created.
      */
     val blurEnabled: Boolean
         get() = visualTheme == AppVisualTheme.LIQUID_GLASS && !isTintedGlass

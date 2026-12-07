@@ -611,15 +611,15 @@ object AppSettings {
     val smartVersionAlignment = MutableStateFlow(true)
 
     /**
-     * Global visual rendering mode (Ticket #103).
-     * Defaults to [AppVisualTheme.EDITORIAL_MINIMAL] for zero GPU blur cost on low-end devices.
+     * Global visual rendering mode (Ticket #103 / #130).
+     * Defaults to [AppVisualTheme.MELODIC_DARK] for zero GPU blur cost on low-end devices.
      */
-    val visualTheme = MutableStateFlow(AppVisualTheme.EDITORIAL_MINIMAL)
+    val visualTheme = MutableStateFlow(AppVisualTheme.MELODIC_DARK)
 
     /** Calibrated clarity preset exclusively for [AppVisualTheme.LIQUID_GLASS]. */
     val liquidGlassClarity = MutableStateFlow(LiquidGlassClarity.BALANCED)
 
-    /** Derived compatibility flow: true under [AppVisualTheme.EDITORIAL_MINIMAL], false under [AppVisualTheme.LIQUID_GLASS]. */
+    /** Derived compatibility flow: false under [AppVisualTheme.LIQUID_GLASS], true otherwise. */
     val reduceDynamicBlur = MutableStateFlow(true)
 
     /** Derived compatibility flow kept for player/menu blend consumers (always false; legacy toggle removed). */
@@ -1127,9 +1127,7 @@ object AppSettings {
         accentColor.value = runCatching {
             AccentColor.valueOf(prefs.getString(KEY_ACCENT_COLOR, null) ?: AccentColor.DEFAULT.name)
         }.getOrDefault(AccentColor.DEFAULT)
-        visualTheme.value = runCatching {
-            AppVisualTheme.valueOf(prefs.getString(KEY_VISUAL_THEME, null).orEmpty())
-        }.getOrDefault(AppVisualTheme.EDITORIAL_MINIMAL)
+        visualTheme.value = parseVisualTheme(prefs.getString(KEY_VISUAL_THEME, null))
         syncVisualThemeFlags(visualTheme.value)
         liquidGlassClarity.value = runCatching {
             LiquidGlassClarity.valueOf(prefs.getString(KEY_LIQUID_GLASS_CLARITY, null).orEmpty())
@@ -1293,9 +1291,7 @@ object AppSettings {
         VideoThumbnails.square = squareVideoThumbnails.value
         autoUpdateCheck.value = prefs.getBoolean(KEY_AUTO_UPDATE_CHECK, true)
         smartVersionAlignment.value = prefs.getBoolean(KEY_SMART_VERSION_ALIGNMENT, true)
-        visualTheme.value = runCatching {
-            AppVisualTheme.valueOf(prefs.getString(KEY_VISUAL_THEME, null).orEmpty())
-        }.getOrDefault(AppVisualTheme.EDITORIAL_MINIMAL)
+        visualTheme.value = parseVisualTheme(prefs.getString(KEY_VISUAL_THEME, null))
         liquidGlassClarity.value = runCatching {
             LiquidGlassClarity.valueOf(prefs.getString(KEY_LIQUID_GLASS_CLARITY, null).orEmpty())
         }.getOrDefault(LiquidGlassClarity.BALANCED)
@@ -1880,6 +1876,13 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SMART_VERSION_ALIGNMENT, value).apply()
     }
 
+    private fun parseVisualTheme(raw: String?): AppVisualTheme = when (raw?.trim()?.uppercase()) {
+        AppVisualTheme.LIQUID_GLASS.name -> AppVisualTheme.LIQUID_GLASS
+        AppVisualTheme.MELODIC_DARK.name -> AppVisualTheme.MELODIC_DARK
+        // Legacy EDITORIAL / EDITORIAL_MINIMAL values fall back cleanly to MELODIC_DARK
+        else -> AppVisualTheme.MELODIC_DARK
+    }
+
     private fun syncVisualThemeFlags(theme: AppVisualTheme) {
         val glass = theme == AppVisualTheme.LIQUID_GLASS
         liquidGlass.value = glass
@@ -1899,7 +1902,7 @@ object AppSettings {
     }
 
     fun setLiquidGlass(value: Boolean) {
-        setVisualTheme(if (value) AppVisualTheme.LIQUID_GLASS else AppVisualTheme.EDITORIAL_MINIMAL)
+        setVisualTheme(if (value) AppVisualTheme.LIQUID_GLASS else AppVisualTheme.MELODIC_DARK)
     }
 
     fun setLiquidGlassClarity(clarity: LiquidGlassClarity) {

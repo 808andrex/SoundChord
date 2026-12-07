@@ -231,7 +231,6 @@ fun BitChordTheme(
 ) {
     val effectiveDark = darkTheme || visualConfig.isMelodicDark
     val baseScheme = when (visualConfig.visualTheme) {
-        AppVisualTheme.EDITORIAL_MINIMAL -> if (darkTheme) EditorialDarkColors else EditorialLightColors
         AppVisualTheme.MELODIC_DARK -> MelodicDarkColors
         AppVisualTheme.LIQUID_GLASS -> if (darkTheme) DarkColors else LightColors
     }
@@ -242,7 +241,7 @@ fun BitChordTheme(
             colorScheme = baseScheme.withAccent(
                 accent = accentColor,
                 dark = effectiveDark,
-                editorialDefaultRed = visualConfig.isEditorialMinimal,
+                editorialDefaultRed = false,
             ),
             typography = when (font) {
                 AppFont.DEFAULT -> BitChordTypography

@@ -826,12 +826,6 @@ internal fun BitChordChrome(
         }
     }
 
-    val isEditorialRootTab = visualConfig.visualTheme == AppVisualTheme.EDITORIAL_MINIMAL &&
-        !state.recognitionOpen &&
-        state.route == null &&
-        state.detail == null &&
-        state.selectedMoodGenre == null
-
     val isMelodicHomeTab = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         !state.recognitionOpen &&
         state.route == null &&
@@ -840,7 +834,7 @@ internal fun BitChordChrome(
         state.selectedTab == TAB_HOME
 
     Box(modifier) {
-        if (!isEditorialRootTab && !isMelodicHomeTab) {
+        if (!isMelodicHomeTab) {
             val useScrimOnlyTopFade = !visualConfig.blurEnabled ||
                 state.reduceDynamicBlur ||
                 !state.glassActive ||

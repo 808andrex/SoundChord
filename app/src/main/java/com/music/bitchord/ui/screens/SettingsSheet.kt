@@ -20,6 +20,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -692,7 +693,6 @@ fun SettingsScreen(
                 R.string.accent_color,
                 R.string.app_icon,
                 R.string.settings_group_visual_style,
-                R.string.visual_theme_editorial_minimal,
                 R.string.visual_theme_liquid_glass,
                 R.string.visual_theme_melodic_dark,
                 R.string.visual_theme_reduce_motion,
@@ -2041,10 +2041,9 @@ fun SettingsScreen(
             search = search,
             header = stringResource(R.string.settings_group_visual_style),
         ) {
-            val editorialTitle = stringResource(R.string.visual_theme_editorial_minimal)
             val liquidTitle = stringResource(R.string.visual_theme_liquid_glass)
             val melodicTitle = stringResource(R.string.visual_theme_melodic_dark)
-            row("$editorialTitle $liquidTitle $melodicTitle", "visual", "style", "estilo", "editorial", "minimal", "liquid", "glass", "blur", "amoled", "crystal", "cristalino", "frosted", "esmerilado", "melodic", "dark", "oscuro", "journey") {
+            row("$liquidTitle $melodicTitle", "visual", "style", "estilo", "liquid", "glass", "blur", "crystal", "cristalino", "frosted", "esmerilado", "melodic", "dark", "oscuro", "journey") {
                 Column(
                     modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -4341,8 +4340,8 @@ internal fun <T> ChoiceGroup(
 }
 
 /**
- * Visual theme selector in Settings -> Appearance (Ticket #103 / #129):
- * Editorial Minimal (default, zero-blur solid surfaces), Liquid Glass, and Melodic Dark.
+ * Visual theme selector in Settings -> Appearance (Ticket #103 / #129 / #130):
+ * 2 side-by-side options: Liquid Glass and Melodic Dark.
  */
 @Composable
 private fun VisualThemeSelectorRow(
@@ -4352,39 +4351,29 @@ private fun VisualThemeSelectorRow(
     onSelect: (AppVisualTheme) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            VisualThemeOptionCard(
-                theme = AppVisualTheme.EDITORIAL_MINIMAL,
-                title = stringResource(R.string.visual_theme_editorial_minimal),
-                subtitle = stringResource(R.string.visual_theme_editorial_minimal_subtitle),
-                selected = selected == AppVisualTheme.EDITORIAL_MINIMAL,
-                enabled = true,
-                onClick = { onSelect(AppVisualTheme.EDITORIAL_MINIMAL) },
-                modifier = Modifier.weight(1f),
-            )
-            VisualThemeOptionCard(
-                theme = AppVisualTheme.LIQUID_GLASS,
-                title = stringResource(R.string.visual_theme_liquid_glass),
-                subtitle = stringResource(
-                    if (liquidGlassSupported) {
-                        R.string.visual_theme_liquid_glass_subtitle
-                    } else {
-                        R.string.liquid_glass_unavailable
-                    },
-                ),
-                selected = selected == AppVisualTheme.LIQUID_GLASS,
-                enabled = liquidGlassSupported,
-                onClick = { onSelect(AppVisualTheme.LIQUID_GLASS) },
-                modifier = Modifier.weight(1f),
-            )
-        }
+        VisualThemeOptionCard(
+            theme = AppVisualTheme.LIQUID_GLASS,
+            title = stringResource(R.string.visual_theme_liquid_glass),
+            subtitle = stringResource(
+                if (liquidGlassSupported) {
+                    R.string.visual_theme_liquid_glass_subtitle
+                } else {
+                    R.string.liquid_glass_unavailable
+                },
+            ),
+            selected = selected == AppVisualTheme.LIQUID_GLASS,
+            enabled = liquidGlassSupported,
+            onClick = { onSelect(AppVisualTheme.LIQUID_GLASS) },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        )
         VisualThemeOptionCard(
             theme = AppVisualTheme.MELODIC_DARK,
             title = stringResource(R.string.visual_theme_melodic_dark),
@@ -4393,7 +4382,9 @@ private fun VisualThemeSelectorRow(
             selected = selected == AppVisualTheme.MELODIC_DARK,
             enabled = true,
             onClick = { onSelect(AppVisualTheme.MELODIC_DARK) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
         )
     }
 }
@@ -4401,7 +4392,7 @@ private fun VisualThemeSelectorRow(
 /**
  * Compact 3-chip optical clarity preset row shown exclusively when [AppVisualTheme.LIQUID_GLASS]
  * is selected (Crystal / Balanced / Frosted), avoiding technical slider clutter while keeping
- * [AppVisualTheme.EDITORIAL_MINIMAL] at 0% GPU cost.
+ * [AppVisualTheme.MELODIC_DARK] at 0% GPU cost.
  */
 @Composable
 private fun LiquidGlassClarityChipRow(
@@ -4515,7 +4506,7 @@ private fun VisualThemeOptionCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Miniature visual swatch distinguishing Editorial Minimal, Liquid Glass, and Melodic Dark
+        // Miniature visual swatch distinguishing Liquid Glass and Melodic Dark
         val swatchShape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
@@ -4524,7 +4515,6 @@ private fun VisualThemeOptionCard(
                 .clip(swatchShape)
                 .background(
                     when (theme) {
-                        AppVisualTheme.EDITORIAL_MINIMAL -> if (isDark) Color.Black else Color.White
                         AppVisualTheme.LIQUID_GLASS -> if (isDark) Color(0xFF0A0D16) else Color(0xFFEAF0FA)
                         AppVisualTheme.MELODIC_DARK -> Color(0xFF121214)
                     },
@@ -4540,65 +4530,6 @@ private fun VisualThemeOptionCard(
                 ),
         ) {
             when (theme) {
-                AppVisualTheme.EDITORIAL_MINIMAL -> {
-                    // Clean solid surface + subtle editorial hairline + red accent indicator + docked bar
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFF2424)),
-                            )
-                            Box(
-                                Modifier
-                                    .width(34.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color.White else Color.Black),
-                            )
-                        }
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier
-                                    .width(14.dp)
-                                    .height(3.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFFF2424)),
-                            )
-                            Box(
-                                Modifier
-                                    .width(14.dp)
-                                    .height(3.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
-                            )
-                            Box(
-                                Modifier
-                                    .width(14.dp)
-                                    .height(3.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
-                            )
-                        }
-                    }
-                }
                 AppVisualTheme.LIQUID_GLASS -> {
                     // Translucent Liquid Glass preview with soft gradient glow + floating glass pill
                     Box(
@@ -4785,7 +4716,7 @@ private fun VisualThemeOptionCard(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
