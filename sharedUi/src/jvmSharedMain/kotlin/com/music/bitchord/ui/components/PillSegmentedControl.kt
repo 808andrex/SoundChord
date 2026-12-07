@@ -1,11 +1,14 @@
 package com.music.bitchord.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +28,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -34,22 +40,25 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.graphics.fadingEdges
 import com.music.bitchord.ui.player.PlayerSettings
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LiquidGlassClarity
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 /**
- * Apple's segmented control: a squircle track in the tertiary fill, and the
- * selected segment a squircle pill that slides between the others.
+ * Apple's segmented control: a capsule track and an elevated selection pill that
+ * slides between options.
  *
- * The proportions are the Liquid Glass mode picker's, but both shapes are flat
- * fills — no backdrop is sampled — so it looks and costs the same whether
- * Liquid Glass is on or off.
- *
- * Every "pick one of these" in the app — Settings' choices, a folder's
- * Songs / Albums / Artists tabs, Search's sources and its YouTube filters.
+ * - Under [AppVisualTheme.LIQUID_GLASS]: renders a `CircleShape` translucent track with
+ *   a 1.dp beveled specular rim calibrated across Crystal, Balanced, and Frosted (Tintado),
+ *   and an elevated `CircleShape` indicator pill with spring physics and contrast-tuned labels.
+ * - Under [AppVisualTheme.EDITORIAL_MINIMAL]: zero shaders, zero blur — preserves the flat
+ *   squircle track and pill with minimal cost.
  *
  * Segments share the track evenly while every label fits its share, take what
  * their labels need and split what is left while the labels fit together, and
@@ -69,20 +78,115 @@ fun PillSegmentedControl(
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val style = MaterialTheme.typography.labelMedium
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val isTintedGlass = visualConfig.isTintedGlass
+    val clarity = visualConfig.glassClarity
+    val style = if (isLiquidGlass) {
+        MaterialTheme.typography.labelMedium.copy(fontSize = 13.5.sp)
+    } else {
+        MaterialTheme.typography.labelMedium
+    }
     val measurer = rememberTextMeasurer()
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val trackColor = TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
     val pillColor = if (light) Color.White else DARK_PILL
     val labelColor = if (light) Color.Black else Color.White
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val reduceMotion = reduceAnimation || visualConfig.reduceMotion
     val selected = selectedIndex.takeIf { it in options.indices }
+    val labelVerticalPadding = if (isLiquidGlass) GLASS_LABEL_VERTICAL_PADDING else LABEL_VERTICAL_PADDING
+
+    val outerTrackModifier = when {
+        !isLiquidGlass -> Modifier
+            .clip(TrackShape)
+            .background(trackColor)
+        isTintedGlass -> {
+            val tintedFill = (if (light) Color(0xFFF2F2F7) else Color(0xFF121216)).copy(alpha = 0.90f)
+            val tintedRim = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (light) 0.78f else 0.58f),
+                    Color.White.copy(alpha = 0.16f),
+                    Color.Black.copy(alpha = if (light) 0.16f else 0.42f),
+                ),
+            )
+            Modifier
+                .clip(CircleShape)
+                .background(tintedFill, CircleShape)
+                .border(1.dp, tintedRim, CircleShape)
+        }
+        else -> {
+            val topAlpha = ((if (light) 0.20f else 0.34f) * clarity.tintScale).coerceIn(0.06f, 0.45f)
+            val bottomAlpha = ((if (light) 0.09f else 0.18f) * clarity.tintScale).coerceIn(0.04f, 0.28f)
+            val glassTrackBrush = Brush.verticalGradient(
+                listOf(
+                    TRACK_FILL.copy(alpha = topAlpha),
+                    TRACK_FILL.copy(alpha = bottomAlpha),
+                ),
+            )
+            Modifier
+                .clip(CircleShape)
+                .background(glassTrackBrush, CircleShape)
+                .opticalLiquidGlassLens(
+                    shape = CircleShape,
+                    preset = OpticalLensPreset.FLOATING_BAR,
+                    isLifted = false,
+                    enableRuntimeLens = false,
+                )
+        }
+    }
+
+    val selectedPillModifier = when {
+        !isLiquidGlass -> Modifier
+            .clip(PillShape)
+            .background(pillColor)
+        isTintedGlass -> {
+            val tintedPillFill = if (light) Color.White else Color.White.copy(alpha = 0.18f)
+            val tintedPillRim = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (light) 0.90f else 0.54f),
+                    Color.White.copy(alpha = if (light) 0.30f else 0.14f),
+                    Color.White.copy(alpha = if (light) 0.50f else 0.24f),
+                ),
+            )
+            Modifier
+                .shadow(
+                    elevation = 3.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (light) 0.10f else 0.30f),
+                    spotColor = Color.Black.copy(alpha = if (light) 0.10f else 0.30f),
+                )
+                .clip(CircleShape)
+                .background(tintedPillFill, CircleShape)
+                .border(1.dp, tintedPillRim, CircleShape)
+        }
+        else -> {
+            val glassPillFill = if (light) {
+                Color.White.copy(alpha = if (clarity == LiquidGlassClarity.CRYSTAL) 0.78f else 0.88f)
+            } else {
+                Color.White.copy(alpha = if (clarity == LiquidGlassClarity.CRYSTAL) 0.20f else 0.24f)
+            }
+            Modifier
+                .shadow(
+                    elevation = 5.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (light) 0.12f else 0.30f),
+                    spotColor = Color.Black.copy(alpha = if (light) 0.12f else 0.30f),
+                )
+                .opticalLiquidGlassLens(
+                    shape = CircleShape,
+                    preset = OpticalLensPreset.SELECTION_PILL,
+                    isLifted = false,
+                    tintOverride = glassPillFill,
+                    enableRuntimeLens = false,
+                )
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(TrackShape)
-            .background(trackColor),
+            .then(outerTrackModifier),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }
@@ -103,7 +207,11 @@ fun PillSegmentedControl(
         val starts = widths.runningFold(inset) { start, width -> start + width }
         val contentWidth = if (scrolls) needed + inset * 2f else viewport
 
-        val motion: AnimationSpec<Float> = if (reduceAnimation) snap() else spring(PILL_DAMPING, Spring.StiffnessMediumLow)
+        val motion: AnimationSpec<Float> = if (reduceMotion) {
+            snap()
+        } else {
+            spring(if (isLiquidGlass) GLASS_PILL_DAMPING else PILL_DAMPING, Spring.StiffnessMediumLow)
+        }
         val pillStart by animateFloatAsState(selected?.let(starts::get) ?: 0f, motion, label = "segmentStart")
         val pillWidth by animateFloatAsState(selected?.let(widths::get) ?: 0f, motion, label = "segmentWidth")
 
@@ -111,11 +219,11 @@ fun PillSegmentedControl(
         // The selection centred, as far as the ends allow: there at once the
         // first time, slid there after.
         val placed = remember { booleanArrayOf(false) }
-        LaunchedEffect(selected, natural, viewport) {
+        LaunchedEffect(selected, natural, viewport, reduceMotion) {
             if (!scrolls || selected == null) return@LaunchedEffect
             val max = snapshotFlow { scroll.maxValue }.first { it > 0 }
             val centred = (starts[selected] + widths[selected] / 2f - viewport / 2f).roundToInt().coerceIn(0, max)
-            if (placed[0] && !reduceAnimation) scroll.animateScrollTo(centred) else scroll.scrollTo(centred)
+            if (placed[0] && !reduceMotion) scroll.animateScrollTo(centred) else scroll.scrollTo(centred)
             placed[0] = true
         }
 
@@ -157,11 +265,20 @@ fun PillSegmentedControl(
                                     placeable.place(pillStart.roundToInt(), 0)
                                 }
                             }
-                            .clip(PillShape)
-                            .background(pillColor),
+                            .then(selectedPillModifier),
                     )
                 }
                 options.forEachIndexed { index, label ->
+                    val textColor by animateColorAsState(
+                        targetValue = when {
+                            index in disabled -> labelColor.copy(alpha = DISABLED_LABEL_ALPHA)
+                            !isLiquidGlass -> labelColor
+                            index == selected -> labelColor
+                            else -> labelColor.copy(alpha = GLASS_INACTIVE_LABEL_ALPHA)
+                        },
+                        animationSpec = if (reduceMotion) snap() else tween(180),
+                        label = "segmentLabelColor",
+                    )
                     Box(
                         modifier = Modifier
                             .atX(starts[index])
@@ -176,13 +293,13 @@ fun PillSegmentedControl(
                                     onSelect(index)
                                 }
                             }
-                            .padding(vertical = LABEL_VERTICAL_PADDING),
+                            .padding(vertical = labelVerticalPadding),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
                             style = style,
-                            color = if (index in disabled) labelColor.copy(alpha = DISABLED_LABEL_ALPHA) else labelColor,
+                            color = textColor,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -214,6 +331,9 @@ private val TRACK_PADDING = 4.dp
 /** Air either side of a label: past this a segment reads as a word, not a cramped tab. */
 private val LABEL_PADDING = 18.dp
 private val LABEL_VERTICAL_PADDING = 9.dp
+private val GLASS_LABEL_VERTICAL_PADDING = 10.dp
 private val EDGE_FADE = 28.dp
 private const val PILL_DAMPING = 0.8f
+private const val GLASS_PILL_DAMPING = 0.72f
+private const val GLASS_INACTIVE_LABEL_ALPHA = 0.62f
 private const val DISABLED_LABEL_ALPHA = 0.3f

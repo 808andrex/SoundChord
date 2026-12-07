@@ -91,6 +91,8 @@ import com.music.bitchord.ui.components.SongRow
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.components.songListSkeleton
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import java.util.Locale
 
 @Composable
@@ -181,6 +183,7 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val isLiquidGlass = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS
     // Tapping the search tab from the nav bar sets focusRequested;
     // respond by focusing the field and opening the keyboard.
     LaunchedEffect(focusRequested) {
@@ -254,8 +257,8 @@ fun SearchScreen(
             // they stay up for an empty or failed search too, or picking a filter
             // that finds nothing would take away the control needed to leave it.
             // They are YouTube's categories, so the Library source has none.
-            // The same selector as the sources above it and a folder's tabs, so
-            // the app has one look for "pick one of these".
+            // Under LIQUID_GLASS, PillSegmentedControl renders as a Liquid Glass
+            // capsule with a beveled rim and elevated sliding selection pill.
             if (results != null && !suggesting && !searchingLibrary && !searchingAddons && !searchingRadio) {
                 PillSegmentedControl(
                     options = SearchFilter.entries.map {
@@ -272,7 +275,11 @@ fun SearchScreen(
                     },
                     selectedIndex = filter.ordinal,
                     onSelect = { onFilterChange(SearchFilter.entries[it]) },
-                    modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 6.dp),
+                    modifier = Modifier.padding(
+                        start = PAGE_GUTTER,
+                        end = PAGE_GUTTER,
+                        bottom = if (isLiquidGlass) 8.dp else 6.dp,
+                    ),
                 )
             }
         }
