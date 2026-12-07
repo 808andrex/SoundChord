@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSharedTransitionApi::class)
-
 package com.music.bitchord.ui.app
 
 import com.music.bitchord.TAB_EXPLORE
@@ -13,18 +11,17 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalAnimationApi
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import com.music.bitchord.ui.components.LocalCoverTransitionScope
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,11 +40,15 @@ import com.music.bitchord.data.TopPicks
 import com.music.bitchord.ui.screens.NativeHomeShelvesHolder
 import com.music.bitchord.data.model.ArtistRef
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -59,7 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -197,6 +200,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 
 
@@ -204,6 +208,31 @@ private fun String?.isDeviceFolder(): Boolean =
     this != null && startsWith("local:") &&
         !startsWith(Downloads.PLAYLIST_PREFIX) && !startsWith(com.music.bitchord.data.LocalGroups.PREFIX) &&
         !startsWith(OfflinePlaylists.PREFIX)
+
+private val IOS_NAV_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val IOS_NAV_PUSH_MS = 340
+private const val IOS_NAV_POP_MS = 320
+private const val IOS_NAV_PARALLAX_FRACTION = 0.25f
+private const val IOS_NAV_SCRIM_ALPHA = 0.24f
+private const val REDUCE_MOTION_FADE_MS = 150
+
+private class NavTransitionMeta {
+    var lastWasPop: Boolean = false
+    var lastWasTabSwap: Boolean = false
+    var currentZ: Float = 0f
+
+    fun keepZ(): Float = currentZ
+
+    fun pushZ(): Float {
+        currentZ += 1f
+        return currentZ
+    }
+
+    fun popZ(): Float {
+        currentZ -= 1f
+        return currentZ
+    }
+}
 
 @Immutable
 data class AppNavigationScreenStates(
@@ -970,101 +999,83 @@ internal fun AppNavigationHost(
         if (resolvedStations.isNotEmpty()) stationsForYou = resolvedStations
     }
 
-    SharedTransitionLayout {
-        CompositionLocalProvider(
-            LocalCoverTransitionScope provides this@SharedTransitionLayout,
-        ) {
-            AnimatedContent(
-                targetState = targetState,
-                contentKey = { destination ->
-                    if (destination is AppDestination.Tab) "tabs" else destination.key
-                },
+    val navTransition = updateTransition(targetState = targetState, label = "nav_content")
+    val isNavTransitionRunning by remember(navTransition) {
+        derivedStateOf { navTransition.currentState != navTransition.targetState }
+    }
+    SideEffect {
+        appBackdrop.frozen = isNavTransitionRunning
+    }
+    DisposableEffect(appBackdrop) {
+        onDispose { appBackdrop.frozen = false }
+    }
+    val navMeta = remember { NavTransitionMeta() }
+
+    navTransition.AnimatedContent(
+        contentKey = { destination ->
+            if (destination is AppDestination.Tab) "tabs" else destination.key
+        },
         transitionSpec = {
             val initial = initialState
             val target = targetState
             val tabSwap = initial is AppDestination.Tab && target is AppDestination.Tab
-            val libraryTab = AppDestination.Tab(TAB_LIBRARY)
-            fun AppDestination.isShowAll() =
-                (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
-            val libraryShowAllSwap = (initial.isShowAll() && target == libraryTab) ||
-                (target.isShowAll() && initial == libraryTab)
-
-            fun AppDestination.isSettingsRoot() =
-                (this as? AppDestination.Route)?.entry?.route == AppRoute.Settings
-
-            fun AppDestination.isSettingsSubPage() =
-                ((this as? AppDestination.Route)?.entry?.route).let { r ->
-                    r is AppRoute.SettingsSection || r is AppRoute.SettingsChoice || r == AppRoute.About ||
-                        r is AppRoute.AccountScrobbling || r is AppRoute.Discord || r is AppRoute.DriveBackup ||
-                        r is AppRoute.DriveDevices || r is AppRoute.WearOs || r is AppRoute.Equalizer ||
-                        r is AppRoute.EqualizerPresets
-                }
-
-            val pushingSettings = (initial.isSettingsRoot() && target.isSettingsSubPage()) ||
-                (initial.isSettingsSubPage() && (target as? AppDestination.Route)?.entry?.route is AppRoute.SettingsChoice)
-            val poppingSettings = (initial.isSettingsSubPage() && target.isSettingsRoot()) ||
-                ((initial as? AppDestination.Route)?.entry?.route is AppRoute.SettingsChoice && target.isSettingsSubPage())
-
-            val poppingRelease = initial is AppDestination.Release &&
-                (target !is AppDestination.Release || !states.detailStack.any { it.browseId == initial.browseId })
-            val pushingRelease = target is AppDestination.Release && !poppingRelease
+            navMeta.lastWasTabSwap = tabSwap
 
             if (tabSwap) {
+                navMeta.lastWasPop = false
                 if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS && !visualConfig.reduceMotion) {
-                    // Fluid 160ms GPU crossfade synchronized with the liquid droplet pill glide.
                     (fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
                         fadeOut(tween(140, easing = FastOutSlowInEasing))).apply {
-                        targetContentZIndex = 1f
+                        targetContentZIndex = navMeta.keepZ()
                     }
                 } else {
                     (EnterTransition.None togetherWith ExitTransition.None).apply {
-                        targetContentZIndex = 1f
+                        targetContentZIndex = navMeta.keepZ()
                     }
                 }
-            } else if (libraryShowAllSwap) {
-                (EnterTransition.None togetherWith ExitTransition.None).apply {
-                    targetContentZIndex = 1f
+            } else if (visualConfig.reduceMotion) {
+                navMeta.lastWasPop = false
+                (fadeIn(tween(REDUCE_MOTION_FADE_MS)) togetherWith
+                    fadeOut(tween(REDUCE_MOTION_FADE_MS))).apply {
+                    targetContentZIndex = navMeta.pushZ()
                 }
-            } else if (pushingRelease) {
-                if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
-                    // Zenith-style smooth atmospheric arrival: the full-bleed hero + gradient wash
-                    // fade in cleanly from frame 0 without a floating square double-jump over skeleton.
-                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(200))).apply {
-                        targetContentZIndex = 1f
-                    }
-                } else {
-                    (EnterTransition.None togetherWith fadeOut(tween(160))).apply {
-                        targetContentZIndex = 1f
-                    }
-                }
-            } else if (poppingRelease) {
-                if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
-                    (fadeIn(tween(220)) togetherWith fadeOut(tween(240, easing = FastOutLinearInEasing))).apply {
-                        targetContentZIndex = 0f
-                    }
-                } else {
-                    (fadeIn(tween(280)) togetherWith fadeOut(tween(560, easing = FastOutLinearInEasing))).apply {
-                        targetContentZIndex = 0f
-                    }
-                }
-            } else if (pushingSettings) {
-                // iOS-style push animation when navigating into Settings sub-screens
-                ((slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it } +
-                    fadeIn(tween(260))) togetherWith
-                    (slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it / 3 } +
-                        fadeOut(tween(200)))).apply {
-                        targetContentZIndex = 1f
-                    }
-            } else if (poppingSettings) {
-                // iOS-style pop animation when popping back from Settings sub-screens
-                ((slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { -it / 3 } +
-                    fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(340, easing = FastOutSlowInEasing)) { it } +
-                        fadeOut(tween(260)))).apply {
-                        targetContentZIndex = 1f
-                    }
             } else {
-                fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                val isPop = when {
+                    initial is AppDestination.Tab -> false
+                    target is AppDestination.Tab -> true
+                    initial is AppDestination.Release && target is AppDestination.Release ->
+                        states.detailStack.none { it.browseId == initial.browseId }
+                    initial is AppDestination.Route && target is AppDestination.Route ->
+                        target.entry.id < initial.entry.id
+                    initial is AppDestination.Release && target is AppDestination.Route ->
+                        states.detailStack.none { it.browseId == initial.browseId }
+                    initial is AppDestination.Route && target is AppDestination.Release ->
+                        navigator.entries.none { it.id == initial.entry.id }
+                    else -> false
+                }
+                navMeta.lastWasPop = isPop
+
+                if (isPop) {
+                    (slideInHorizontally(
+                        animationSpec = tween(IOS_NAV_POP_MS, easing = IOS_NAV_EASING),
+                        initialOffsetX = { fullWidth -> -(fullWidth * IOS_NAV_PARALLAX_FRACTION).roundToInt() },
+                    ) togetherWith slideOutHorizontally(
+                        animationSpec = tween(IOS_NAV_POP_MS, easing = IOS_NAV_EASING),
+                        targetOffsetX = { fullWidth -> fullWidth },
+                    )).apply {
+                        targetContentZIndex = navMeta.popZ()
+                    }
+                } else {
+                    (slideInHorizontally(
+                        animationSpec = tween(IOS_NAV_PUSH_MS, easing = IOS_NAV_EASING),
+                        initialOffsetX = { fullWidth -> fullWidth },
+                    ) togetherWith slideOutHorizontally(
+                        animationSpec = tween(IOS_NAV_PUSH_MS, easing = IOS_NAV_EASING),
+                        targetOffsetX = { fullWidth -> -(fullWidth * IOS_NAV_PARALLAX_FRACTION).roundToInt() },
+                    )).apply {
+                        targetContentZIndex = navMeta.pushZ()
+                    }
+                }
             }
         },
         modifier = run {
@@ -1098,7 +1109,6 @@ internal fun AppNavigationHost(
                     },
                 )
         },
-        label = "content",
     ) { destination ->
         val key = destination.key
         val pageRoute = (destination as? AppDestination.Route)?.entry?.route
@@ -1449,7 +1459,7 @@ internal fun AppNavigationHost(
                     targetYear = states.replayYear?.year ?: replay26Config.year,
                     currentSong = states.player.song,
                     isPlaying = states.player.isPlaying,
-                    artworkMotion = states.artworkMotion,
+                    artworkMotion = states.artworkMotion && !isNavTransitionRunning,
                     contentPadding = states.listPadding,
                     onOpenStories = {
                         if (states.replayYear != null) {
@@ -1856,6 +1866,7 @@ internal fun AppNavigationHost(
                     onDownloadRelease = { songs, target -> actions.onStartDownload(songs, target) },
                     onBack = { viewModel.closeDetail() },
                     onDownloadDeleted = { viewModel.refreshLocalFolders() },
+                    isNavigationTransitioning = isNavTransitionRunning,
                     songSort = states.songSort,
                     folder = folder,
                     contentPadding = states.listPadding,
@@ -2584,18 +2595,41 @@ internal fun AppNavigationHost(
         }
 
         val barsMotion = states.artworkMotion && transition.targetState == EnterExitState.Visible
+        val scrimAlphaState = transition.animateFloat(
+            transitionSpec = {
+                val dur = if (navMeta.lastWasPop) IOS_NAV_POP_MS else IOS_NAV_PUSH_MS
+                tween(durationMillis = dur, easing = IOS_NAV_EASING)
+            },
+            label = "nav_dim_scrim",
+        ) { state ->
+            if (visualConfig.reduceMotion || navMeta.lastWasTabSwap) {
+                0f
+            } else when (state) {
+                EnterExitState.PreEnter -> if (navMeta.lastWasPop) IOS_NAV_SCRIM_ALPHA else 0f
+                EnterExitState.Visible -> 0f
+                EnterExitState.PostExit -> if (!navMeta.lastWasPop) IOS_NAV_SCRIM_ALPHA else 0f
+            }
+        }
         CompositionLocalProvider(
             LocalPlayingBarsMotion provides barsMotion,
-            com.music.bitchord.ui.components.LocalCoverVisibilityScope provides this@AnimatedContent,
+            com.music.bitchord.ui.components.LocalCoverVisibilityScope provides null,
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
                     .then(
                         if (visualConfig.blurEnabled && (pageRoute == AppRoute.RadioHistory || pageRoute == AppRoute.RecognitionHistory)) {
                             Modifier.hazeSource(hazeState)
                         } else Modifier
-                    ),
+                    )
+                    .drawWithContent {
+                        drawContent()
+                        val dimAlpha = scrimAlphaState.value
+                        if (dimAlpha > 0.001f) {
+                            drawRect(Color.Black.copy(alpha = dimAlpha))
+                        }
+                    },
             ) {
                 if (destination is AppDestination.Tab) {
                     if (destination == targetState || (targetState !is AppDestination.Tab && destination.index == states.selectedTab)) {
@@ -2606,8 +2640,6 @@ internal fun AppNavigationHost(
                     pageStates.SaveableStateProvider(key, pageContent)
                 }
             }
-        }
-    }
         }
     }
 }

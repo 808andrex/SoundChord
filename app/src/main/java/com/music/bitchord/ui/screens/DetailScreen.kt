@@ -19,10 +19,13 @@ import com.music.bitchord.R
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -448,6 +451,7 @@ fun DetailScreen(
     onRetry: (() -> Unit)? = null,
     onBack: () -> Unit = {},
     onDownloadDeleted: () -> Unit = {},
+    isNavigationTransitioning: Boolean = false,
     /** Loads related playlists recommendations for a playlist page. */
     onLoadRelatedPlaylists: ((DetailPage) -> Unit)? = null,
     /** Loads related editorial sections for an album page (videos, more by artist, appears on, you might like). */
@@ -700,10 +704,25 @@ fun DetailScreen(
     val latestOnAddSuggested by rememberUpdatedState(onAddSuggested)
     val latestQueue by rememberUpdatedState(queue)
 
+    val shelfEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     AnimatedContent(
         targetState = activeShelf,
         transitionSpec = {
-            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+            if (visualConfig.reduceMotion) {
+                (fadeIn(tween(150)) togetherWith fadeOut(tween(150))).apply {
+                    targetContentZIndex = 1f
+                }
+            } else if (targetState != null) {
+                (slideInHorizontally(tween(340, easing = shelfEasing)) { it } togetherWith
+                    slideOutHorizontally(tween(340, easing = shelfEasing)) { -(it * 0.25f).roundToInt() }).apply {
+                    targetContentZIndex = 1f
+                }
+            } else {
+                (slideInHorizontally(tween(320, easing = shelfEasing)) { -(it * 0.25f).roundToInt() } togetherWith
+                    slideOutHorizontally(tween(320, easing = shelfEasing)) { it }).apply {
+                    targetContentZIndex = 0f
+                }
+            }
         },
         label = "artist_shelf_transition",
         modifier = modifier.fillMaxSize(),
@@ -744,6 +763,7 @@ fun DetailScreen(
                         listState = listState,
                         heroUrl = appleArt?.heroUrl,
                         pull = pullProvider,
+                        isNavigationTransitioning = isNavigationTransitioning,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -790,6 +810,7 @@ fun DetailScreen(
                         onBack = onBack,
                         onDownloadDeleted = onDownloadDeleted,
                         isDeviceFolder = folder != null,
+                        isNavigationTransitioning = isNavigationTransitioning,
                         onAddSongs = onAddSongs.takeUnless { isCuratedPlaylist },
                         isEditableUserPlaylist = isEditableUserPlaylist && !isCuratedPlaylist,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
@@ -1392,6 +1413,7 @@ private fun ReleaseHeader(
     onBack: () -> Unit = {},
     onDownloadDeleted: () -> Unit = {},
     isDeviceFolder: Boolean = false,
+    isNavigationTransitioning: Boolean = false,
     onAddSongs: (() -> Unit)?,
     isEditableUserPlaylist: Boolean = false,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
@@ -1871,6 +1893,7 @@ private fun ReleaseHeader(
                         Replay26AnimatedArtwork(
                             year = replayAnnualYear,
                             speedMultiplier = 2.0f,
+                            paused = isNavigationTransitioning,
                             contentTopPadding = topBarContentPadding() + 10.dp,
                             contentBottomPadding = 224.dp,
                             titleFontSize = 30.sp,
@@ -1906,7 +1929,7 @@ private fun ReleaseHeader(
                         canvas?.let { clip ->
                             CanvasArtworkPlayer(
                                 canvas = clip,
-                                isPlaying = true,
+                                isPlaying = !isNavigationTransitioning,
                                 contentMode = CanvasContentMode.CROP,
                                 bottomFade = FULL_BLEED_FADE_FRACTION,
                                 modifier = Modifier.fillMaxSize(),
@@ -2019,7 +2042,7 @@ private fun ReleaseHeader(
                         canvas?.let { clip ->
                             CanvasArtworkPlayer(
                                 canvas = clip,
-                                isPlaying = true,
+                                isPlaying = !isNavigationTransitioning,
                                 bottomFade = FULL_BLEED_FADE_FRACTION,
                                 modifier = Modifier.matchParentSize(),
                             )
@@ -2105,7 +2128,7 @@ private fun ReleaseHeader(
                     canvas?.let { clip ->
                         CanvasArtworkPlayer(
                             canvas = clip,
-                            isPlaying = true,
+                            isPlaying = !isNavigationTransitioning,
                             bottomFade = FULL_BLEED_FADE_FRACTION,
                             modifier = Modifier.matchParentSize(),
                         )
@@ -2145,7 +2168,7 @@ private fun ReleaseHeader(
                 canvas?.let { clip ->
                     CanvasArtworkPlayer(
                         canvas = clip,
-                        isPlaying = true,
+                        isPlaying = !isNavigationTransitioning,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -2467,6 +2490,7 @@ private fun PageBackground(
     listState: LazyListState,
     heroUrl: String? = null,
     pull: () -> Float = { 0f },
+    isNavigationTransitioning: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -2501,7 +2525,7 @@ private fun PageBackground(
             canvas?.let { clip ->
                 CanvasArtworkPlayer(
                     canvas = clip,
-                    isPlaying = true,
+                    isPlaying = !isNavigationTransitioning,
                     modifier = Modifier.matchParentSize(),
                 )
             }

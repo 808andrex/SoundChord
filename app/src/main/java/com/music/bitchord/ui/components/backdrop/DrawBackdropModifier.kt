@@ -193,6 +193,7 @@ private class DrawBackdropElement(
     }
 
     override fun update(node: DrawBackdropNode) {
+        val backdropChanged = node.backdrop != backdrop
         val effectsChanged = node.effects != effects ||
             node.shapeProvider != shapeProvider ||
             node.backdropScale != backdropScale
@@ -209,6 +210,9 @@ private class DrawBackdropElement(
         node.onDrawSurface = onDrawSurface
         node.onDrawFront = onDrawFront
         node.backdropScale = backdropScale
+        if (backdropChanged) {
+            node.invalidateRecordedBackdrop()
+        }
         if (effectsChanged) {
             node.invalidateDrawCache()
         }
@@ -289,6 +293,14 @@ private class DrawBackdropNode(
 
     private var layoutCoordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
 
+    private var hasRecordedBackdrop = false
+    private var lastRecordedSize = IntSize.Zero
+
+    internal fun invalidateRecordedBackdrop() {
+        hasRecordedBackdrop = false
+        lastRecordedSize = IntSize.Zero
+    }
+
     private var padding by mutableFloatStateOf(0f)
 
     private val recordBackdropBlock: (DrawScope.() -> Unit) = {
@@ -326,16 +338,21 @@ private class DrawBackdropNode(
         if (layer != null) {
             val padding = padding
             val scale = backdropScale
-
-            recordLayer(
-                this@DrawBackdropNode,
-                layer,
-                size = IntSize(
-                    ((size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
-                    ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
-                ),
-                block = recordBackdropBlock
+            val targetSize = IntSize(
+                ((size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
+                ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
             )
+            val backdropFrozen = (backdrop as? LayerBackdrop)?.frozen == true
+            if (!backdropFrozen || !hasRecordedBackdrop || lastRecordedSize != targetSize) {
+                recordLayer(
+                    this@DrawBackdropNode,
+                    layer,
+                    size = targetSize,
+                    block = recordBackdropBlock
+                )
+                hasRecordedBackdrop = true
+                lastRecordedSize = targetSize
+            }
 
             layer.topLeft =
                 if (padding != 0f) IntOffset(-padding.toInt(), -padding.toInt())
@@ -385,12 +402,16 @@ private class DrawBackdropNode(
         drawContent()
         onDrawFront?.invoke(this)
 
-        exportedBackdrop?.graphicsLayer?.let { layer ->
-            recordLayer(this@DrawBackdropNode, layer) {
-                onDrawBehind?.invoke(this)
-                drawRecordedBackdrop()
-                onDrawSurface?.invoke(this)
-                onDrawFront?.invoke(this)
+        exportedBackdrop?.let { export ->
+            val backdropFrozen = (backdrop as? LayerBackdrop)?.frozen == true
+            if (!backdropFrozen || !export.hasRecorded) {
+                recordLayer(this@DrawBackdropNode, export.graphicsLayer) {
+                    onDrawBehind?.invoke(this)
+                    drawRecordedBackdrop()
+                    onDrawSurface?.invoke(this)
+                    onDrawFront?.invoke(this)
+                }
+                export.hasRecorded = true
             }
         }
     }
@@ -413,6 +434,7 @@ private class DrawBackdropNode(
     }
 
     fun invalidateDrawCache() {
+        invalidateRecordedBackdrop()
         observeEffects()
     }
 
@@ -443,6 +465,7 @@ private class DrawBackdropNode(
         }
 
         effectScope.reset()
+        invalidateRecordedBackdrop()
         layoutCoordinates = null
         exportedBackdrop?.layerCoordinates = null
     }

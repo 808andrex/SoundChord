@@ -50,6 +50,16 @@ class LayerBackdrop internal constructor(
 
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
 
+    /**
+     * When true (e.g. during active navigation push/pop transitions), [LayerBackdropNode]
+     * draws content directly without re-recording the full-screen offscreen layer per frame,
+     * and downstream [DrawBackdropNode] surfaces reuse their cached blurred/refracted layer
+     * until unfrozen — maintaining 60+ FPS on heavy screens like Replay '26 and DetailScreen.
+     */
+    var frozen: Boolean by mutableStateOf(false)
+
+    internal var hasRecorded: Boolean = false
+
     private var inverseLayerScope: InverseLayerScope? = null
 
     override fun DrawScope.drawBackdrop(
