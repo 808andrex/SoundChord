@@ -100,6 +100,8 @@ import com.music.bitchord.ui.components.ConfirmationAlert
 import com.music.bitchord.ui.components.InfoAlert
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.FLOATING_SECTION_CORNER
+import com.music.bitchord.ui.theme.FLOATING_SHEET_CORNER
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -578,7 +580,9 @@ private fun NewPlaylistForm(
         )
 
         if (!offline) {
-            val privacyCardShape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 18.dp else 14.dp) }
+            val privacyCardShape = remember(isLiquidGlass) {
+                RoundedCornerShape(if (isLiquidGlass) FLOATING_SECTION_CORNER else 14.dp)
+            }
             val createButtonShape = remember { RoundedCornerShape(28.dp) }
             val createEnabled = name.isNotBlank()
             SheetHeading(stringResource(R.string.who_can_see_it).uppercase(Locale.getDefault()))
@@ -806,6 +810,7 @@ internal fun EditPlaylistSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = FLOATING_SHEET_CORNER, topEnd = FLOATING_SHEET_CORNER),
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(Modifier.fillMaxWidth().imePadding()) {

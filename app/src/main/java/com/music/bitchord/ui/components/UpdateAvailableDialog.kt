@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.AppUpdateChecker
+import com.music.bitchord.ui.theme.FLOATING_SECTION_CORNER
 import dev.chrisbanes.haze.HazeState
 
 /** UIAlertController's own metrics: 14pt corner, 44pt rows. Kept for shared alert compatibility. */
@@ -184,7 +185,7 @@ fun UpdateAvailableDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(FLOATING_SECTION_CORNER))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .padding(horizontal = 18.dp, vertical = 14.dp)
                         .animateContentSize(),
@@ -252,7 +253,7 @@ fun UpdateAvailableDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(FLOATING_SECTION_CORNER))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,

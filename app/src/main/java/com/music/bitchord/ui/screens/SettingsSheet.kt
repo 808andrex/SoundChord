@@ -158,6 +158,7 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.FLOATING_SECTION_CORNER
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.data.model.Account
@@ -3326,7 +3327,7 @@ private fun bitPerfectSubtitle(mode: BitPerfectMode, status: BitPerfectOutput.St
 
 // ---- Building blocks --------------------------------------------------------
 
-internal val GroupShape = RoundedCornerShape(14.dp)
+internal val GroupShape = RoundedCornerShape(FLOATING_SECTION_CORNER)
 internal val GROUP_INSET = 16.dp
 internal val ROW_INSET = 16.dp
 internal val ICON_SIZE = 22.dp
@@ -4459,7 +4460,7 @@ private fun VisualThemeOptionCard(
     modifier: Modifier = Modifier,
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(FLOATING_SECTION_CORNER)
     val borderColor by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primary

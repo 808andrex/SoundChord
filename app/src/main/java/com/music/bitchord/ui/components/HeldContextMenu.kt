@@ -525,7 +525,7 @@ internal fun ContextMenuBackdrop(
 
 private val CONTEXT_BACKDROP_BLUR = 28.dp
 private const val CONTEXT_BACKDROP_SCALE = 0.25f
-private val CARD_RADIUS = 20.dp
+private val CARD_RADIUS = 24.dp
 
 private suspend fun PointerInputScope.swallowAll() {
     awaitPointerEventScope {

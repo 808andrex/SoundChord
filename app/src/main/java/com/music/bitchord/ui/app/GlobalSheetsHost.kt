@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -161,6 +162,7 @@ import com.music.bitchord.ui.screens.PartyServerEditor
 import com.music.bitchord.ui.screens.SignatureApiEditor
 import com.music.bitchord.ui.screens.SourceEditorAlert
 import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
+import com.music.bitchord.ui.theme.FLOATING_SHEET_CORNER
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Dispatchers
@@ -1076,6 +1078,7 @@ internal fun GlobalSheetsHost(
             ModalBottomSheet(
                 onDismissRequest = actions.onDismissReplayShare,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                shape = RoundedCornerShape(topStart = FLOATING_SHEET_CORNER, topEnd = FLOATING_SHEET_CORNER),
                 containerColor = MaterialTheme.colorScheme.background,
             ) {
                 ReplayShareSheet(
@@ -1898,6 +1901,7 @@ internal fun GlobalSheetsHost(
         state.browseActions?.takeIf { state.browseRenameInSheet }?.let { target ->
             ModalBottomSheet(
                 onDismissRequest = actions.onDismissBrowseActions,
+                shape = RoundedCornerShape(topStart = FLOATING_SHEET_CORNER, topEnd = FLOATING_SHEET_CORNER),
                 containerColor = MaterialTheme.colorScheme.background,
             ) {
                 browseMenuBody(target)

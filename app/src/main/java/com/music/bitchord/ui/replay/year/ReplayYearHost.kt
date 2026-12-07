@@ -1,10 +1,12 @@
 package com.music.bitchord.ui.replay.year
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.music.bitchord.ui.theme.FLOATING_SHEET_CORNER
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ fun ReplayYearHost(
         ModalBottomSheet(
             onDismissRequest = { sharing = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = FLOATING_SHEET_CORNER, topEnd = FLOATING_SHEET_CORNER),
             containerColor = MaterialTheme.colorScheme.background,
         ) {
             ReplayYearShareSheet(year = year, slide = slide, onDismiss = { sharing = null })

@@ -55,17 +55,18 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.FLOATING_DIALOG_CORNER
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
 /** Curved iOS 26 / Zenith modal glass corner radius used exclusively in [AppVisualTheme.LIQUID_GLASS]. */
-internal val LIQUID_DIALOG_CORNER = 22.dp
+internal val LIQUID_DIALOG_CORNER = FLOATING_DIALOG_CORNER
 
 /**
  * Returns the canonical modal dialog shape for the active visual theme:
- * - [AppVisualTheme.LIQUID_GLASS]: `RoundedCornerShape(22.dp)` matching Zenith glass popovers.
+ * - [AppVisualTheme.LIQUID_GLASS]: `RoundedCornerShape(28.dp)` matching iOS-style glass popovers.
  * - [AppVisualTheme.EDITORIAL_MINIMAL]: crisp `RoundedCornerShape(fallbackCorner)`.
  */
 @Composable

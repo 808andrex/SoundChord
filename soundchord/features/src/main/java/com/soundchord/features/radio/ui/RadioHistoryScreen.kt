@@ -63,6 +63,7 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.opticalLiquidGlassLens
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.FLOATING_DIALOG_CORNER
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.soundchord.features.R
 import com.soundchord.features.radio.data.RadioStation
@@ -160,7 +161,7 @@ private fun RadioHistoryClearDialog(
     val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val scrimColor = Color.Black.copy(alpha = if (lightTheme) 0.25f else 0.58f)
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (lightTheme) 0.14f else 0.16f)
-    val shape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 22.dp else 14.dp) }
+    val shape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) FLOATING_DIALOG_CORNER else 14.dp) }
     val smokedTint = if (lightTheme) {
         Color(0xFFF6F6FA)
     } else {

@@ -70,6 +70,7 @@ import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.PillTextField
 import com.music.bitchord.ui.components.opticalLiquidGlassLens
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.FLOATING_DIALOG_CORNER
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.soundchord.features.R
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylist
@@ -126,7 +127,7 @@ fun AppleMusicImportAlert(
     val visualConfig = LocalSoundChordVisualConfig.current
     val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val cardShape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) 22.dp else ALERT_CORNER) }
+    val cardShape = remember(isLiquidGlass) { RoundedCornerShape(if (isLiquidGlass) FLOATING_DIALOG_CORNER else ALERT_CORNER) }
 
     BackHandler(enabled = !closing && !isWorking, onBack = close)
 

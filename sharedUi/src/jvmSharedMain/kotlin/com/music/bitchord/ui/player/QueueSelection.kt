@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.music.bitchord.ui.theme.FLOATING_CARD_CORNER
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.Song
@@ -164,7 +165,7 @@ internal fun QueueSelectionBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .playerBarSurface(RoundedCornerShape(16.dp), hazeState)
+                .playerBarSurface(RoundedCornerShape(FLOATING_CARD_CORNER), hazeState)
                 .clickable(onClick = {})
                 .navigationBarsPadding()
                 .padding(horizontal = 4.dp, vertical = 6.dp),

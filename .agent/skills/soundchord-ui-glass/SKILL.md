@@ -34,10 +34,27 @@ SoundChord opera dos temas visuales completamente independientes controlados por
 
 ---
 
+## 0.1. Tokens de Radios de Esquina (Geometría iOS / Apple Music)
+
+Todos los contenedores flotantes (excluyendo `ui/editorial/` y miniaturas estándar de portadas) deben usar radios orgánicos amplios estilo iOS definidos en `SoundChordVisualConfig.kt`:
+
+- **Menús flotantes, diálogos y hojas modales (`28.dp`–`32.dp`):**
+  - `FLOATING_MENU_CORNER = 30.dp`: menú de opciones del reproductor (`NowPlaying` / `IosMenuPopover` / `SongActionsMenu`), `BrowseActionsMenu`, `StationActionsMenu`, `HeldContextMenu` y `AddSongsDialog`.
+  - `FLOATING_DIALOG_CORNER = 28.dp`: `LiquidGlassDialog` (vía `liquidGlassDialogShape()`), `FrostedMenuPanel`, `FrostedLibraryImportMenu`, `historyDialogSurface`, `AppleMusicImportAlert`, `RadioHistoryScreen` y `MixViewPopup` (`32.dp` en `FloatingCard` / *Novedades* y `SoundChordAudioOutputSheet`).
+  - `FLOATING_SHEET_CORNER = 28.dp`: hojas modales `ModalBottomSheet`, `PlayerDrawer` (*Salida de audio*) y `LyricsOffsetSheet`.
+- **Tarjetas flotantes interiores, bloques de sección y barras flotantes (`22.dp`–`26.dp`):**
+  - `FLOATING_SECTION_CORNER = 22.dp`: tarjetas de sección/grupo y selector visual en `SettingsSheet`, tarjetas de privacidad en *Nueva lista*, banners de estado en `UpdateAvailableDialog` y tarjetas de Radio/Moods (`QuickMixCard`, `MixCarouselCard`, `MoodGenresScreen`).
+  - `FLOATING_CARD_CORNER = 24.dp`: tarjetas destacadas (*Álbum reciente* en artista, tarjeta de *Estación* en Radio), toasts (`QueueActionNoticeHost`) y barras de acción flotantes (`QueueSelection`, `LyricsShare`, `playerBarSurface`); `26.dp` en tarjetas de categorías de Radio.
+- **Píldoras, barras de búsqueda y botones cápsula:** `CircleShape` (`50%`).
+- **Portadas de álbumes y miniaturas en cuadrículas/listas:** mantener radios estándar de `8.dp`–`12.dp` sin alterar para no deformar el arte de los discos.
+- **Consistencia para nuevos temas y Figma:** Cualquier nueva pantalla, modal o diseño importado desde Figma en `LIQUID_GLASS` debe reutilizar estos tokens (`FLOATING_*_CORNER` / `CircleShape`), respetando el aislamiento estricto de `ui/editorial/`.
+
+---
+
 ## 1. Menús Flotantes Esmerilados y Ópticos (`FrostedMenus.kt` / `IosMenu.kt`)
 Todo menú contextual o de ordenamiento (*Orden predeterminado*, *Alfabético (A a Z)*, *Alfabético (Z a A)*, opciones de biblioteca `FrostedLibrarySortMenu`, playlists/álbumes `BrowseActionsMenu`, canciones `SongActionsMenu`, emisoras `StationActionsMenu`, etc.) debe evitar contenedores grises opacos de Material (`DropdownMenu` estándar) bajo `LIQUID_GLASS`:
 - **Contenedor y Superficie (`LIQUID_GLASS`):** Usar `FrostedMenuPanel` (`opticalGlassBackdropSurface` con `OpticalLensPreset.MENU_PANEL`) o `IosMenuPopover` (`iosMenuPanel` con `LocalAppBackdrop` + lente AGSL refractiva y borde especular iluminado).
-- **Geometría y Bordes:** Esquinas redondeadas de `20.dp` (`RoundedCornerShape(20.dp)`) en paneles de menú bajo `LIQUID_GLASS`, con borde especular iluminado y sombra difusa suave; bajo `EDITORIAL_MINIMAL`, superficie sólida (`visualConfig.solidBarSurface`) con borde hairline `0.5.dp`.
+- **Geometría y Bordes:** Esquinas ampliamente redondeadas de `28.dp`–`30.dp` (`FLOATING_MENU_CORNER = 30.dp` en `IosMenuPopover`, `FLOATING_DIALOG_CORNER = 28.dp` en `FrostedMenuPanel`) bajo `LIQUID_GLASS`, con borde especular iluminado y sombra difusa suave (o borde uniforme `0.8.dp` en *Tintado*); bajo `EDITORIAL_MINIMAL`, superficie sólida (`visualConfig.solidBarSurface`) con borde hairline `0.5.dp`.
 - **Distribución de Filas:** Altura mínima generosa (`minHeight = 44.dp`), espaciado horizontal de `12.dp` a `20.dp` y tipografía legible (`bodyLarge`).
 - **Alineación de Iconos:**
   - En menús de acciones: icono descriptivo a la izquierda alineado limpiamente con el texto.
@@ -55,7 +72,7 @@ Cualquier alerta informativa, de confirmación, de entrada de texto o selector e
 > **Contenedor modal unificado:** Todas las etapas de un flujo multi-paso (incluidos pegar enlace, vista previa y ajustes de privacidad en importadores Apple Music / Spotify) permanecen dentro de la misma superficie Liquid Glass y conservan su geometría, blur Haze real del fondo, tinte ahumado oscuro suficiente para separar el texto y borde especular biselado. Cambiar de etapa reemplaza solo el contenido interior; no se debe abrir una tarjeta nueva, quitar el tinte ni presentar una vista previa fuera del modal. Las confirmaciones de desconexión, borrado de historial, eliminación de modelos, importación de backup y borrado de playlists/emisoras deben reutilizar exactamente el mismo shell (`AlertScaffold` / `liquidGlassDialogSurface` o su pareja óptica en `:soundchord:features`), manteniendo las acciones y el texto destructivo legibles sobre cualquier pantalla.
 
 - **Superficie Dual-Theme:**
-  - **`AppVisualTheme.LIQUID_GLASS`:** Esquinas curvas (`22.dp` vía `liquidGlassDialogShape()`), interior cristalino ahumado translúcido, refracción óptica / dispersión cromática sutil en bordes curvos y brillo especular biselado superior/inferior (mismo lenguaje óptico que `FrostedLibrarySortMenu` / *Orden predeterminado*). En diálogos in-tree (`inOwnWindow = false`) muestrea `LocalAppBackdrop` con `liquidGlass` / `opticalGlassBackdropSurface`; en ventanas `Dialog` propias (`inOwnWindow = true`) combina relleno ahumado translúcido con `opticalLiquidGlassLens(OpticalLensPreset.MENU_PANEL, isLifted = true, enableRuntimeLens = false)` para evitar auto-refracción del texto.
+  - **`AppVisualTheme.LIQUID_GLASS`:** Esquinas curvas (`28.dp`, `FLOATING_DIALOG_CORNER` vía `liquidGlassDialogShape()`), interior cristalino ahumado translúcido, refracción óptica / dispersión cromática sutil en bordes curvos y brillo especular biselado superior/inferior (mismo lenguaje óptico que `FrostedLibrarySortMenu` / *Orden predeterminado*). En diálogos in-tree (`inOwnWindow = false`) muestrea `LocalAppBackdrop` con `liquidGlass` / `opticalGlassBackdropSurface`; en ventanas `Dialog` propias (`inOwnWindow = true`) combina relleno ahumado translúcido con `opticalLiquidGlassLens(OpticalLensPreset.MENU_PANEL, isLifted = true, enableRuntimeLens = false)` para evitar auto-refracción del texto.
   - **`AppVisualTheme.EDITORIAL_MINIMAL` (`EditorialDialog`):** Superficie sólida limpia (`visualConfig.solidBarSurface`), esquinas `14.dp` (`ALERT_CORNER`), borde hairline `0.5.dp` (`visualConfig.solidBarBorder`) y **0 %** `Haze` / `LayerBackdrop` / shaders AGSL.
 - **Dimensiones, Tipografía y Divisores:**
   - **Dimensiones Exactas:** Ancho fijo nativo (`ALERT_WIDTH = 270.dp`, o `290.dp` en formularios de texto / `320.dp` en `AudioPopupCard`).

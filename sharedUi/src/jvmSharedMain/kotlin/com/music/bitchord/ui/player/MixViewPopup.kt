@@ -87,6 +87,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.SingletonImageLoader
 import com.music.bitchord.data.settings.MixDeck
 import com.music.bitchord.data.settings.MixTransitionView
+import com.music.bitchord.ui.theme.FLOATING_DIALOG_CORNER
 import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.utils.containSheetGestures
@@ -101,7 +102,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val PopupShape = RoundedCornerShape(24.dp)
+private val PopupShape = RoundedCornerShape(FLOATING_DIALOG_CORNER)
 private val ScrimColor = Color.Black.copy(alpha = 0.6f)
 private val PopupColor = Color(0xFF0D0D0D)
 private val PopupMaxWidth = 480.dp

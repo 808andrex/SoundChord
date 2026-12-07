@@ -26,6 +26,7 @@ import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.liveMenuFrost
 import com.music.bitchord.ui.components.opticalLiquidGlassLens
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.FLOATING_CARD_CORNER
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import dev.chrisbanes.haze.HazeState
@@ -169,7 +170,7 @@ fun Modifier.playerBarSurface(shape: Shape, hazeState: HazeState?): Modifier {
             .background(MenuFrostDark, shape)
             .border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
     }
-    val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(18.dp)
+    val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(FLOATING_CARD_CORNER)
     if (visualConfig.isTintedGlass) {
         return this
             .clip(cornerShape)

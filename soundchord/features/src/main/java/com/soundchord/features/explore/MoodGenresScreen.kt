@@ -40,6 +40,7 @@ import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.MoodGenreSection
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.theme.FLOATING_SECTION_CORNER
 import com.soundchord.features.R
 
 @Composable
@@ -89,7 +90,7 @@ fun MoodGenresScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 10.5f)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(FLOATING_SECTION_CORNER))
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
                         )
                     }
@@ -182,7 +183,7 @@ private fun MoodGenreGridCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 10.5f)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(FLOATING_SECTION_CORNER))
             .background(mood.stripeColor?.let { Color(it.toInt()) } ?: Color(0xFF384653))
             .clickable(onClick = onClick),
     ) {

@@ -157,6 +157,7 @@ import com.music.bitchord.ui.player.rememberBottomPlayerBarState
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.ArtworkPalette
+import com.music.bitchord.ui.theme.FLOATING_DIALOG_CORNER
 import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.soundchord.features.icons.SoundChordIcons
@@ -326,7 +327,7 @@ internal fun FrostedLibraryImportMenu(
     val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(if (visualConfig.isLiquidGlass) FLOATING_DIALOG_CORNER else 14.dp)
     val surface = MaterialTheme.colorScheme.surface
     val scrimColor = MaterialTheme.colorScheme.scrim
     val dark = surface.luminance() < 0.5f
@@ -504,7 +505,7 @@ internal fun FrostedMenuPanel(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val reduceMotion by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val shape = if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
-        RoundedCornerShape(20.dp)
+        RoundedCornerShape(FLOATING_DIALOG_CORNER)
     } else {
         MaterialTheme.shapes.extraLarge
     }
@@ -595,7 +596,7 @@ internal fun FrostedMenuPanel(
 internal fun historyDialogSurface(hazeState: HazeState, reduceDynamicBlur: Boolean): Modifier {
     val visualConfig = LocalSoundChordVisualConfig.current
     val shape = if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
-        RoundedCornerShape(20.dp)
+        RoundedCornerShape(FLOATING_DIALOG_CORNER)
     } else {
         RoundedCornerShape(14.dp)
     }
@@ -989,7 +990,7 @@ internal fun BitChordChrome(
             } else null,
             actions = {
                 if (state.route == AppRoute.ListenTogether) {
-                    val pillShape = RoundedCornerShape(20.dp)
+                    val pillShape = RoundedCornerShape(percent = 50)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier

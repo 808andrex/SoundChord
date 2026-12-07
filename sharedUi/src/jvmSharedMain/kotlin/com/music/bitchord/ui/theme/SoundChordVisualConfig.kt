@@ -8,6 +8,13 @@ import androidx.compose.ui.unit.dp
 /** Uniform subtle border width for Apple Music Android-style Tinted ("Tintado") surfaces. */
 val TINTED_BORDER_WIDTH = 0.8.dp
 
+/** Standard iOS-style organic corner radii for floating UI containers (Ticket #126). */
+val FLOATING_MENU_CORNER = 30.dp
+val FLOATING_DIALOG_CORNER = 28.dp
+val FLOATING_SHEET_CORNER = 28.dp
+val FLOATING_CARD_CORNER = 24.dp
+val FLOATING_SECTION_CORNER = 22.dp
+
 /**
  * SoundChord's global visual rendering mode (Ticket #103).
  *

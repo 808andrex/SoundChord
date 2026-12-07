@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -45,6 +46,7 @@ import com.music.bitchord.ui.components.liquidGlassControlSurface
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.Haptics
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.theme.FLOATING_CARD_CORNER
 import dev.chrisbanes.haze.HazeState
 import org.jetbrains.compose.resources.stringResource
 
@@ -336,7 +338,7 @@ internal fun LyricsPickBar(
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .fillMaxWidth()
-            .playerBarSurface(RoundedCornerShape(18.dp), hazeState)
+            .playerBarSurface(RoundedCornerShape(FLOATING_CARD_CORNER), hazeState)
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -396,7 +398,7 @@ private fun RowScope.PickAction(
     } else {
         Color.White.copy(alpha = if (enabled) 0.85f else 0.4f)
     }
-    val buttonShape = RoundedCornerShape(14.dp)
+    val buttonShape = CircleShape
     Row(
         modifier = modifier
             .then(

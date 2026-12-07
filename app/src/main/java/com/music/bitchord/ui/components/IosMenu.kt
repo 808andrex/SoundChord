@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.theme.FLOATING_MENU_CORNER
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.theme.TINTED_BORDER_WIDTH
@@ -147,8 +148,8 @@ fun iosMenuColors(): IosMenuColors {
 /** The panel's silhouette: a large, continuously curved corner. */
 val IosMenuShape: Shape = RoundedCornerShape(30.dp).continuous()
 
-/** Curved Liquid Glass corner radius matching [LiquidGlassDialog] and Apple Music menus. */
-internal val LIQUID_MENU_CORNER = 22.dp
+/** Curved Liquid Glass corner radius matching [IosMenuShape] and Apple Music menus. */
+internal val LIQUID_MENU_CORNER = FLOATING_MENU_CORNER
 internal val LIQUID_MENU_SHAPE = RoundedCornerShape(LIQUID_MENU_CORNER)
 
 /** [IosMenuShape]'s plain rounded-rect twin, for a shadow drawn while it scales. */

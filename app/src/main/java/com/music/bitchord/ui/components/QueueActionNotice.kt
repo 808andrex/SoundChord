@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.player.playerBarSurface
 import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.FLOATING_CARD_CORNER
+import com.music.bitchord.ui.theme.FLOATING_SECTION_CORNER
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import dev.chrisbanes.haze.HazeState
 
@@ -72,8 +74,8 @@ fun QueueActionNoticeHost(
         if (current != null) {
             val toastShape = RoundedCornerShape(
                 when {
-                    isLiquidGlass -> 20.dp
-                    hazeState != null -> 16.dp
+                    isLiquidGlass -> FLOATING_CARD_CORNER
+                    hazeState != null -> FLOATING_SECTION_CORNER
                     else -> 8.dp
                 },
             )

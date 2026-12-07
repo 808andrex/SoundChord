@@ -94,6 +94,7 @@ import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlError
+import com.music.bitchord.ui.theme.FLOATING_SHEET_CORNER
 import com.soundchord.features.listentogether.RemoteAudioModeCard
 import com.soundchord.features.listentogether.RemoteAudioModeController
 import kotlinx.coroutines.delay
@@ -328,6 +329,7 @@ fun ListenTogetherScreen(
                 failure = null
             },
             sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = FLOATING_SHEET_CORNER, topEnd = FLOATING_SHEET_CORNER),
             containerColor = MaterialTheme.colorScheme.background,
         ) {
             when (open) {

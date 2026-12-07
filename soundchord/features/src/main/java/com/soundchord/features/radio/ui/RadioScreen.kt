@@ -98,6 +98,7 @@ import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.components.ShelfRow
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.theme.FLOATING_SECTION_CORNER
 import com.soundchord.features.R
 import com.soundchord.features.radio.data.RadioStation
 import com.soundchord.features.radio.data.RadioHistoryStore
@@ -712,7 +713,7 @@ private fun QuickMixCard(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(if (glass) 18.dp else 12.dp)
+    val shape = RoundedCornerShape(if (glass) FLOATING_SECTION_CORNER else 12.dp)
     val cardKey = item.browseId ?: item.title
     val cardToken = remember(cardKey) { Any() }
     val onCardClick = rememberCoverTap(cardKey, cardToken, onClick)
@@ -773,7 +774,7 @@ private fun MixCarouselCard(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)? = null,
 ) {
-    val cardShape = RoundedCornerShape(if (glass) 20.dp else 12.dp)
+    val cardShape = RoundedCornerShape(if (glass) FLOATING_SECTION_CORNER else 12.dp)
     val cardKey = item.browseId ?: item.title
     val cardToken = remember(cardKey) { Any() }
     val onCardClick = rememberCoverTap(cardKey, cardToken, onClick)
