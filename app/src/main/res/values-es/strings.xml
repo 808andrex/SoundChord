@@ -2008,6 +2008,8 @@
     <string name="visual_theme_editorial_minimal_subtitle">Sin desenfoques · AMOLED puro y máxima fluidez</string>
     <string name="visual_theme_liquid_glass">Liquid Glass</string>
     <string name="visual_theme_liquid_glass_subtitle">Cristal translúcido y efectos dinámicos</string>
+    <string name="visual_theme_melodic_dark">Melodic Dark</string>
+    <string name="visual_theme_melodic_dark_subtitle">Diseño editorial oscuro inspirado en Your Melodic Journey</string>
     <string name="liquid_glass_clarity_crystal">Cristalino</string>
     <string name="liquid_glass_clarity_balanced">Equilibrado</string>
     <string name="liquid_glass_clarity_frosted">Tintado</string>

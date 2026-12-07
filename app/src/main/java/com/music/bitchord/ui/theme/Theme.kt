@@ -55,6 +55,19 @@ private val EditorialLightColors = lightColorScheme(
     outlineVariant = Color(0xFFE5E5EA),
 )
 
+private val MelodicDarkColors = darkColorScheme(
+    primary = Color.White,
+    onPrimary = Color.Black,
+    background = Color(0xFF121214),
+    onBackground = Color.White,
+    surface = Color(0xFF18181C),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF1E1E22),
+    onSurfaceVariant = Color(0xFF9A9AA2),
+    outline = Color(0xFF2A2A30),
+    outlineVariant = Color(0xFF232328),
+)
+
 private val DarkColors = darkColorScheme(
     primary = Color.White,
     onPrimary = Color.Black,
@@ -216,10 +229,11 @@ fun BitChordTheme(
     visualConfig: SoundChordVisualConfig = SoundChordVisualConfig(darkTheme = darkTheme),
     content: @Composable () -> Unit,
 ) {
-    val baseScheme = if (visualConfig.isEditorialMinimal) {
-        if (darkTheme) EditorialDarkColors else EditorialLightColors
-    } else {
-        if (darkTheme) DarkColors else LightColors
+    val effectiveDark = darkTheme || visualConfig.isMelodicDark
+    val baseScheme = when (visualConfig.visualTheme) {
+        AppVisualTheme.EDITORIAL_MINIMAL -> if (darkTheme) EditorialDarkColors else EditorialLightColors
+        AppVisualTheme.MELODIC_DARK -> MelodicDarkColors
+        AppVisualTheme.LIQUID_GLASS -> if (darkTheme) DarkColors else LightColors
     }
     CompositionLocalProvider(
         LocalSoundChordVisualConfig provides visualConfig,
@@ -227,7 +241,7 @@ fun BitChordTheme(
         MaterialTheme(
             colorScheme = baseScheme.withAccent(
                 accent = accentColor,
-                dark = darkTheme,
+                dark = effectiveDark,
                 editorialDefaultRed = visualConfig.isEditorialMinimal,
             ),
             typography = when (font) {

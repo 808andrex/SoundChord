@@ -78,6 +78,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.ShelfLayout
@@ -86,6 +87,9 @@ import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.ui.melodic.MelodicHomeScreen
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import java.util.Locale
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.MessageState
@@ -343,7 +347,60 @@ fun HomeScreen(
     editorialEnabled: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    accountAvatarUrl: String? = null,
+    onOpenProfile: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
+    onShelfMore: ((HomeShelf) -> Unit)? = null,
+    moodGenres: List<MoodGenre> = emptyList(),
+    onMoodGenreClick: ((MoodGenre) -> Unit)? = null,
+    onOpenExploreMoodsGenres: (() -> Unit)? = null,
+    recentHistorySongs: List<Song> = emptyList(),
 ) {
+    if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        MelodicHomeScreen(
+            state = state,
+            listState = listState,
+            onItemClick = onItemClick,
+            onRetry = onRetry,
+            refreshing = refreshing,
+            onRefresh = onRefresh,
+            pullState = pullState,
+            contentPadding = contentPadding,
+            modifier = modifier,
+            signedIn = signedIn,
+            onSignIn = onSignIn,
+            onItemLongPress = onItemLongPress,
+            onLoadMore = onLoadMore,
+            loadingMore = loadingMore,
+            currentSong = currentSong,
+            isPlaying = isPlaying,
+            topPicks = topPicks,
+            listenerName = listenerName,
+            accountAvatarUrl = accountAvatarUrl,
+            onOpenProfile = onOpenProfile,
+            onOpenSettings = onOpenSettings,
+            onOpenHistory = onOpenHistory,
+            onShelfMore = onShelfMore,
+            onTopPickClick = onTopPickClick,
+            onTopPickLongPress = onTopPickLongPress,
+            onMoodClick = onMoodClick,
+            onMoodsShowAll = onMoodsShowAll,
+            moodGenres = moodGenres,
+            onMoodGenreClick = onMoodGenreClick,
+            onOpenExploreMoodsGenres = onOpenExploreMoodsGenres,
+            recentHistorySongs = recentHistorySongs,
+            editorialShelves = editorialShelves,
+            daypartShelves = daypartShelves,
+            personalizedEssentialsShelf = personalizedEssentialsShelf,
+            stationsForYou = stationsForYou,
+            onStationClick = onStationClick,
+            playlistsForYou = playlistsForYou,
+            onPlaylistClick = onPlaylistClick,
+            editorialEnabled = editorialEnabled,
+        )
+        return
+    }
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
     val visibleShelves = remember(state) {

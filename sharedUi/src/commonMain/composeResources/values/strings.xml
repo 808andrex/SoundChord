@@ -393,4 +393,15 @@
     <string name="shelf_playlists_for_you">Playlists for You</string>
     <string name="library_category_empty">Nothing in this section yet</string>
     <string name="minimize_player">Minimize player</string>
+    <string name="melodic_greeting_hello">Hello</string>
+    <string name="melodic_guest_name">SoundChord</string>
+    <string name="melodic_new_releases">New releases</string>
+    <string name="melodic_clips">Clips</string>
+    <string name="melodic_trending_songs">Trending songs</string>
+    <string name="melodic_recommended_albums">Recommended albums</string>
+    <string name="melodic_moods_and_genres">Moods &amp; genres</string>
+    <string name="melodic_featured_mix_subtitle">Curated mix for you</string>
+    <string name="melodic_open_settings">Settings</string>
+    <string name="melodic_open_profile">Profile</string>
+    <string name="melodic_more_options">More options</string>
 </resources>

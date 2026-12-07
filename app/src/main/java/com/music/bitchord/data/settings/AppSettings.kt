@@ -242,6 +242,7 @@ object AppSettings {
     const val FEATURE_HOME_EDITORIAL = "home_editorial"
     const val FEATURE_HOME_REPLAY_SHORTCUT = "show_home_replay_shortcut"
     const val FEATURE_APPLE_MUSIC_LIBRARY_LAYOUT = "apple_music_library_layout"
+    const val FEATURE_MELODIC_DARK = "visual_theme_melodic_dark"
 
     private lateinit var prefs: SharedPreferences
 

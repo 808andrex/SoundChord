@@ -278,7 +278,8 @@ internal fun BottomPlayerBar(
                 modifier = modifier,
             )
         }
-        AppVisualTheme.LIQUID_GLASS -> {
+        AppVisualTheme.LIQUID_GLASS,
+        AppVisualTheme.MELODIC_DARK -> {
             if (state.glassActive) {
                 Column(
                     modifier = modifier

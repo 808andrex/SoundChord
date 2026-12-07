@@ -376,4 +376,15 @@
     <string name="shelf_playlists_for_you">Playlists para ti</string>
     <string name="library_category_empty">Todavía no hay contenido en esta sección</string>
     <string name="minimize_player">Minimizar reproductor</string>
+    <string name="melodic_greeting_hello">Hola</string>
+    <string name="melodic_guest_name">SoundChord</string>
+    <string name="melodic_new_releases">Nuevos lanzamientos</string>
+    <string name="melodic_clips">Clips</string>
+    <string name="melodic_trending_songs">Canciones en tendencia</string>
+    <string name="melodic_recommended_albums">Álbumes recomendados</string>
+    <string name="melodic_moods_and_genres">Géneros y estados de ánimo</string>
+    <string name="melodic_featured_mix_subtitle">Mix curado para ti</string>
+    <string name="melodic_open_settings">Ajustes</string>
+    <string name="melodic_open_profile">Perfil</string>
+    <string name="melodic_more_options">Más opciones</string>
 </resources>

@@ -16,16 +16,19 @@ val FLOATING_CARD_CORNER = 24.dp
 val FLOATING_SECTION_CORNER = 22.dp
 
 /**
- * SoundChord's global visual rendering mode (Ticket #103).
+ * SoundChord's global visual rendering mode (Ticket #103 / #129).
  *
  * - [EDITORIAL_MINIMAL] (default): zero GPU Haze/blur/glass shader passes; clean solid
  *   surfaces (`#FFFFFF` light / `#000000` AMOLED dark) optimized for low-end devices.
  * - [LIQUID_GLASS]: glass/frosted chrome pipeline, preserving existing glass behavior
  *   until the optical AGSL engine arrives in Ticket #106.
+ * - [MELODIC_DARK]: dark editorial `#121214` home presentation inspired by Your Melodic Journey,
+ *   with zero GPU Haze/AGSL blur overhead.
  */
 enum class AppVisualTheme {
     EDITORIAL_MINIMAL,
     LIQUID_GLASS,
+    MELODIC_DARK,
 }
 
 /**
@@ -123,6 +126,10 @@ data class SoundChordVisualConfig(
     /** True only when Liquid Glass is selected. */
     val isLiquidGlass: Boolean
         get() = visualTheme == AppVisualTheme.LIQUID_GLASS
+
+    /** True only when Melodic Dark is selected. */
+    val isMelodicDark: Boolean
+        get() = visualTheme == AppVisualTheme.MELODIC_DARK
 
     /**
      * Whether GPU Haze / backdrop blur passes are allowed to register and execute.

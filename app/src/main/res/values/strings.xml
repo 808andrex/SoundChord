@@ -1884,6 +1884,8 @@
     <string name="visual_theme_editorial_minimal_subtitle">Zero blur · Pure AMOLED &amp; peak fluidity</string>
     <string name="visual_theme_liquid_glass">Liquid Glass</string>
     <string name="visual_theme_liquid_glass_subtitle">Translucent chrome &amp; dynamic glass</string>
+    <string name="visual_theme_melodic_dark">Melodic Dark</string>
+    <string name="visual_theme_melodic_dark_subtitle">Dark editorial design inspired by Your Melodic Journey</string>
     <string name="liquid_glass_clarity_crystal">Crystal</string>
     <string name="liquid_glass_clarity_balanced">Balanced</string>
     <string name="liquid_glass_clarity_frosted">Tinted</string>

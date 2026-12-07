@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -300,6 +301,7 @@ fun SettingsScreen(
     val playerShuffleRepeatIsNew = AppSettings.FEATURE_PLAYER_SHUFFLE_REPEAT !in seenNewFeatures
     val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
     val appleMusicLibraryLayoutIsNew = AppSettings.FEATURE_APPLE_MUSIC_LIBRARY_LAYOUT !in seenNewFeatures
+    val melodicDarkIsNew = AppSettings.FEATURE_MELODIC_DARK !in seenNewFeatures
     val libraryContentIsNew = appleMusicLibraryLayoutIsNew
     val playerLyricsIsNew = bestPartIsNew || coverAnimationMenuIsNew || coverAnimSlideIsNew || coverAnimFluidIsNew || coverAnimAutomixIsNew || showTotalDurationIsNew || hideLyricsPreviewIsNew || disableSpotifyCanvasIsNew || playerShuffleRepeatIsNew
     val audioPlaybackIsNew = sleepTimerFadeOutIsNew || crossfadeOnNextIsNew || automixModelIsNew || albumGaplessPlaybackIsNew
@@ -586,6 +588,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = SfIcons.Appearance,
                     title = stringResource(R.string.settings_category_appearance),
+                    badge = stringResource(R.string.settings_badge_new).takeIf { melodicDarkIsNew },
                     onClick = { onOpenSection(SettingsCategory.APP_APPEARANCE) },
                 )
             }
@@ -691,6 +694,7 @@ fun SettingsScreen(
                 R.string.settings_group_visual_style,
                 R.string.visual_theme_editorial_minimal,
                 R.string.visual_theme_liquid_glass,
+                R.string.visual_theme_melodic_dark,
                 R.string.visual_theme_reduce_motion,
                 R.string.full_screen_detail_cover,
             ).map { context.getString(it) }
@@ -703,6 +707,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = SfIcons.Appearance,
                     title = stringResource(R.string.settings_category_appearance),
+                    badge = stringResource(R.string.settings_badge_new).takeIf { melodicDarkIsNew },
                     onClick = { onOpenSection(SettingsCategory.APP_APPEARANCE) },
                 )
             }
@@ -2038,7 +2043,8 @@ fun SettingsScreen(
         ) {
             val editorialTitle = stringResource(R.string.visual_theme_editorial_minimal)
             val liquidTitle = stringResource(R.string.visual_theme_liquid_glass)
-            row("$editorialTitle $liquidTitle", "visual", "style", "estilo", "editorial", "minimal", "liquid", "glass", "blur", "amoled", "crystal", "cristalino", "frosted", "esmerilado") {
+            val melodicTitle = stringResource(R.string.visual_theme_melodic_dark)
+            row("$editorialTitle $liquidTitle $melodicTitle", "visual", "style", "estilo", "editorial", "minimal", "liquid", "glass", "blur", "amoled", "crystal", "cristalino", "frosted", "esmerilado", "melodic", "dark", "oscuro", "journey") {
                 Column(
                     modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2046,7 +2052,13 @@ fun SettingsScreen(
                     VisualThemeSelectorRow(
                         selected = visualTheme,
                         liquidGlassSupported = liquidGlassSupported,
-                        onSelect = AppSettings::setVisualTheme,
+                        melodicDarkIsNew = melodicDarkIsNew,
+                        onSelect = { theme ->
+                            if (theme == AppVisualTheme.MELODIC_DARK) {
+                                AppSettings.markFeatureSeen(AppSettings.FEATURE_MELODIC_DARK)
+                            }
+                            AppSettings.setVisualTheme(theme)
+                        },
                     )
                     if (visualTheme == AppVisualTheme.LIQUID_GLASS && liquidGlassSupported) {
                         LiquidGlassClarityChipRow(
@@ -4329,43 +4341,59 @@ internal fun <T> ChoiceGroup(
 }
 
 /**
- * Clean 2-option visual theme selector in Settings -> Appearance (Ticket #103):
- * Editorial Minimal (default, zero-blur solid surfaces) vs Liquid Glass.
+ * Visual theme selector in Settings -> Appearance (Ticket #103 / #129):
+ * Editorial Minimal (default, zero-blur solid surfaces), Liquid Glass, and Melodic Dark.
  */
 @Composable
 private fun VisualThemeSelectorRow(
     selected: AppVisualTheme,
     liquidGlassSupported: Boolean,
+    melodicDarkIsNew: Boolean,
     onSelect: (AppVisualTheme) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            VisualThemeOptionCard(
+                theme = AppVisualTheme.EDITORIAL_MINIMAL,
+                title = stringResource(R.string.visual_theme_editorial_minimal),
+                subtitle = stringResource(R.string.visual_theme_editorial_minimal_subtitle),
+                selected = selected == AppVisualTheme.EDITORIAL_MINIMAL,
+                enabled = true,
+                onClick = { onSelect(AppVisualTheme.EDITORIAL_MINIMAL) },
+                modifier = Modifier.weight(1f),
+            )
+            VisualThemeOptionCard(
+                theme = AppVisualTheme.LIQUID_GLASS,
+                title = stringResource(R.string.visual_theme_liquid_glass),
+                subtitle = stringResource(
+                    if (liquidGlassSupported) {
+                        R.string.visual_theme_liquid_glass_subtitle
+                    } else {
+                        R.string.liquid_glass_unavailable
+                    },
+                ),
+                selected = selected == AppVisualTheme.LIQUID_GLASS,
+                enabled = liquidGlassSupported,
+                onClick = { onSelect(AppVisualTheme.LIQUID_GLASS) },
+                modifier = Modifier.weight(1f),
+            )
+        }
         VisualThemeOptionCard(
-            theme = AppVisualTheme.EDITORIAL_MINIMAL,
-            title = stringResource(R.string.visual_theme_editorial_minimal),
-            subtitle = stringResource(R.string.visual_theme_editorial_minimal_subtitle),
-            selected = selected == AppVisualTheme.EDITORIAL_MINIMAL,
+            theme = AppVisualTheme.MELODIC_DARK,
+            title = stringResource(R.string.visual_theme_melodic_dark),
+            subtitle = stringResource(R.string.visual_theme_melodic_dark_subtitle),
+            badge = stringResource(R.string.settings_badge_new).takeIf { melodicDarkIsNew },
+            selected = selected == AppVisualTheme.MELODIC_DARK,
             enabled = true,
-            onClick = { onSelect(AppVisualTheme.EDITORIAL_MINIMAL) },
-            modifier = Modifier.weight(1f),
-        )
-        VisualThemeOptionCard(
-            theme = AppVisualTheme.LIQUID_GLASS,
-            title = stringResource(R.string.visual_theme_liquid_glass),
-            subtitle = stringResource(
-                if (liquidGlassSupported) {
-                    R.string.visual_theme_liquid_glass_subtitle
-                } else {
-                    R.string.liquid_glass_unavailable
-                },
-            ),
-            selected = selected == AppVisualTheme.LIQUID_GLASS,
-            enabled = liquidGlassSupported,
-            onClick = { onSelect(AppVisualTheme.LIQUID_GLASS) },
-            modifier = Modifier.weight(1f),
+            onClick = { onSelect(AppVisualTheme.MELODIC_DARK) },
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -4458,6 +4486,7 @@ private fun VisualThemeOptionCard(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    badge: String? = null,
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardShape = RoundedCornerShape(FLOATING_SECTION_CORNER)
@@ -4486,7 +4515,7 @@ private fun VisualThemeOptionCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Miniature visual swatch distinguishing solid Editorial Minimal vs translucent Liquid Glass
+        // Miniature visual swatch distinguishing Editorial Minimal, Liquid Glass, and Melodic Dark
         val swatchShape = RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
@@ -4497,101 +4526,221 @@ private fun VisualThemeOptionCard(
                     when (theme) {
                         AppVisualTheme.EDITORIAL_MINIMAL -> if (isDark) Color.Black else Color.White
                         AppVisualTheme.LIQUID_GLASS -> if (isDark) Color(0xFF0A0D16) else Color(0xFFEAF0FA)
+                        AppVisualTheme.MELODIC_DARK -> Color(0xFF121214)
                     },
                 )
                 .border(
                     width = 0.5.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
+                    color = if (isDark || theme == AppVisualTheme.MELODIC_DARK) {
+                        Color.White.copy(alpha = 0.14f)
+                    } else {
+                        Color.Black.copy(alpha = 0.10f)
+                    },
                     shape = swatchShape,
                 ),
         ) {
-            if (theme == AppVisualTheme.EDITORIAL_MINIMAL) {
-                // Clean solid surface + subtle editorial hairline + red accent indicator + docked bar
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            when (theme) {
+                AppVisualTheme.EDITORIAL_MINIMAL -> {
+                    // Clean solid surface + subtle editorial hairline + red accent indicator + docked bar
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Box(
-                            Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFFF2424)),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF2424)),
+                            )
+                            Box(
+                                Modifier
+                                    .width(34.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color.White else Color.Black),
+                            )
+                        }
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f),
                         )
-                        Box(
-                            Modifier
-                                .width(34.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(if (isDark) Color.White else Color.Black),
-                        )
-                    }
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .width(14.dp)
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFFF2424)),
-                        )
-                        Box(
-                            Modifier
-                                .width(14.dp)
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
-                        )
-                        Box(
-                            Modifier
-                                .width(14.dp)
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(14.dp)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF2424)),
+                            )
+                            Box(
+                                Modifier
+                                    .width(14.dp)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
+                            )
+                            Box(
+                                Modifier
+                                    .width(14.dp)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) Color.White.copy(alpha = 0.30f) else Color.Black.copy(alpha = 0.25f)),
+                            )
+                        }
                     }
                 }
-            } else {
-                // Translucent Liquid Glass preview with soft gradient glow + floating glass pill
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = if (isDark) {
-                                    listOf(Color(0xFFFA2D48).copy(alpha = 0.28f), Color(0xFF3E7BFA).copy(alpha = 0.30f))
-                                } else {
-                                    listOf(Color(0xFFFA2D48).copy(alpha = 0.18f), Color(0xFF5AC8FA).copy(alpha = 0.24f))
-                                },
+                AppVisualTheme.LIQUID_GLASS -> {
+                    // Translucent Liquid Glass preview with soft gradient glow + floating glass pill
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = if (isDark) {
+                                        listOf(Color(0xFFFA2D48).copy(alpha = 0.28f), Color(0xFF3E7BFA).copy(alpha = 0.30f))
+                                    } else {
+                                        listOf(Color(0xFFFA2D48).copy(alpha = 0.18f), Color(0xFF5AC8FA).copy(alpha = 0.24f))
+                                    },
+                                ),
                             ),
-                        ),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .fillMaxWidth()
-                        .height(18.dp)
-                        .clip(CircleShape)
-                        .background(if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.72f))
-                        .border(
-                            width = 0.75.dp,
-                            color = Color.White.copy(alpha = if (isDark) 0.42f else 0.90f),
-                            shape = CircleShape,
-                        ),
-                )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .fillMaxWidth()
+                            .height(18.dp)
+                            .clip(CircleShape)
+                            .background(if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.72f))
+                            .border(
+                                width = 0.75.dp,
+                                color = Color.White.copy(alpha = if (isDark) 0.42f else 0.90f),
+                                shape = CircleShape,
+                            ),
+                    )
+                }
+                AppVisualTheme.MELODIC_DARK -> {
+                    // Melodic Dark preview: #121214 canvas, greeting header, ambient teal card, and accented genre chips
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White),
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Box(
+                                        Modifier
+                                            .width(18.dp)
+                                            .height(2.5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF9A9AA2)),
+                                    )
+                                    Box(
+                                        Modifier
+                                            .width(34.dp)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White),
+                                    )
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1E1E22))
+                                    .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF26262B)),
+                            )
+                            Box(
+                                Modifier
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF2D232A)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF17363E), Color(0xFF1A2024)),
+                                        ),
+                                    ),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0xFF1E1E22)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(Color(0xFFE53935)),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0xFF1E1E22)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(Color(0xFF39D353)),
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (selected) {
@@ -4615,14 +4764,23 @@ private fun VisualThemeOptionCard(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (badge != null) {
+                    Badge(badge)
+                }
+            }
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,

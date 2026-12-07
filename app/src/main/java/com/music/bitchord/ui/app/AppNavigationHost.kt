@@ -2112,6 +2112,12 @@ internal fun AppNavigationHost(
                             )
                         }
                     }
+                    val melodicMoodGenres = remember(states.exploreState) {
+                        (states.exploreState as? UiState.Success)?.data?.flatMap { it.items }.orEmpty()
+                    }
+                    val melodicHistorySongs = remember(states.historyState) {
+                        (states.historyState as? UiState.Success)?.data.orEmpty()
+                    }
                     HomeScreen(
                         state = states.visibleHomeState,
                         listState = lists.homeListState,
@@ -2149,6 +2155,18 @@ internal fun AppNavigationHost(
                         onPlaylistClick = actions.onOpenTopPick.takeUnless { hideHomeEditorial },
                         editorialEnabled = !hideHomeEditorial,
                         replayYear = replayYearBadge,
+                        accountAvatarUrl = states.account?.thumbnailUrl,
+                        onOpenProfile = actions.onShowAccountSelector,
+                        onOpenSettings = { navigator.push(AppRoute.Settings) },
+                        onOpenHistory = {
+                            navigator.push(AppRoute.History)
+                            viewModel.loadHistory()
+                        },
+                        onShelfMore = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                        moodGenres = melodicMoodGenres,
+                        onMoodGenreClick = viewModel::openMoodGenre,
+                        onOpenExploreMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
+                        recentHistorySongs = melodicHistorySongs,
                     )
                 }
                 TAB_EXPLORE -> {
