@@ -3,73 +3,96 @@ package com.music.bitchord.ui.player
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.canvas.CanvasSource
-import com.music.bitchord.ui.screens.SegmentedControl
 import java.io.File
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.IosSwitch
-import com.music.bitchord.ui.components.OpticalLensPreset
-import com.music.bitchord.ui.components.liquidGlassControlSurface
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import com.music.bitchord.R
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
-import com.music.bitchord.ui.replay.ShareAction
+import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.replay.cacheForSharing
 import com.music.bitchord.ui.replay.saveToGallery
 import com.music.bitchord.ui.replay.sendIntent
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.rememberArtworkPalette
 import dev.chrisbanes.haze.HazeState
-import androidx.compose.foundation.Canvas
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,6 +196,22 @@ internal fun AndroidLyricsShareSheet(
         }
     }
 
+    val palette = rememberArtworkPalette(imageUrl = request.artworkUrl, dark = true)
+    val sheetShape = remember { RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) }
+    val ambientBrush = remember(palette.wash, palette.background, palette.accent) {
+        val baseWash = if (palette.wash.luminance() > 0.35f) Color(0xFF2B211E) else palette.wash
+        val baseBg = if (palette.background.luminance() > 0.30f) Color(0xFF171314) else palette.background
+        val accentTint = if (palette.accent.luminance() > 0.65f) lerp(palette.accent, baseWash, 0.5f) else palette.accent
+        val topGlow = lerp(baseWash, accentTint, 0.22f).copy(alpha = 0.84f)
+        val midTone = lerp(baseBg, baseWash, 0.35f).copy(alpha = 0.90f)
+        val bottomTone = lerp(baseBg, Color(0xFF0E0C0F), 0.55f).copy(alpha = 0.95f)
+        Brush.verticalGradient(
+            0.0f to topGlow,
+            0.42f to midTone,
+            1.0f to bottomTone,
+        )
+    }
+
     PlayerDrawer(
         hazeState = hazeState,
         title = stringResource(R.string.lyrics_share_title),
@@ -181,6 +220,8 @@ internal fun AndroidLyricsShareSheet(
         titleGap = 2.dp,
         // Tall enough that Save and Share are on screen without a scroll.
         maxHeight = (LocalConfiguration.current.screenHeightDp * DRAWER_SCREEN_SHARE).dp,
+        shape = sheetShape,
+        ambientBrush = ambientBrush,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -190,12 +231,12 @@ internal fun AndroidLyricsShareSheet(
             Text(
                 text = stringResource(R.string.lyrics_share_description),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.7f),
+                color = Color.White.copy(alpha = 0.72f),
                 textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
             )
 
-            SegmentedControl(
+            LyricsShareSegmentedPill(
                 options = listOf(
                     stringResource(R.string.lyrics_share_video),
                     stringResource(R.string.lyrics_share_image),
@@ -214,7 +255,7 @@ internal fun AndroidLyricsShareSheet(
                 val choices = ShareBackground.entries.filter {
                     it != ShareBackground.OTHER || CanvasSource.OTHER in clips
                 }
-                SegmentedControl(
+                LyricsShareSegmentedPill(
                     options = choices.map { stringResource(it.label) },
                     selectedIndex = choices.indexOf(background).coerceAtLeast(0),
                     onSelect = { background = choices[it] },
@@ -270,13 +311,13 @@ internal fun AndroidLyricsShareSheet(
             }
 
             // Opens as a story; this switches between the two shapes.
-            ShareAction(
+            LyricsSharePillButton(
                 label = stringResource(if (story) R.string.lyrics_share_story_revert else R.string.lyrics_share_story),
                 icon = if (story) Icons.Rounded.Image else ImageVector.vectorResource(R.drawable.ic_instagram),
-                accent = false,
+                containerColor = SoftPillFill,
+                contentColor = Color.White,
                 enabled = image != null,
-                plainFill = PlainFill,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
                 onClick = {
                     haptics.play(Haptic.Tap)
                     story = !story
@@ -286,13 +327,9 @@ internal fun AndroidLyricsShareSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlassControlSurface(
-                        shape = RoundedCornerShape(14.dp),
-                        preset = OpticalLensPreset.PLAYER_CONTROL,
-                        useLightOnDarkVeil = true,
-                        editorialFallbackColor = PlainFill,
-                        editorialBorderColor = Color.Transparent,
-                    )
+                    .height(54.dp)
+                    .clip(CircleShape)
+                    .background(SoftPillFill, CircleShape)
                     .toggleable(
                         value = showLogo,
                         role = Role.Switch,
@@ -301,7 +338,7 @@ internal fun AndroidLyricsShareSheet(
                             AppSettings.setLyricsCardLogo(it)
                         },
                     )
-                    .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(start = 20.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -327,13 +364,13 @@ internal fun AndroidLyricsShareSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ShareAction(
+                LyricsSharePillButton(
                     label = stringResource(R.string.save),
-                    icon = Icons.Rounded.Download,
-                    accent = false,
+                    icon = SfIcons.Download,
+                    containerColor = SoftPillFill,
+                    contentColor = Color.White,
                     enabled = image != null && !exporting && !saving,
-                    plainFill = PlainFill,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(54.dp),
                     // Once the file is in the gallery the button says so
                     // itself — a check and "Saved!" — so the line under the
                     // card does not have to. Until then it says it's working.
@@ -364,12 +401,13 @@ internal fun AndroidLyricsShareSheet(
                         }
                     },
                 )
-                ShareAction(
+                LyricsSharePillButton(
                     label = stringResource(R.string.share),
                     icon = Icons.Rounded.IosShare,
-                    accent = true,
+                    containerColor = Color.White,
+                    contentColor = Color.Black,
                     enabled = image != null && !exporting && !saving,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(54.dp),
                     onClick = {
                         val drawn = image
                         if (drawn != null) {
@@ -489,6 +527,213 @@ private const val CLIP_SCRIM = 0.4f
 /** About the blur the export draws, at the preview's size. */
 private val PREVIEW_BLUR = 10.dp
 
-/** One fill for the sheet's plain controls: the story button, Save and the logo row. */
-private val PlainFill = Color.White.copy(alpha = 0.10f)
+/** Soft translucent capsule controls tailored to the lyrics-share sheet's ambient surface. */
+@Composable
+private fun LyricsShareSegmentedPill(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    disabled: Set<Int> = emptySet(),
+) {
+    if (options.isEmpty()) return
+    val reduceMotion = LocalSoundChordVisualConfig.current.reduceMotion
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp)
+    val selected = selectedIndex.takeIf { it in options.indices }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(SoftSegmentContainerFill, CircleShape)
+            .padding(4.dp),
+    ) {
+        val inset = 4.dp
+        val labelPaddingPx = with(density) { 14.dp.toPx() }
+        val roomPx = constraints.maxWidth.toFloat()
+        val widestPx = remember(options, style, measurer, density) {
+            options.maxOf { label ->
+                measurer.measure(label, style, maxLines = 1, softWrap = false).size.width + labelPaddingPx * 2f
+            }
+        }
+        val evenFit = widestPx * options.size <= roomPx
+
+        if (evenFit) {
+            val slotWidth = maxWidth / options.size
+            if (selected != null) {
+                val pillOffset by animateDpAsState(
+                    targetValue = slotWidth * selected,
+                    animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
+                    label = "lyricsShareSegmentOffset",
+                )
+                Box(
+                    modifier = Modifier
+                        .offset(x = pillOffset)
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(SoftSegmentActiveFill, CircleShape),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+                options.forEachIndexed { index, label ->
+                    val isSelected = index == selected
+                    val isDisabled = index in disabled
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(
+                                enabled = !isDisabled,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(index) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = style.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = when {
+                                isDisabled -> Color.White.copy(alpha = 0.30f)
+                                isSelected -> Color.White
+                                else -> Color.White.copy(alpha = 0.72f)
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        } else {
+            val scrollState = rememberScrollState()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .horizontalScroll(scrollState),
+                horizontalArrangement = Arrangement.spacedBy(inset),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                options.forEachIndexed { index, label ->
+                    val isSelected = index == selected
+                    val isDisabled = index in disabled
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .then(
+                                if (isSelected) {
+                                    Modifier.background(SoftSegmentActiveFill, CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable(
+                                enabled = !isDisabled,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(index) },
+                            )
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = style.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = when {
+                                isDisabled -> Color.White.copy(alpha = 0.30f)
+                                isSelected -> Color.White
+                                else -> Color.White.copy(alpha = 0.72f)
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class LyricsPillState { IDLE, BUSY, SAVED }
+
+@Composable
+private fun LyricsSharePillButton(
+    label: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    saved: Boolean = false,
+    savedLabel: String? = null,
+    busy: Boolean = false,
+    busyLabel: String? = null,
+    onClick: () -> Unit,
+) {
+    val state = when {
+        busy -> LyricsPillState.BUSY
+        saved -> LyricsPillState.SAVED
+        else -> LyricsPillState.IDLE
+    }
+    Row(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(CircleShape)
+            .background(containerColor, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Crossfade(targetState = state, label = "lyricsSharePillButton") { now ->
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (now == LyricsPillState.BUSY) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(17.dp),
+                        strokeWidth = 2.dp,
+                        color = contentColor,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (now == LyricsPillState.SAVED) Icons.Rounded.Check else icon,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    text = when (now) {
+                        LyricsPillState.BUSY -> busyLabel ?: label
+                        LyricsPillState.SAVED -> savedLabel ?: label
+                        LyricsPillState.IDLE -> label
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.W700,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Soft translucent fills without borders for the lyrics share sheet controls. */
+private val SoftSegmentContainerFill = Color.White.copy(alpha = 0.10f)
+private val SoftSegmentActiveFill = Color.White.copy(alpha = 0.22f)
+private val SoftPillFill = Color.White.copy(alpha = 0.12f)
 private const val LYRICS_FILE_PREFIX = "soundchord-lyrics"

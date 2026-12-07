@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -117,6 +118,8 @@ fun PlayerDrawer(
      * share — asks for more so they are on screen without a scroll.
      */
     maxHeight: Dp = 560.dp,
+    shape: RoundedCornerShape = DRAWER_SHAPE,
+    ambientBrush: Brush? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // How far the drawer has been dragged down, in pixels. Released, it either
@@ -207,15 +210,31 @@ fun PlayerDrawer(
         val visualConfig = LocalSoundChordVisualConfig.current
         val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
         val drawerSurface = when {
-            !isLiquidGlass -> Modifier
-                .clip(DRAWER_SHAPE)
-                .background(MenuFrostDark, DRAWER_SHAPE)
-                .border(0.5.dp, Color.White.copy(alpha = 0.12f), DRAWER_SHAPE)
-            visualConfig.blurEnabled -> Modifier
-                .clip(DRAWER_SHAPE)
-                .playerMenuSurface(DRAWER_SHAPE, hazeState)
+            ambientBrush != null && isLiquidGlass && visualConfig.blurEnabled -> Modifier
+                .clip(shape)
+                .playerMenuSurface(shape, hazeState, slabAlpha = 0.28f)
+                .background(ambientBrush, shape)
                 .opticalLiquidGlassLens(
-                    shape = DRAWER_SHAPE,
+                    shape = shape,
+                    preset = OpticalLensPreset.MENU_PANEL,
+                    isLifted = true,
+                    tintOverride = Color.Transparent,
+                    enableRuntimeLens = false,
+                    castLiftedShadow = true,
+                )
+            ambientBrush != null -> Modifier
+                .clip(shape)
+                .background(Color(0xFF141114), shape)
+                .background(ambientBrush, shape)
+            !isLiquidGlass -> Modifier
+                .clip(shape)
+                .background(MenuFrostDark, shape)
+                .border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
+            visualConfig.blurEnabled -> Modifier
+                .clip(shape)
+                .playerMenuSurface(shape, hazeState)
+                .opticalLiquidGlassLens(
+                    shape = shape,
                     preset = OpticalLensPreset.MENU_PANEL,
                     isLifted = true,
                     tintOverride = Color.Transparent,
@@ -223,9 +242,9 @@ fun PlayerDrawer(
                     castLiftedShadow = true,
                 )
             else -> Modifier
-                .clip(DRAWER_SHAPE)
-                .background(MenuFrostDark.copy(alpha = 0.88f), DRAWER_SHAPE)
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), DRAWER_SHAPE)
+                .clip(shape)
+                .background(MenuFrostDark.copy(alpha = 0.88f), shape)
+                .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape)
         }
         Column(
             modifier = Modifier
