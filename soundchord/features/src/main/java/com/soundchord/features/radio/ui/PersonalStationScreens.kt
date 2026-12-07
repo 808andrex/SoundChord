@@ -1,6 +1,7 @@
 package com.soundchord.features.radio.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +42,10 @@ import com.music.bitchord.ui.components.rememberCoverTap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -54,6 +57,11 @@ import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.components.OpticalLensPreset
+import com.music.bitchord.ui.components.opticalLiquidGlassLens
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LiquidGlassClarity
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.soundchord.features.R
 
 @Composable
@@ -299,10 +307,76 @@ private fun PersonalStationHero(
     onLongPress: (() -> Unit)? = null,
 ) {
     val haptics = LocalHapticFeedback.current
+    val cardShape = RoundedCornerShape(24.dp)
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val isTintedGlass = visualConfig.isTintedGlass
+    val clarity = visualConfig.glassClarity
+    val isDark = MaterialTheme.colorScheme.surface.luminance() <= 0.5f
+    val primaryContent = MaterialTheme.colorScheme.onSurface
+    val secondaryContent = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val cardSurfaceModifier = when {
+        !isLiquidGlass -> {
+            val editorialFill = if (isDark) Color(0xFF1F1F23) else MaterialTheme.colorScheme.surfaceContainerHigh
+            Modifier
+                .clip(cardShape)
+                .background(editorialFill, cardShape)
+                .border(0.5.dp, visualConfig.solidBarBorder, cardShape)
+        }
+        isTintedGlass -> {
+            val tintedFill = if (isDark) {
+                Color(0xFF1F1F23).copy(alpha = 0.96f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+            }
+            val tintedRim = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (isDark) 0.42f else 0.84f),
+                    Color.White.copy(alpha = if (isDark) 0.12f else 0.24f),
+                    if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f),
+                ),
+            )
+            Modifier
+                .shadow(
+                    elevation = if (isDark) 4.dp else 6.dp,
+                    shape = cardShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.30f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.30f else 0.10f),
+                )
+                .clip(cardShape)
+                .background(tintedFill, cardShape)
+                .border(1.dp, tintedRim, cardShape)
+        }
+        else -> {
+            val glassFill = if (isDark) {
+                Color(0xFF1F1F23).copy(alpha = if (clarity == LiquidGlassClarity.CRYSTAL) 0.84f else 0.92f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                    alpha = if (clarity == LiquidGlassClarity.CRYSTAL) 0.80f else 0.90f,
+                )
+            }
+            Modifier
+                .shadow(
+                    elevation = if (isDark) 6.dp else 8.dp,
+                    shape = cardShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.12f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.12f),
+                )
+                .opticalLiquidGlassLens(
+                    shape = cardShape,
+                    preset = OpticalLensPreset.FLOATING_BAR,
+                    isLifted = false,
+                    tintOverride = glassFill,
+                    enableRuntimeLens = false,
+                )
+        }
+    }
+
     Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF151618))
+        Modifier
+            .fillMaxWidth()
+            .then(cardSurfaceModifier)
             .longPressMenuClickable(
                 onClick = onPlay,
                 onLongClick = onLongPress?.let {
@@ -320,23 +394,23 @@ private fun PersonalStationHero(
                 .size(112.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .coverSharedElement("station:${seed.videoId}", RoundedCornerShape(18.dp))
-                .background(Color(0xFF292A2D)),
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
             seed.thumbnailUrl?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                ?: Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = .6f))
+                ?: Icon(Icons.Rounded.MusicNote, null, tint = secondaryContent)
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 stringResource(R.string.station_song_label).uppercase(),
-                color = Color.White.copy(alpha = .8f),
+                color = primaryContent.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 seed.title,
-                color = Color.White,
+                color = primaryContent,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
@@ -344,14 +418,14 @@ private fun PersonalStationHero(
             )
             Text(
                 seed.artist,
-                color = Color.White.copy(alpha = .72f),
+                color = secondaryContent,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         IconButton(onClick = onPlay, modifier = Modifier.size(52.dp)) {
-            Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play), tint = Color.White, modifier = Modifier.size(38.dp))
+            Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play), tint = primaryContent, modifier = Modifier.size(38.dp))
         }
     }
 }

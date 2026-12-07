@@ -858,7 +858,6 @@ fun DetailScreen(
                             subscription = page.subscription?.takeIf { onToggleSubscription != null },
                             onToggleSubscription = onToggleSubscription,
                             bottomSpace = 22.dp,
-                            playColor = appleArt?.keyColor?.let { Color(it) },
                         )
                     }
                 }
@@ -1759,7 +1758,6 @@ private fun ReleaseHeader(
                             onClick = onShuffle,
                             haptic = Haptic.Resume,
                             size = RELEASE_SIDE_BUTTON,
-                            tint = Color.White,
                         )
                     } else {
                         ActionPill(
@@ -1788,7 +1786,6 @@ private fun ReleaseHeader(
                                 contentDescription = stringResource(R.string.downloaded),
                                 onClick = { showDownloadRemovalDialog = true },
                                 size = RELEASE_SIDE_BUTTON,
-                                tint = Color.White,
                             )
                             // A library removal is optimistic in MainViewModel.
                             // Let that state win over a stale downloaded snapshot
@@ -1799,7 +1796,6 @@ private fun ReleaseHeader(
                                 onClick = { onToggleLibrary?.invoke() },
                                 haptic = Haptic.ToggleOn,
                                 size = RELEASE_SIDE_BUTTON,
-                                tint = Color.White,
                             )
                             isDownloading -> ReleaseDownloadButton(
                                 downloading = true,
@@ -1812,7 +1808,6 @@ private fun ReleaseHeader(
                                 contentDescription = stringResource(R.string.downloaded),
                                 onClick = { showDownloadRemovalDialog = true },
                                 size = RELEASE_SIDE_BUTTON,
-                                tint = Color.White,
                             )
                             isInLibrary -> ReleaseDownloadButton(
                                 downloading = false,
@@ -2626,8 +2621,6 @@ private fun ActionRow(
     /** The artist header's subscribe state, or null where it isn't offered. */
     subscription: SubscriptionState? = null,
     onToggleSubscription: (() -> Unit)? = null,
-    /** Apple's fill for the Play circle; null leaves it white. */
-    playColor: Color? = null,
 ) {
     Row(
         modifier = Modifier
@@ -2649,7 +2642,8 @@ private fun ActionRow(
             onClick = onPlay,
             size = ARTIST_PLAY_BUTTON,
             iconScale = ARTIST_PLAY_ICON_SCALE,
-            containerColor = playColor ?: Color.White,
+            containerColor = Color.White,
+            iconColor = Color.Black,
         )
 
         if (subscription != null) {
@@ -2745,22 +2739,31 @@ private fun ActionPill(
 }
 
 /**
- * The artist page's Play: a filled circle with the triangle punched out of it,
- * so the page shows through, as Apple's does.
+ * The artist page's Play: a solid high-contrast white circle with a crisp
+ * black play triangle, independent of the hero photo's dominant colour.
  */
 @Composable
 private fun PlayCircle(
     onClick: () -> Unit,
     size: Dp,
     iconScale: Float,
-    containerColor: Color,
+    containerColor: Color = Color.White,
+    iconColor: Color = Color.Black,
 ) {
     val haptics = rememberHaptics()
     val description = stringResource(R.string.play)
-    val isLiquidGlass = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val isLight = !visualConfig.darkTheme
     Box(
         modifier = Modifier
             .glassJelly()
+            .shadow(
+                elevation = if (isLight) 6.dp else 4.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.28f),
+                spotColor = Color.Black.copy(alpha = if (isLight) 0.16f else 0.28f),
+            )
             .size(size)
             .clip(CircleShape)
             .then(if (isLiquidGlass) Modifier.liquidGlassRim(CircleShape) else Modifier)
@@ -2768,9 +2771,6 @@ private fun PlayCircle(
                 haptics.play(Haptic.Resume)
                 onClick()
             }
-            // Offscreen so the clear below cuts the circle drawn under it,
-            // not whatever the page has behind.
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawCircle(containerColor)
                 val box = this.size.minDimension * iconScale
@@ -2782,26 +2782,33 @@ private fun PlayCircle(
                     lineTo(origin.x + 6.8f * unit, origin.y + 19.2f * unit)
                     close()
                 }
-                drawPath(triangle, Color.Black, blendMode = BlendMode.Clear)
+                drawPath(triangle, iconColor)
                 // The same round-joined pen the icon is drawn with.
                 drawPath(
                     triangle,
-                    Color.Black,
+                    iconColor,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(
                         width = 2f * unit,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                         join = androidx.compose.ui.graphics.StrokeJoin.Round,
                     ),
-                    blendMode = BlendMode.Clear,
                 )
                 if (isLiquidGlass) {
                     val strokePx = 1.15.dp.toPx()
                     drawCircle(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = 0.72f),
-                            0.45f to Color.White.copy(alpha = 0.14f),
-                            1.0f to Color.White.copy(alpha = 0.30f),
-                        ),
+                        brush = if (isLight) {
+                            Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = 0.78f),
+                                0.55f to Color.Black.copy(alpha = 0.08f),
+                                1.0f to Color.Black.copy(alpha = 0.14f),
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = 0.78f),
+                                0.45f to Color.White.copy(alpha = 0.16f),
+                                1.0f to Color.White.copy(alpha = 0.30f),
+                            )
+                        },
                         radius = (this.size.minDimension - strokePx) * 0.5f,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx),
                     )
@@ -2868,6 +2875,7 @@ private fun ReleaseDownloadButton(
     onClick: () -> Unit,
 ) {
     val haptics = rememberHaptics()
+    val iconTint = MaterialTheme.colorScheme.onSurface
     val description = stringResource(
         when {
             downloading -> R.string.cancel
@@ -2899,12 +2907,12 @@ private fun ReleaseDownloadButton(
                 progress = { progress.coerceIn(0f, 1f) },
                 modifier = Modifier.size(22.dp),
                 strokeWidth = 2.dp,
-                color = Color.White,
+                color = iconTint,
             )
             downloaded -> Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = Color.White,
+                tint = iconTint,
                 modifier = Modifier.size(22.dp),
             )
             else -> Canvas(Modifier.size(24.dp)) {
@@ -2926,9 +2934,9 @@ private fun ReleaseDownloadButton(
                     moveTo(6f * scale, 13f * scale)
                     lineTo(12f * scale, 19f * scale)
                 }
-                drawPath(path = arrow, color = Color.White, style = stroke)
-                drawPath(path = leftWing, color = Color.White, style = stroke)
-                drawPath(path = rightWing, color = Color.White, style = stroke)
+                drawPath(path = arrow, color = iconTint, style = stroke)
+                drawPath(path = leftWing, color = iconTint, style = stroke)
+                drawPath(path = rightWing, color = iconTint, style = stroke)
             }
         }
     }
