@@ -121,10 +121,10 @@ fun BrowseActionsMenu(
      */
     onShare: (() -> Unit)? = null,
     /**
-     * Set whenever [target] is a playlist, regardless of who owns it — pinning
+     * Set whenever [target] is a playlist or saved album — pinning
      * doesn't touch the account, only what sits at the top of this device's
-     * Library tab. Null everywhere else (albums, artists), where "pin" has
-     * nothing to mean.
+     * Library tab. Null everywhere else (artists, unsaved releases), where
+     * "pin" has nothing to mean.
      */
     isPinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
@@ -286,7 +286,12 @@ fun BrowseActionsMenu(
                         onClick = onDelete,
                     )
                 } else {
-                    ActionRow(SfIcons.Trash, stringResource(R.string.delete_playlist)) { confirmingDelete = true }
+                    ActionRow(
+                        SfIcons.Trash,
+                        stringResource(
+                            if (target.type == BrowseType.ALBUM) R.string.delete_album else R.string.delete_playlist,
+                        ),
+                    ) { confirmingDelete = true }
                 }
             }
             if (onDeleteDownload != null) {

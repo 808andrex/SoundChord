@@ -304,7 +304,11 @@ fun buildAppleMusicLibraryUiState(
                 add(
                     RecentlyAddedSlot.MediaCard(
                         item = candidate.item,
-                        isPinned = browseId != null && browseId in pinnedSet,
+                        isPinned = browseId != null && (
+                            browseId in pinnedSet ||
+                                Downloads.recordIdOf(browseId)?.let { it in pinnedSet } == true ||
+                                Downloads.pageIdFor(browseId) in pinnedSet
+                            ),
                         stableKey = "media:${candidate.key}",
                     ),
                 )

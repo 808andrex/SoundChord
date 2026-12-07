@@ -1421,6 +1421,8 @@ internal fun GlobalSheetsHost(
         }
         val ownedPlaylists by viewModel.playlistOwned.collectAsStateWithLifecycle()
         val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
+        val releaseLibrary by viewModel.releaseLibrary.collectAsStateWithLifecycle()
+        val libraryState by viewModel.library.collectAsStateWithLifecycle()
         val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
         val motionEntries by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
         val curatedKind = if (target.type == BrowseType.PLAYLIST) {
@@ -1452,10 +1454,78 @@ internal fun GlobalSheetsHost(
             target.browseId?.startsWith("local:playlist:sp_local_") == true ||
             target.browseId?.startsWith("local:playlist:replay_") == true ||
             isReplayAnnual
-        val pinnableId = target.browseId?.takeIf {
-            target.type == BrowseType.PLAYLIST &&
-                !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
+        val detailPage = state.detail?.takeIf { it.browseId == target.browseId }
+        val downloadRecordId = target.browseId?.let(Downloads::recordIdOf)
+        val isDownloadedAlbumPage = target.type == BrowseType.ALBUM && target.browseId != null && (
+            downloadRecordId != null || LocalGroups.folderOf(target.browseId) == "local:downloads"
+        )
+        val isDeviceLocalAlbumPage = target.type == BrowseType.ALBUM && target.browseId != null &&
+            LocalGroups.folderOf(target.browseId) == "local:all"
+        val isDeviceAlbumPage = isDownloadedAlbumPage || isDeviceLocalAlbumPage
+        val albumIdentityIds = if (target.type == BrowseType.ALBUM) {
+            buildSet {
+                target.browseId?.let {
+                    add(it)
+                    add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it))
+                }
+                downloadRecordId?.let {
+                    add(it)
+                    add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it))
+                }
+                target.downloadId?.let {
+                    add(it)
+                    add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it))
+                }
+                detailPage?.library?.playlistId?.let {
+                    add(it)
+                    add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it))
+                }
+                target.songs.mapNotNullTo(this) { it.albumId }
+                target.songs.mapNotNullTo(this) { song ->
+                    song.albumId?.let(com.music.bitchord.data.PlaylistCovers::normalizePlaylistId)
+                }
+            }.filterTo(linkedSetOf()) { it.isNotBlank() }
+        } else {
+            emptySet()
         }
+        val savedLibraryAlbumNormIds = if (target.type == BrowseType.ALBUM) {
+            (libraryState as? UiState.Success)?.data?.shelves
+                ?.firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
+                ?.items
+                ?.mapNotNullTo(HashSet()) { item ->
+                    item.browseId?.let(com.music.bitchord.data.PlaylistCovers::normalizePlaylistId)
+                }
+                .orEmpty()
+        } else {
+            emptySet()
+        }
+        val explicitAlbumSaved = if (target.type == BrowseType.ALBUM) {
+            detailPage?.library?.saved
+                ?: target.browseId?.let { releaseLibrary[it]?.saved }
+                ?: albumIdentityIds.firstNotNullOfOrNull { releaseLibrary[it]?.saved }
+        } else {
+            null
+        }
+        val isOnlineAlbumInLibrary = target.type == BrowseType.ALBUM && when (explicitAlbumSaved) {
+            true -> true
+            false -> false
+            null -> albumIdentityIds.any { id ->
+                com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(id) in savedLibraryAlbumNormIds
+            }
+        }
+        val isAlbumInLibrary = target.type == BrowseType.ALBUM && (isOnlineAlbumInLibrary || isDeviceAlbumPage)
+
+        val pinnableId = when {
+            target.type == BrowseType.PLAYLIST -> target.browseId?.takeIf {
+                !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
+            }
+            target.type == BrowseType.ALBUM && isAlbumInLibrary ->
+                downloadRecordId?.takeIf { isOnlineAlbumInLibrary } ?: target.browseId
+            else -> null
+        }
+        val matchedPinnedAlias = listOfNotNull(pinnableId, target.browseId, downloadRecordId)
+            .distinct()
+            .firstOrNull { it in pinnedPlaylists }
         val offlineEditable = OfflinePlaylists.get(target.browseId)?.takeUnless { it.isLiked }
         val localMatch = com.music.bitchord.data.CuratedPlaylistClassifier.lookupLocalPlaylist(
             browseId = target.browseId,
@@ -1500,6 +1570,8 @@ internal fun GlobalSheetsHost(
             val collectionIds = buildSet {
                 target.browseId?.let(::add)
                 target.downloadId?.let(::add)
+                downloadRecordId?.let(::add)
+                detailPage?.library?.playlistId?.let(::add)
                 applePlaylistId?.let(::add)
                 savedAppleLocal?.let {
                     add(it.id)
@@ -1516,7 +1588,9 @@ internal fun GlobalSheetsHost(
                     context = context,
                     collectionIds = collectionIds,
                     videoIds = target.songs.map { it.videoId },
+                    localUris = target.songs.mapNotNull { it.localUri },
                 )
+                viewModel.refreshLocalFolders()
             }
         }
 
@@ -1619,11 +1693,12 @@ internal fun GlobalSheetsHost(
                         }
                     }
             },
-            isPinned = pinnableId != null && pinnableId in pinnedPlaylists,
+            isPinned = matchedPinnedAlias != null,
             onTogglePin = pinnableId?.let { id ->
                 {
-                    val nowPinned = AppSettings.togglePinnedPlaylist(id)
-                    if (!nowPinned && id !in pinnedPlaylists) {
+                    val targetPinId = matchedPinnedAlias ?: id
+                    val nowPinned = AppSettings.togglePinnedPlaylist(targetPinId)
+                    if (!nowPinned && targetPinId !in pinnedPlaylists) {
                         Toast.makeText(
                             context,
                             context.getString(R.string.pinned_playlist_limit, AppSettings.MAX_PINNED_PLAYLISTS),
@@ -1688,6 +1763,26 @@ internal fun GlobalSheetsHost(
                 }
             },
             onDelete = when {
+                target.type == BrowseType.ALBUM && !target.fromCard && isAlbumInLibrary -> {
+                    {
+                        actions.onDismissBrowseActions()
+                        listOfNotNull(pinnableId, target.browseId, downloadRecordId)
+                            .distinct()
+                            .forEach { id ->
+                                if (id in pinnedPlaylists) AppSettings.togglePinnedPlaylist(id)
+                            }
+                        deleteAssociatedDownloads()
+                        viewModel.removeAlbumFromLibrary(
+                            browseId = target.browseId.orEmpty(),
+                            remoteBrowseId = downloadRecordId,
+                            title = target.title,
+                            songs = target.songs,
+                        )
+                        if (isDeviceAlbumPage && state.detail?.browseId == target.browseId) {
+                            viewModel.closeDetail()
+                        }
+                    }
+                }
                 isReplayAnnual -> localMatch?.let { p ->
                     {
                         actions.onDismissBrowseActions()

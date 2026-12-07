@@ -170,6 +170,7 @@
     <string name="remove_from_library">Quitar de la biblioteca</string>
     <string name="playlist_added_to_library">Añadida a tu biblioteca</string>
     <string name="playlist_removed_from_library">Eliminada de tu biblioteca</string>
+    <string name="album_removed_from_library">Eliminado de tu biblioteca</string>
     <string name="playlist_local_save_notice_title">Información guardada localmente</string>
     <string name="playlist_local_save_notice_message">Esta playlist y sus datos se guardaron en este dispositivo. Te recomendamos activar el respaldo en Google Drive para sincronizar tus playlists y protegerlas en todos tus dispositivos.</string>
     <string name="apple_music_import_track_count">%1$d canciones</string>
@@ -841,6 +842,7 @@
     <string name="rename">Cambiar nombre</string>
     <string name="downloading">Descargando</string>
     <string name="delete_playlist">Eliminar playlist</string>
+    <string name="delete_album">Eliminar álbum</string>
     <string name="delete_download">Eliminar descarga</string>
     <string name="delete_download_only">Sólo eliminar la descarga</string>
     <string name="delete_album_download_message">¿Quieres eliminar este álbum de las descargas o de tu biblioteca? Si lo eliminas de la biblioteca, también se borrarán sus canciones de tus favoritas.</string>

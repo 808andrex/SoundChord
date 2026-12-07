@@ -1419,6 +1419,132 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Removes a saved album (online or via its downloaded copy) from the user's library.
+     *
+     * Optimistically clears the saved flag on both [_detailStack] and [_releaseLibrary] across
+     * every known alias so the header's right circular button flips immediately to `+`, removes
+     * the entry from [LibraryRecentsStore] and the in-memory Albums shelf, and then persists
+     * the removal on YouTube Music when signed in. Never accidentally re-adds an album that is
+     * already unsaved remotely.
+     */
+    fun removeAlbumFromLibrary(
+        browseId: String,
+        remoteBrowseId: String? = null,
+        title: String? = null,
+        songs: List<Song> = emptyList(),
+    ) {
+        val effectiveRemoteId = remoteBrowseId
+            ?.takeIf { it.isNotBlank() && !it.startsWith("local:") }
+            ?: Downloads.recordIdOf(browseId)?.takeIf { it.isNotBlank() && !it.startsWith("local:") }
+            ?: browseId.takeIf { it.isNotBlank() && !it.startsWith("local:") }
+            ?: songs.firstNotNullOfOrNull { it.albumId?.takeIf { id -> id.isNotBlank() && !id.startsWith("local:") } }
+
+        val page = _detailStack.value.firstOrNull { it.browseId == browseId }
+            ?: effectiveRemoteId?.let { id -> _detailStack.value.firstOrNull { it.browseId == id } }
+        // Capture pre-mutation known state BEFORE writing optimistic saved = false.
+        val preKnownState = page?.library
+            ?: _releaseLibrary.value[browseId]
+            ?: effectiveRemoteId?.let(_releaseLibrary.value::get)
+            ?: releaseIdentityIds(browseId, page).firstNotNullOfOrNull(_releaseLibrary.value::get)
+
+        val identityIds = buildSet {
+            addAll(releaseIdentityIds(browseId, page, preKnownState?.playlistId))
+            effectiveRemoteId?.let { id ->
+                add(id)
+                add(normalizedPlaylistId(id))
+                add(Downloads.pageIdFor(id))
+            }
+            songs.mapNotNullTo(this) { it.albumId }
+            songs.mapNotNullTo(this) { song -> song.albumId?.let(::normalizedPlaylistId) }
+        }.filterTo(linkedSetOf()) { it.isNotBlank() }
+
+        val effectiveTitle = title?.takeIf(String::isNotBlank) ?: page?.title
+        val previousLibrary = _library.value
+        val previousTimestamp = com.music.bitchord.data.LibraryRecentsStore.timestampFor(
+            com.music.bitchord.data.LibraryRecentsStore.timestamps.value,
+            effectiveRemoteId ?: browseId,
+            effectiveTitle,
+        )
+
+        // 1. Immediate synchronous optimistic update so DetailScreen's circular button flips to `+`
+        //    on the same frame and the Library's Albums shelf drops the entry immediately.
+        val optimisticPlaylistId = preKnownState?.playlistId ?: effectiveRemoteId ?: normalizedPlaylistId(browseId)
+        setSavedOnPage(browseId, saved = false, playlistId = optimisticPlaylistId)
+        if (effectiveRemoteId != null && effectiveRemoteId != browseId) {
+            setSavedOnPage(effectiveRemoteId, saved = false, playlistId = optimisticPlaylistId)
+        }
+        _releaseLibrary.update { current ->
+            current + identityIds.associateWith { id ->
+                (current[id] ?: LibraryState(optimisticPlaylistId, saved = false)).copy(saved = false)
+            }
+        }
+        com.music.bitchord.data.LibraryRecentsStore.remove(
+            ids = identityIds.toList(),
+            title = effectiveTitle,
+        )
+        val targetNormIds = identityIds.mapTo(HashSet(), ::normalizedPlaylistId)
+        editAlbumsShelf { items ->
+            items.filterNot { item ->
+                val id = item.browseId ?: return@filterNot false
+                id in identityIds ||
+                    normalizedPlaylistId(id) in targetNormIds ||
+                    Downloads.recordIdOf(id)?.let(::normalizedPlaylistId) in targetNormIds
+            }
+        }
+
+        // 2. Persist removal on YouTube Music when signed in and a remote album identity exists.
+        val remoteId = effectiveRemoteId ?: return
+        if (!_signedIn.value) return
+        viewModelScope.launch {
+            val resolvedState = preKnownState ?: buildList {
+                add(remoteId)
+                addAll(identityIds.filterNot { it.startsWith("local:") })
+            }.distinct().firstNotNullOfOrNull { candidate ->
+                YtMusicRepository.releaseLibraryState(candidate).getOrNull()
+            }
+            if (resolvedState == null || !resolvedState.saved || resolvedState.playlistId.isBlank()) {
+                libraryStale = true
+                purgeDeletedPlaylistsFromHomeCache(identityIds.toList())
+                reconcileCurrentTopPicksWithLibrary()
+                return@launch
+            }
+            if (YtMusicRepository.setSaved(resolvedState.playlistId, false).isSuccess) {
+                libraryStale = true
+                purgeDeletedPlaylistsFromHomeCache(identityIds.toList())
+                reconcileCurrentTopPicksWithLibrary()
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        getApplication(),
+                        R.string.album_removed_from_library,
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            } else {
+                setSavedOnPage(browseId, saved = true, playlistId = resolvedState.playlistId)
+                if (effectiveRemoteId != browseId) {
+                    setSavedOnPage(effectiveRemoteId, saved = true, playlistId = resolvedState.playlistId)
+                }
+                _releaseLibrary.update { current ->
+                    current + identityIds.associateWith { id ->
+                        (current[id] ?: resolvedState).copy(saved = true)
+                    }
+                }
+                _library.value = previousLibrary
+                if (previousTimestamp > 0L) {
+                    com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                        ids = identityIds.toList(),
+                        title = effectiveTitle,
+                        atMs = previousTimestamp,
+                    )
+                }
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(getApplication(), R.string.failed, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /**
      * Toggles saving/removing SoundChord's annual Replay playlist (e.g. `local:playlist:replay_year_2026`)
      * directly in [LocalPlaylistStore] (and syncs silently to Google Drive when connected) instead of
      * calling YouTube Music's remote `setSaved` endpoint.
