@@ -2514,6 +2514,8 @@ private fun BitChordAppContent(
     viewModel: MainViewModel,
     controller: MediaController?,
 ) {
+    val context = LocalContext.current
+    val downloadActionScope = rememberCoroutineScope()
     val nav = state.nav
     val playerState = state.player
     val sheets = state.sheets
@@ -2840,6 +2842,20 @@ private fun BitChordAppContent(
                         },
                         onShowHostOnlyNotice = actions.showHostOnlyNotice,
                         onActiveTabTap = actions.onActiveTabTap,
+                        onToggleLike = actions.toggleLikeOf,
+                        likeStatusOf = actions.likeStatusOf,
+                        onOpenSongMenu = actions.openPlayerSongMenu,
+                        onShareSong = { song ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, song.title))
+                        },
+                        onStartDownload = actions.startDownload,
+                        onDeleteDownload = { song ->
+                            downloadActionScope.launch { Downloads.delete(context, song.videoId) }
+                        },
                         onNewPlaylist = { actions.onCreatingPlaylistChange(true) },
                         onShowSpotifyImport = { actions.onShowSpotifyImportDialogChange(true) },
                     ),

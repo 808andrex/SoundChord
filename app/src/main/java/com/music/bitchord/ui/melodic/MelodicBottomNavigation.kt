@@ -1,10 +1,16 @@
 package com.music.bitchord.ui.melodic
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +35,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -36,20 +48,25 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -73,6 +90,7 @@ import com.music.bitchord.TAB_HOME
 import com.music.bitchord.TAB_LIBRARY
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.PlaybackPosition
@@ -82,6 +100,7 @@ import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.rememberArtworkPalette
 
 
 private fun melodicStrokeIcon(name: String, pathData: String, strokeWidth: Float): ImageVector =
@@ -155,6 +174,12 @@ fun MelodicBottomChrome(
     onExpand: () -> Unit,
     onBlockedControl: () -> Unit,
     onHeightChanged: (Int) -> Unit,
+    onToggleLike: (Song) -> Unit = {},
+    likeStatusOf: (Song) -> LikeStatus = { LikeStatus.INDIFFERENT },
+    onOpenSongMenu: (Song) -> Unit = {},
+    onShareSong: (Song) -> Unit = {},
+    onStartDownload: (List<Song>, com.music.bitchord.download.DownloadTarget?) -> Unit = { _, _ -> },
+    onDeleteDownload: (Song) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
@@ -176,7 +201,7 @@ fun MelodicBottomChrome(
     ) {
         QueueActionNoticeHost(queueNotice)
         if (song != null) {
-            val isDownloaded = song.localUri != null || savedDownloads.containsKey(song.videoId)
+            val isDownloaded = savedDownloads.containsKey(song.videoId)
             MelodicMiniPlayer(
                 song = song,
                 isPlaying = isPlaying,
@@ -190,6 +215,12 @@ fun MelodicBottomChrome(
                 onPrevious = onPrevious,
                 onExpand = onExpand,
                 onBlockedControl = onBlockedControl,
+                onToggleLike = onToggleLike,
+                likeStatus = likeStatusOf(song),
+                onOpenSongMenu = onOpenSongMenu,
+                onShareSong = onShareSong,
+                onStartDownload = { onStartDownload(listOf(song), null) },
+                onDeleteDownload = { onDeleteDownload(song) },
             )
             Spacer(Modifier.height(10.dp))
         }
@@ -219,8 +250,18 @@ fun MelodicMiniPlayer(
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
     onBlockedControl: () -> Unit,
+    onToggleLike: (Song) -> Unit = {},
+    likeStatus: LikeStatus = LikeStatus.INDIFFERENT,
+    onOpenSongMenu: (Song) -> Unit = {},
+    onShareSong: (Song) -> Unit = {},
+    onStartDownload: () -> Unit = {},
+    onDeleteDownload: (Song) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var isExpanded by remember(song.videoId) { mutableStateOf(false) }
+    val palette = rememberArtworkPalette(imageUrl = song.thumbnailUrl, dark = true, artPx = ROW_ART_PX)
+    val mutedArtworkAccent = lerp(Color(0xFF77777A), palette.accent, 0.28f)
+    val artworkTint by animateColorAsState(lerp(MELODIC_MINI_PLAYER_BG, mutedArtworkAccent, 0.16f), tween(420, easing = FastOutSlowInEasing), label = "melodicMiniPlayerArtworkTint")
     val haptics = rememberHaptics()
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { MELODIC_SWIPE_THRESHOLD.toPx() } }
@@ -235,218 +276,103 @@ fun MelodicMiniPlayer(
     val artShape = remember { RoundedCornerShape(MELODIC_MINI_ART_CORNER) }
     val artworkUrl = rememberRemoteArtworkUrl(song)?.artworkAt(ROW_ART_PX)
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .clip(cardShape)
-            .background(MELODIC_MINI_PLAYER_BG)
-            .border(width = 1.dp, color = MELODIC_MINI_PLAYER_BORDER, shape = cardShape)
-            .pointerInput(swipeThresholdPx) {
-                var totalDragX = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { totalDragX = 0f },
-                    onDragCancel = { totalDragX = 0f },
-                    onHorizontalDrag = { _, dragAmount ->
-                        totalDragX += dragAmount
-                    },
-                    onDragEnd = {
-                        when {
-                            totalDragX <= -swipeThresholdPx -> {
-                                if (latestControlsLocked) {
-                                    latestOnBlocked()
-                                } else {
-                                    haptics.play(Haptic.SkipNext)
-                                    latestOnNext()
-                                }
+    Box(Modifier.fillMaxWidth()) {
+        if (isExpanded) Box(Modifier.matchParentSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { isExpanded = false })
+        Column(
+            modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(cardShape).background(artworkTint)
+                .border(1.dp, MELODIC_MINI_PLAYER_BORDER, cardShape)
+                .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
+                .pointerInput(swipeThresholdPx) {
+                    var totalDragX = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalDragX = 0f },
+                        onDragCancel = { totalDragX = 0f },
+                        onHorizontalDrag = { _, dragAmount -> totalDragX += dragAmount },
+                        onDragEnd = {
+                            when {
+                                totalDragX <= -swipeThresholdPx -> if (latestControlsLocked) latestOnBlocked() else { haptics.play(Haptic.SkipNext); latestOnNext() }
+                                totalDragX >= swipeThresholdPx -> if (latestControlsLocked) latestOnBlocked() else { haptics.play(Haptic.SkipPrevious); latestOnPrevious() }
                             }
-                            totalDragX >= swipeThresholdPx -> {
-                                if (latestControlsLocked) {
-                                    latestOnBlocked()
-                                } else {
-                                    haptics.play(Haptic.SkipPrevious)
-                                    latestOnPrevious()
-                                }
-                            }
-                        }
-                        totalDragX = 0f
-                    },
-                )
-            }
-            .clickable(onClick = onExpand)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(MELODIC_MINI_ART_SIZE)
-                .clip(artShape)
-                .background(MELODIC_MINI_ART_FALLBACK_BG),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (artworkUrl != null) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = song.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.55f),
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-
-            if (isDownloaded) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(4.dp)
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(MELODIC_DOWNLOAD_BADGE_BG)
-                        .border(width = 1.dp, color = MELODIC_MINI_PLAYER_BG, shape = CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = stringResource(R.string.downloaded),
-                        tint = MELODIC_MINI_PLAYER_BG,
-                        modifier = Modifier.size(12.dp),
+                            totalDragX = 0f
+                        },
                     )
                 }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onExpand, onLongClick = {
+                    isExpanded = !isExpanded
+                    haptics.play(if (isExpanded) Haptic.ToggleOn else Haptic.ToggleOff)
+                })
+                .padding(horizontal = 12.dp, vertical = 11.dp),
         ) {
+            AnimatedVisibility(isExpanded, enter = fadeIn(tween(140)), exit = fadeOut(tween(100))) {
+                Column {
+                    Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MelodicMiniActionButton(if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, stringResource(R.string.like), active = likeStatus == LikeStatus.LIKE) { onToggleLike(song) }
+                        MelodicMiniActionButton(Icons.Rounded.BookmarkBorder, stringResource(R.string.add_to_playlist)) { onOpenSongMenu(song) }
+                        MelodicMiniActionButton(Icons.Rounded.Share, stringResource(R.string.share)) { onShareSong(song) }
+                        MelodicMiniActionButton(if (isDownloaded) Icons.Rounded.Check else Icons.Rounded.Download, if (isDownloaded) stringResource(R.string.downloaded) else stringResource(R.string.download)) {
+                            if (isDownloaded) onDeleteDownload(song) else onStartDownload()
+                        }
+                        Spacer(Modifier.weight(1f))
+                        MelodicMiniActionButton(Icons.Rounded.MoreVert, stringResource(R.string.more)) { onOpenSongMenu(song) }
+                    }
+                    HorizontalDivider(Modifier.padding(top = 7.dp, bottom = 10.dp), thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f))
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = song.title,
-                        style = TextStyle(
-                            fontFamily = fontFamily,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 20.sp,
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (song.artist.isNotBlank()) {
-                        Text(
-                            text = song.artist,
-                            style = TextStyle(
-                                fontFamily = fontFamily,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                lineHeight = 17.sp,
-                            ),
-                            color = MELODIC_MINI_SUBTITLE_COLOR,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                Box(modifier = Modifier.size(MELODIC_MINI_ART_SIZE).clip(artShape).background(MELODIC_MINI_ART_FALLBACK_BG), contentAlignment = Alignment.Center) {
+                    if (artworkUrl != null) AsyncImage(model = artworkUrl, contentDescription = song.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(24.dp))
+                    if (isDownloaded) Box(modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(MELODIC_DOWNLOAD_BADGE_BG).border(1.dp, MELODIC_MINI_PLAYER_BG, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.downloaded), tint = MELODIC_MINI_PLAYER_BG, modifier = Modifier.size(12.dp))
                     }
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (controlsLocked) {
-                                onBlockedControl()
-                            } else {
-                                haptics.play(Haptic.SkipNext)
-                                onNext()
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(song.title, style = TextStyle(fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (song.artist.isNotBlank()) Text(song.artist, style = TextStyle(fontFamily = fontFamily, fontSize = 13.5.sp, fontWeight = FontWeight.Normal, lineHeight = 17.sp), color = MELODIC_MINI_SUBTITLE_COLOR, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IconButton(onClick = { if (controlsLocked) onBlockedControl() else { haptics.play(Haptic.SkipNext); onNext() } }, enabled = !controlsLocked, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.widget_next), tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f), modifier = Modifier.size(22.dp))
                             }
-                        },
-                        enabled = !controlsLocked,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = stringResource(R.string.widget_next),
-                            tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f),
-                            modifier = Modifier.size(22.dp),
-                        )
+                            Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(MELODIC_MINI_PLAY_BG).clickable(enabled = !controlsLocked || !isLoading) { if (controlsLocked) onBlockedControl() else { haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume); onPlayPause() } }, contentAlignment = Alignment.Center) {
+                                if (isLoading) CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(18.dp))
+                                else Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play), tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f), modifier = Modifier.size(24.dp))
+                            }
+                        }
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MELODIC_MINI_PLAY_BG)
-                            .clickable(enabled = !controlsLocked || !isLoading) {
-                                if (controlsLocked) {
-                                    onBlockedControl()
-                                } else {
-                                    haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                                    onPlayPause()
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = Color.White,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                                tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f),
-                                modifier = Modifier.size(24.dp),
-                            )
+                    Canvas(Modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape)) {
+                        drawRect(MELODIC_PROGRESS_TRACK_COLOR, Offset.Zero, size)
+                        if (durationMs > 0L) {
+                            val fraction = (playbackPosition.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                            if (fraction > 0f) drawRect(Color.White, Offset.Zero, Size(size.width * fraction, size.height))
                         }
                     }
                 }
             }
-
-            // Thin 2.5.dp progress bar driven in the draw phase from PlaybackPosition.
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .clip(CircleShape),
-            ) {
-                drawRect(
-                    color = MELODIC_PROGRESS_TRACK_COLOR,
-                    topLeft = Offset.Zero,
-                    size = size,
-                )
-                if (durationMs > 0L) {
-                    val fraction = (playbackPosition.positionMs.toFloat() / durationMs.toFloat())
-                        .coerceIn(0f, 1f)
-                    if (fraction > 0f) {
-                        drawRect(
-                            color = Color.White,
-                            topLeft = Offset.Zero,
-                            size = Size(width = size.width * fraction, height = size.height),
-                        )
-                    }
-                }
-            }
         }
+    }
+}
+
+@Composable
+private fun MelodicMiniActionButton(
+    icon: ImageVector,
+    description: String,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier.size(42.dp).clip(CircleShape)
+            .background(Color.White.copy(alpha = if (active) 0.16f else 0.08f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

@@ -58,6 +58,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.data.settings.LibrarySort
@@ -124,7 +127,6 @@ import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.ui.SearchSource
-import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.components.QueueActionNotice
 import com.music.bitchord.sharedui.resources.Res as SharedRes
@@ -748,6 +750,12 @@ internal data class BitChordChromeActions(
     val onExpandPlayer: () -> Unit,
     val onShowHostOnlyNotice: () -> Unit,
     val onActiveTabTap: () -> Unit = {},
+    val onToggleLike: (Song) -> Unit = {},
+    val likeStatusOf: (Song) -> LikeStatus = { LikeStatus.INDIFFERENT },
+    val onOpenSongMenu: (Song) -> Unit = {},
+    val onShareSong: (Song) -> Unit = {},
+    val onStartDownload: (List<Song>, DownloadTarget?) -> Unit = { _, _ -> },
+    val onDeleteDownload: (Song) -> Unit = {},
     val onNewPlaylist: () -> Unit = {},
     val onShowSpotifyImport: () -> Unit = {},
 )
@@ -1436,6 +1444,12 @@ internal fun BitChordChrome(
                 onBlockedControl = actions.onShowHostOnlyNotice,
                 onHeightChanged = { floatingBarsHeight.intValue = it },
                 onActiveTabTap = actions.onActiveTabTap,
+                onToggleLike = actions.onToggleLike,
+                likeStatusOf = actions.likeStatusOf,
+                onOpenSongMenu = actions.onOpenSongMenu,
+                onShareSong = actions.onShareSong,
+                onStartDownload = actions.onStartDownload,
+                onDeleteDownload = actions.onDeleteDownload,
             ),
             navBarScroll = state.navBarScroll,
             dock = state.activeDock,

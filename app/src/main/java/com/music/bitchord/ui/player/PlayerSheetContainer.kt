@@ -3,6 +3,9 @@ package com.music.bitchord.ui.player
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import kotlinx.coroutines.CompletableDeferred
 import com.music.bitchord.playback.QueueScreenUndo
@@ -16,10 +19,12 @@ import com.music.bitchord.ui.components.GlassNavBar
 import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueuePlaylistPicker
 import com.music.bitchord.ui.melodic.MelodicBottomChrome
+import com.music.bitchord.download.DownloadTarget
+import com.music.bitchord.data.model.LikeStatus
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.player.QueueBulkAction
-import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.PLAYER_SCRIM_ALPHA
 import com.music.bitchord.PlayerSheetShape
 import com.music.bitchord.SEEK_END_GUARD_MS
@@ -53,12 +58,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -88,11 +90,9 @@ import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.BrowseType
-import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
-import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.settings.AppSettings
@@ -211,6 +211,12 @@ data class BottomPlayerBarActions(
     val onBlockedControl: () -> Unit,
     val onHeightChanged: (Int) -> Unit,
     val onActiveTabTap: () -> Unit = {},
+    val onToggleLike: (Song) -> Unit = {},
+    val likeStatusOf: (Song) -> LikeStatus = { LikeStatus.INDIFFERENT },
+    val onOpenSongMenu: (Song) -> Unit = {},
+    val onShareSong: (Song) -> Unit = {},
+    val onStartDownload: (List<Song>, DownloadTarget?) -> Unit = { _, _ -> },
+    val onDeleteDownload: (Song) -> Unit = {},
 )
 
 @Composable
@@ -223,6 +229,12 @@ internal fun rememberBottomPlayerBarActions(
     onBlockedControl: () -> Unit,
     onHeightChanged: (Int) -> Unit,
     onActiveTabTap: () -> Unit = {},
+    onToggleLike: (Song) -> Unit = {},
+    likeStatusOf: (Song) -> LikeStatus = { LikeStatus.INDIFFERENT },
+    onOpenSongMenu: (Song) -> Unit = {},
+    onShareSong: (Song) -> Unit = {},
+    onStartDownload: (List<Song>, DownloadTarget?) -> Unit = { _, _ -> },
+    onDeleteDownload: (Song) -> Unit = {},
 ): BottomPlayerBarActions = remember(
     onTabSelected,
     onPlayPause,
@@ -232,6 +244,12 @@ internal fun rememberBottomPlayerBarActions(
     onBlockedControl,
     onHeightChanged,
     onActiveTabTap,
+    onToggleLike,
+    likeStatusOf,
+    onOpenSongMenu,
+    onShareSong,
+    onStartDownload,
+    onDeleteDownload,
 ) {
     BottomPlayerBarActions(
         onTabSelected = onTabSelected,
@@ -242,6 +260,12 @@ internal fun rememberBottomPlayerBarActions(
         onBlockedControl = onBlockedControl,
         onHeightChanged = onHeightChanged,
         onActiveTabTap = onActiveTabTap,
+        onToggleLike = onToggleLike,
+        likeStatusOf = likeStatusOf,
+        onOpenSongMenu = onOpenSongMenu,
+        onShareSong = onShareSong,
+        onStartDownload = onStartDownload,
+        onDeleteDownload = onDeleteDownload,
     )
 }
 
@@ -269,6 +293,12 @@ internal fun BottomPlayerBar(
                 queueNotice = state.queueNotice,
                 onTabSelected = actions.onTabSelected,
                 onActiveTabTap = actions.onActiveTabTap,
+                onToggleLike = actions.onToggleLike,
+                likeStatusOf = actions.likeStatusOf,
+                onOpenSongMenu = actions.onOpenSongMenu,
+                onShareSong = actions.onShareSong,
+                onStartDownload = actions.onStartDownload,
+                onDeleteDownload = actions.onDeleteDownload,
                 onPlayPause = actions.onPlayPause,
                 onNext = actions.onNext,
                 onPrevious = actions.onPrevious,
