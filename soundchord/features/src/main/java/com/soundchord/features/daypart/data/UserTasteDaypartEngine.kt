@@ -204,6 +204,8 @@ enum class UserGenre(val displayName: String, val searchTerms: String) {
             "pepe aguilar", "antonio aguilar", "marco antonio solís", "marco antonio solis", "los tigres del norte",
             "los bukis", "segundo rosero", "gerardo morán", "gerardo moran", "juanita burbano", "claudio vallejo",
             "paulina tamayo", "fausto miño", "chucho ponce", "hermanos miño naranjo", "gabriel arriaga",
+            "fuerza regida", "peso pluma", "natanael cano", "junior h", "grupo frontera",
+            "eslabon armado", "eslabón armado", "luis r conriquez", "tito double p", "gabito ballesteros",
         )
 
         private val BOLERO_BALADA_ARTISTS = listOf(
@@ -242,6 +244,9 @@ enum class UserGenre(val displayName: String, val searchTerms: String) {
             "ryan castro", "young miko", "blessd", "chencho", "nicky jam", "wisin",
             "yandel", "don omar", "arcangel", "sech", "manuel turizo", "camilo",
             "sebastian yatra", "jhayco", "trueno", "duki", "tiago pzk", "lit killah",
+            "daddy yankee", "jon z", "bryant myers", "de la ghetto", "ñengo flow", "nengo flow",
+            "tego calderon", "tego calderón", "farruko", "tainy", "alvaro diaz", "álvaro díaz",
+            "dei v", "omar courtz", "cris mj", "floyymenor",
         )
 
         private val RNB_ARTISTS = listOf(
@@ -256,6 +261,9 @@ enum class UserGenre(val displayName: String, val searchTerms: String) {
             "21 savage", "future", "metro boomin", "lil baby", "post malone", "asap rocky",
             "a\$ap rocky", "gunna", "lil uzi vert", "playboi carti", "jack harlow", "doja cat",
             "tyler, the creator", "mac miller", "juice wrld", "xxxtentacion", "cardi b",
+            "don toliver", "2 chainz", "lil wayne", "young thug", "yeat", "central cee",
+            "nicki minaj", "ken carson", "kodak black", "pop smoke", "lil durk", "nba youngboy",
+            "50 cent", "snoop dogg", "jay-z", "nas",
         )
 
         private val POP_ARTISTS = listOf(

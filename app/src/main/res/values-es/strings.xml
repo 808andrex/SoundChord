@@ -2013,6 +2013,8 @@
     <string name="melodic_from_your_library">Desde tu biblioteca</string>
     <string name="melodic_forgotten_favorites">Favoritos olvidados</string>
     <string name="melodic_latest_videos">Últimos videos</string>
+    <string name="melodic_save_to_library">Guardar en biblioteca</string>
+    <string name="melodic_saved_in_library">Guardada en biblioteca</string>
     <string name="liquid_glass_clarity_crystal">Cristalino</string>
     <string name="liquid_glass_clarity_balanced">Equilibrado</string>
     <string name="liquid_glass_clarity_frosted">Tintado</string>

@@ -78,6 +78,7 @@ import com.music.bitchord.ui.icons.BitChordIcons
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.MelodicFeaturedPlaylistCard
 import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.ShelfItem
@@ -361,6 +362,11 @@ fun HomeScreen(
     quickPicksItems: List<ShelfItem> = emptyList(),
     recommendedAlbumItems: List<ShelfItem> = emptyList(),
     latestVideoItems: List<ShelfItem> = emptyList(),
+    featuredPlaylists: List<MelodicFeaturedPlaylistCard> = emptyList(),
+    communityPlaylists: List<MelodicFeaturedPlaylistCard> = emptyList(),
+    savedPlaylistKeys: Set<String> = emptySet(),
+    onOpenFeaturedPlaylist: ((MelodicFeaturedPlaylistCard) -> Unit)? = null,
+    onToggleSaveFeaturedPlaylist: ((MelodicFeaturedPlaylistCard) -> Unit)? = null,
     libraryItems: List<ShelfItem> = emptyList(),
     favoriteSongs: List<Song> = emptyList(),
     onLibraryItemClick: ((ShelfItem) -> Unit)? = null,
@@ -404,6 +410,11 @@ fun HomeScreen(
             quickPicksItems = quickPicksItems,
             recommendedAlbumItems = recommendedAlbumItems,
             latestVideoItems = latestVideoItems,
+            featuredPlaylists = featuredPlaylists,
+            communityPlaylists = communityPlaylists,
+            savedPlaylistKeys = savedPlaylistKeys,
+            onOpenFeaturedPlaylist = onOpenFeaturedPlaylist,
+            onToggleSaveFeaturedPlaylist = onToggleSaveFeaturedPlaylist,
             libraryItems = libraryItems,
             favoriteSongs = favoriteSongs,
             onLibraryItemClick = onLibraryItemClick,

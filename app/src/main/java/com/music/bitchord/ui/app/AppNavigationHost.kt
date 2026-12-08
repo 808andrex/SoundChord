@@ -1979,6 +1979,9 @@ internal fun AppNavigationHost(
                     val melodicTrendingSongs by viewModel.melodicTrendingSongs.collectAsStateWithLifecycle()
                     val melodicRecommendedAlbums by viewModel.melodicRecommendedAlbums.collectAsStateWithLifecycle()
                     val melodicLatestVideos by viewModel.melodicLatestVideos.collectAsStateWithLifecycle()
+                    val melodicFeaturedPlaylists by viewModel.melodicFeaturedPlaylists.collectAsStateWithLifecycle()
+                    val melodicCommunityPlaylists by viewModel.melodicCommunityPlaylists.collectAsStateWithLifecycle()
+                    val melodicSavedPlaylistKeys by viewModel.melodicSavedPlaylistKeys.collectAsStateWithLifecycle()
                     val melodicMoodGenres = remember(states.exploreState) {
                         (states.exploreState as? UiState.Success)?.data?.flatMap { it.items }.orEmpty()
                     }
@@ -2063,6 +2066,19 @@ internal fun AppNavigationHost(
                         quickPicksItems = if (isMelodicDark) melodicQuickPicks else emptyList(),
                         recommendedAlbumItems = if (isMelodicDark) melodicRecommendedAlbums else emptyList(),
                         latestVideoItems = if (isMelodicDark) melodicLatestVideos else emptyList(),
+                        featuredPlaylists = if (isMelodicDark) melodicFeaturedPlaylists else emptyList(),
+                        communityPlaylists = if (isMelodicDark) melodicCommunityPlaylists else emptyList(),
+                        savedPlaylistKeys = if (isMelodicDark) melodicSavedPlaylistKeys else emptySet(),
+                        onOpenFeaturedPlaylist = { card ->
+                            viewModel.openDetail(
+                                browseId = card.browseId,
+                                title = card.title,
+                                subtitle = card.subtitle,
+                                thumbnailUrl = card.artworkUrl,
+                                type = BrowseType.PLAYLIST,
+                            )
+                        },
+                        onToggleSaveFeaturedPlaylist = viewModel::toggleFeaturedPlaylistLibrary,
                         libraryItems = melodicLibraryItems,
                         favoriteSongs = melodicFavoriteSongs,
                         onLibraryItemClick = onLibraryShelfClick,

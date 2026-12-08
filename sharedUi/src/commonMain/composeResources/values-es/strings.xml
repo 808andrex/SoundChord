@@ -382,6 +382,8 @@
     <string name="melodic_from_your_library">Desde tu biblioteca</string>
     <string name="melodic_forgotten_favorites">Favoritos olvidados</string>
     <string name="melodic_latest_videos">Últimos videos</string>
+    <string name="melodic_save_to_library">Guardar en biblioteca</string>
+    <string name="melodic_saved_in_library">Guardada en biblioteca</string>
     <string name="melodic_trending_songs">Canciones en tendencia</string>
     <string name="melodic_recommended_albums">Álbumes recomendados</string>
     <string name="melodic_moods_and_genres">Géneros y estados de ánimo</string>

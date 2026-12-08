@@ -40,13 +40,18 @@ import kotlin.coroutines.cancellation.CancellationException
 import com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX
 import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
+import com.music.bitchord.ui.app.UserArtistPoolResolver
 import com.soundchord.features.daypart.data.DaypartRepository
+import com.soundchord.features.daypart.data.UserGenre
+import com.soundchord.features.editorial.data.AppleMusicEditorialItem
 import com.soundchord.features.editorial.data.AppleMusicEditorialRepository
+import com.soundchord.features.editorial.data.EditorialItemKind
 import com.soundchord.features.editorial.data.AlbumRelatedDatabaseCache
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import com.soundchord.features.home.data.HomeHybridDatabaseCache
 import com.soundchord.features.stations.data.StationsForYouRepository
 import com.soundchord.features.playlists.data.PlaylistsForYouRepository
+import com.soundchord.features.playlistimport.data.AppleMusicPlaylist
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistClient
 import com.soundchord.features.playlistimport.data.AppleMusicPlaylistRepository
 import com.music.bitchord.ui.screens.NativeHomeShelvesHolder
@@ -76,6 +81,7 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.MelodicFeaturedPlaylistCard
 import com.music.bitchord.data.model.deduplicatePreferExplicit
 import com.music.bitchord.data.model.isOfficialMusicVideoItem
 import com.music.bitchord.data.model.isOfficialQuickPickSong
@@ -197,6 +203,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _melodicLatestVideos = MutableStateFlow<List<ShelfItem>>(emptyList())
     val melodicLatestVideos: StateFlow<List<ShelfItem>> = _melodicLatestVideos.asStateFlow()
     private var melodicLatestVideosJob: Job? = null
+
+    private val _melodicFeaturedPlaylists = MutableStateFlow<List<MelodicFeaturedPlaylistCard>>(emptyList())
+    val melodicFeaturedPlaylists: StateFlow<List<MelodicFeaturedPlaylistCard>> = _melodicFeaturedPlaylists.asStateFlow()
+    private var melodicFeaturedJob: Job? = null
+
+    private val _melodicCommunityPlaylists = MutableStateFlow<List<MelodicFeaturedPlaylistCard>>(emptyList())
+    val melodicCommunityPlaylists: StateFlow<List<MelodicFeaturedPlaylistCard>> = _melodicCommunityPlaylists.asStateFlow()
+    private var melodicCommunityJob: Job? = null
+
+    private val _melodicSavedOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
 
     /**
      * Token for the next page of Home shelves; null once there's nothing
@@ -1764,6 +1780,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The account's own playlists, for the picker and the library tab. */
     private val _playlists = MutableStateFlow<List<UserPlaylist>>(emptyList())
     val playlists: StateFlow<List<UserPlaylist>> = _playlists.asStateFlow()
+    val melodicSavedPlaylistKeys: StateFlow<Set<String>> = combine(
+        _playlists,
+        _library,
+        LocalPlaylistStore.playlists,
+        _releaseLibrary,
+        _melodicSavedOverrides,
+    ) { remotePlaylists, libraryState, localPlaylists, releaseLib, overrides ->
+        buildSet {
+            remotePlaylists.forEach { p ->
+                add(p.browseId)
+                add(normalizedPlaylistId(p.playlistId))
+                PlaylistMotionStore.getApplePlaylistId(p.browseId)?.let(::add)
+                PlaylistMotionStore.getApplePlaylistId(p.playlistId)?.let(::add)
+            }
+            (libraryState as? UiState.Success)?.data?.shelves.orEmpty()
+                .flatMap { it.items }
+                .forEach { item ->
+                    item.browseId?.let { bId ->
+                        add(bId)
+                        add(normalizedPlaylistId(bId))
+                        PlaylistMotionStore.getApplePlaylistId(bId)?.let(::add)
+                    }
+                }
+            localPlaylists.forEach { local ->
+                add(local.id)
+                add(local.browseId)
+                local.applePlaylistId?.let(::add)
+            }
+            releaseLib.forEach { (bId, state) ->
+                if (state.saved) {
+                    add(bId)
+                    add(normalizedPlaylistId(bId))
+                    add(normalizedPlaylistId(state.playlistId))
+                }
+            }
+            overrides.forEach { (key, saved) ->
+                if (saved) add(key) else remove(key)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     /** Newly created playlists stay visible while YouTube's library feed catches up. */
     private val pendingCreatedPlaylists = linkedMapOf<String, UserPlaylist>()
     /** Suppresses stale feed rows until a later remote read confirms deletion. */
@@ -3235,6 +3291,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _melodicTrendingSongs.value = emptyList()
             _melodicRecommendedAlbums.value = emptyList()
             _melodicLatestVideos.value = emptyList()
+            _melodicFeaturedPlaylists.value = emptyList()
+            _melodicCommunityPlaylists.value = emptyList()
+            _melodicSavedOverrides.value = emptyMap()
         }
         val accountKey = DaypartRepository.resolveAccountHash(identity)
         val generation = homeLoadGeneration.incrementAndGet()
@@ -3303,6 +3362,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             excludeBrowseIds = newReleaseBrowseIds,
                         )
                         refreshMelodicLatestVideos(homeShelves = feed.shelves)
+                        refreshMelodicFeaturedPlaylists(homeShelves = feed.shelves)
+                        refreshMelodicCommunityPlaylists(homeShelves = feed.shelves)
 
                         // Proactively resolve up to 2 Home continuation pages so "Mixes de canciones"
                         // (4×4) and lower native shelves arrive reliably without manual reload or scrolling.
@@ -3847,6 +3908,731 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     lower.contains("ultimos videos") || lower.contains("music video")
                 if (isVideos) {
                     _expandedShowAllShelf.value = currentShowAll.copy(items = videos, layout = ShelfLayout.VIDEO)
+                }
+            }
+        }
+    }
+
+    private fun Song.toMelodicPreviewShelfItem(fallbackCoverUrl: String? = null): ShelfItem =
+        ShelfItem(
+            title = title,
+            subtitle = artist,
+            thumbnailUrl = thumbnailUrl ?: fallbackCoverUrl,
+            videoId = videoId,
+            browseId = albumId,
+            isVideo = false,
+            isExplicit = isExplicit == true,
+            isOfficialAudio = isOfficialAudio,
+            artistId = artistId,
+            durationText = durationText,
+        )
+
+    private fun canonicalEditorialTitleKey(title: String): String {
+        val nfd = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return when (nfd) {
+            "today s hits", "todays hits", "exitos de hoy" -> "flagship_todays_hits"
+            "new music daily", "lo nuevo de hoy" -> "flagship_new_music_daily"
+            else -> nfd
+        }
+    }
+
+    private fun melodicFlagshipTermsForGenre(genre: UserGenre, isSpanish: Boolean): List<String> = when (genre) {
+        UserGenre.HIPHOP -> listOf("Rap Life", "Trap Kingz", "The Plug", "Hip-Hop Hits", "Bars", "No Cap", "808s")
+        UserGenre.URBANO -> listOf("¡Dale Play!", "Dale Reggaetón", "Fuego", "La Fórmula", "Perreo", "Puro Reggaetón", "Urbano Latino", "Vibras")
+        UserGenre.RNB -> listOf("R&B Now", "Mood.", "After Hours", "Brown Sugar", "Vibe Check", "Slow Jams")
+        UserGenre.POP -> listOf("A-List Pop", "Future Hits", "Superbloom", "Pop Hits", "Pop Latino")
+        UserGenre.LATIN_POP -> listOf("Pop Latino", "¡Dale Play!", "Baladas Pop", "Vibras", "Éxitos Latinos")
+        UserGenre.REGIONAL_POPULAR -> listOf("La Oficial", "Corridos Tumbados", "Música Mexicana", "Puro Corrido", "Música Popular", "Éxitos de Cantina")
+        UserGenre.CUMBIA -> listOf("Cumbia colombiana", "Fiesta Tropical", "Pura Cumbia", "¡Dale Play!")
+        UserGenre.SALSA -> listOf("Salsa clásica", "Salsa sensual", "Salsa Dura", "¡Dale Play!")
+        UserGenre.VALLENATO -> listOf("Vallenato clásico", "Vallenato de oro", "Parranda Vallenata")
+        UserGenre.BOLERO_BALADA -> listOf("Boleros del recuerdo", "Baladas románticas", "Clásicos románticos")
+        UserGenre.ROCK_EN_ESPANOL -> listOf("Rock en español", "Rock en tu idioma", "Rock latino", "Alternativo latino")
+        UserGenre.INDIE_ROCK -> listOf("Alt CTRL", "Indie Anthems", "New in Alternative", "New in Rock", "Breaking Alternative")
+        UserGenre.ELECTRONIC -> listOf("danceXL", "Club Room", "New in Dance", "House Nation", "Electronic Hits")
+        UserGenre.LATIN -> listOf("¡Dale Play!", "Fuego", "Vibras", "Dale Reggaetón", "Fiesta Latina")
+        UserGenre.DEFAULT -> if (isSpanish) {
+            listOf("¡Dale Play!", "Dale Reggaetón", "Rap Life", "R&B Now", "A-List Pop", "Fuego")
+        } else {
+            listOf("Rap Life", "R&B Now", "A-List Pop", "¡Dale Play!", "Alt CTRL", "danceXL")
+        }
+    }
+
+    private fun isValidMelodicFlagshipPlaylist(
+        item: AppleMusicEditorialItem,
+        allowDecadeClassics: Boolean,
+    ): Boolean {
+        if (item.kind != EditorialItemKind.PLAYLIST) return false
+        if (!AppleMusicEditorialRepository.isValidArtworkUrl(item.thumbnailUrl)) return false
+        if (AppleMusicEditorialRepository.isFitnessItem(item) || AppleMusicEditorialRepository.isHolidayItem(item)) {
+            return false
+        }
+        if (!PlaylistsForYouRepository.isStrictlyValidAppleMusicPlaylist(
+                title = item.title,
+                subtitle = item.subtitle,
+                idOrBrowseId = item.id,
+                thumbnailUrl = item.thumbnailUrl,
+                userRealArtists = emptyList(),
+                curatorName = item.subtitle,
+            )
+        ) {
+            return false
+        }
+        val combined = "${item.title} ${item.subtitle}".lowercase(Locale.ROOT)
+        val excludedNoise = listOf(
+            "top 100", "top 25", "city chart", "spatial audio", "audio espacial",
+            "driving", "para manejar", "roadhouse", "sleep", "dormir",
+            "study", "estudiar", "focus", "concentra", "replay", "dj mix",
+            "mix vol", "radio", "setlist", "deep cuts", "commentary",
+            "comentario", "track by track", "videoclip", "blues",
+        )
+        if (excludedNoise.any { combined.contains(it) }) return false
+        if (!allowDecadeClassics) {
+            val decadeRegex = Regex(
+                """\b(19\d0s?|20[01]\d|(?:é|e)xitos de (?:19|20[01])\d|hits of (?:19|20[01])\d|'[789]0s)\b""",
+                RegexOption.IGNORE_CASE,
+            )
+            if (decadeRegex.containsMatchIn(item.title)) return false
+        }
+        return true
+    }
+
+    private suspend fun resolveMelodicUserGenres(homeShelves: List<HomeShelf>): List<UserGenre> {
+        val baseArtists = UserArtistPoolResolver.resolveUserRealArtists(
+            historyState = _history.value,
+            libraryState = _library.value,
+            savedCollections = emptyMap(),
+            topPicks = null,
+            homeShelves = homeShelves,
+        )
+        val extraHistoryArtists = if (_signedIn.value && _history.value !is UiState.Success) {
+            withTimeoutOrNull(4_000L) { YtMusicRepository.recentHistory() }
+                ?.getOrNull()
+                .orEmpty()
+                .mapNotNull { it.artist.takeIf(String::isNotBlank) }
+        } else {
+            emptyList()
+        }
+        val orderedArtists = (extraHistoryArtists + baseArtists).distinct()
+        val keywords = UserArtistPoolResolver.resolveUserGenreKeywords(
+            historyState = _history.value,
+            libraryState = _library.value,
+            homeShelves = homeShelves,
+        )
+        val scores = mutableMapOf<UserGenre, Int>()
+        orderedArtists.forEachIndexed { idx, rawArtist ->
+            val weight = maxOf(1, 10 - idx / 3)
+            val direct = UserGenre.fromArtist(rawArtist)
+            if (direct != null && direct != UserGenre.DEFAULT) {
+                scores[direct] = (scores[direct] ?: 0) + weight
+            } else {
+                rawArtist.split(Regex("\\s*(?:,|&|\\bft\\.?|\\bfeat\\.?|/)\\s*", RegexOption.IGNORE_CASE))
+                    .asSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .forEach { part ->
+                        val g = UserGenre.fromArtist(part)
+                        if (g != null && g != UserGenre.DEFAULT) {
+                            scores[g] = (scores[g] ?: 0) + weight
+                        }
+                    }
+            }
+        }
+        keywords.forEach { kw ->
+            val g = UserGenre.detectGenreFromKeyword(kw)
+            if (g != null && g != UserGenre.DEFAULT) {
+                scores[g] = (scores[g] ?: 0) + 1
+            }
+        }
+        return scores.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(3)
+            .ifEmpty { listOf(UserGenre.DEFAULT) }
+    }
+
+    private suspend fun resolveApplePlaylistPreviewTracks(
+        applePlaylist: AppleMusicPlaylist,
+        targetCount: Int = 5,
+        trackGate: Semaphore,
+    ): List<ShelfItem> = coroutineScope {
+        val candidateTracks = applePlaylist.tracks.take(15)
+        if (candidateTracks.isEmpty()) return@coroutineScope emptyList()
+
+        val initialBatch = candidateTracks.take(targetCount)
+        val initialResolved = initialBatch.map { track ->
+            async(Dispatchers.IO) {
+                trackGate.withPermit {
+                    val song = withTimeoutOrNull(10_000L) {
+                        runCatching { AppleMusicPlaylistRepository.resolveTrack(track) }.getOrNull()
+                    } ?: return@withPermit null
+                    song.toMelodicPreviewShelfItem(fallbackCoverUrl = track.coverUrl)
+                }
+            }
+        }.awaitAll().filterNotNull()
+
+        val seenVideoIds = LinkedHashSet<String>()
+        val result = ArrayList<ShelfItem>(targetCount)
+        initialResolved.forEach { item ->
+            val key = item.videoId ?: "${item.title}:${item.subtitle}"
+            if (seenVideoIds.add(key)) result.add(item)
+        }
+
+        if (result.size < targetCount && candidateTracks.size > targetCount) {
+            val extraResolved = candidateTracks.drop(targetCount).map { track ->
+                async(Dispatchers.IO) {
+                    trackGate.withPermit {
+                        val song = withTimeoutOrNull(10_000L) {
+                            runCatching { AppleMusicPlaylistRepository.resolveTrack(track) }.getOrNull()
+                        } ?: return@withPermit null
+                        song.toMelodicPreviewShelfItem(fallbackCoverUrl = track.coverUrl)
+                    }
+                }
+            }.awaitAll().filterNotNull()
+
+            for (item in extraResolved) {
+                val key = item.videoId ?: "${item.title}:${item.subtitle}"
+                if (seenVideoIds.add(key)) {
+                    result.add(item)
+                    if (result.size >= targetCount) break
+                }
+            }
+        }
+        result.take(targetCount)
+    }
+
+    private suspend fun resolveMelodicFeaturedCandidate(
+        item: AppleMusicEditorialItem,
+        playlistGate: Semaphore,
+        trackGate: Semaphore,
+    ): MelodicFeaturedPlaylistCard? {
+        val art = item.thumbnailUrl ?: return null
+        val browseId = "$APPLE_MUSIC_PAGE_PREFIX${item.storefront}:${item.id}"
+        val cachedEntry = applePlaylistCache[browseId]
+        if (cachedEntry != null && cachedEntry.songs.size >= 5) {
+            return MelodicFeaturedPlaylistCard(
+                browseId = browseId,
+                title = cachedEntry.name.ifBlank { item.title },
+                subtitle = cachedEntry.curator.ifBlank { item.subtitle }.ifBlank { "Apple Music" },
+                artworkUrl = cachedEntry.coverUrl ?: art,
+                tracks = cachedEntry.songs.take(5).map { it.toMelodicPreviewShelfItem() },
+            )
+        }
+
+        val applePlaylist = playlistGate.withPermit {
+            withTimeoutOrNull(12_000L) {
+                runCatching {
+                    AppleMusicPlaylistClient.fetchPlaylist(
+                        storefront = item.storefront,
+                        playlistId = item.id,
+                        maxTracks = 15,
+                    )
+                }.getOrNull()
+            }
+        } ?: return null
+
+        val curator = applePlaylist.curator.ifBlank { item.subtitle }.ifBlank { "Apple Music" }
+        val coverUrl = applePlaylist.coverUrl ?: art
+        PlaylistMotionStore.setEntry(
+            playlistIdOrBrowseId = browseId,
+            motionVideoUrl = applePlaylist.motionVideoUrl,
+            coverUrl = coverUrl,
+            applePlaylistId = item.id,
+            storefront = item.storefront,
+            description = applePlaylist.description,
+            author = curator,
+        )
+        PlaylistMotionStore.setEntry(
+            playlistIdOrBrowseId = item.id,
+            motionVideoUrl = applePlaylist.motionVideoUrl,
+            coverUrl = coverUrl,
+            applePlaylistId = item.id,
+            storefront = item.storefront,
+            description = applePlaylist.description,
+            author = curator,
+        )
+
+        val previewTracks = resolveApplePlaylistPreviewTracks(
+            applePlaylist = applePlaylist,
+            targetCount = 5,
+            trackGate = trackGate,
+        )
+        return MelodicFeaturedPlaylistCard(
+            browseId = browseId,
+            title = applePlaylist.name.ifBlank { item.title },
+            subtitle = curator,
+            artworkUrl = coverUrl,
+            tracks = previewTracks,
+        )
+    }
+
+    fun refreshMelodicFeaturedPlaylists(homeShelves: List<HomeShelf> = emptyList()) {
+        val identity = listenerKey()
+        melodicFeaturedJob?.cancel()
+        melodicFeaturedJob = viewModelScope.launch {
+            val topGenres = resolveMelodicUserGenres(homeShelves)
+            val allowDecadeClassics = UserGenre.BOLERO_BALADA in topGenres || UserGenre.ROCK_EN_ESPANOL in topGenres
+            val storefront = AppleMusicEditorialRepository.defaultStorefront()
+            val isSpanish = Locale.getDefault().language == "es"
+
+            val universalTerms = if (isSpanish) {
+                listOf("Éxitos de hoy", "Lo nuevo de hoy", "Today's Hits", "New Music Daily", "A-List Pop")
+            } else {
+                listOf("Today's Hits", "New Music Daily", "A-List Pop", "Superbloom", "Future Hits")
+            }
+
+            val perGenreTerms = topGenres.map { melodicFlagshipTermsForGenre(it, isSpanish) }
+            val interleavedTasteTerms = LinkedHashSet<String>()
+            val maxPerGenre = perGenreTerms.maxOfOrNull { it.size } ?: 0
+            for (i in 0 until maxPerGenre) {
+                for (terms in perGenreTerms) {
+                    terms.getOrNull(i)?.let(interleavedTasteTerms::add)
+                    if (interleavedTasteTerms.size >= 10) break
+                }
+                if (interleavedTasteTerms.size >= 10) break
+            }
+            val tasteTerms = interleavedTasteTerms.toList()
+
+            val searchGate = Semaphore(4)
+            suspend fun searchTermBatch(terms: List<String>): List<AppleMusicEditorialItem> = coroutineScope {
+                terms.map { term ->
+                    async(Dispatchers.IO) {
+                        val hits = searchGate.withPermit {
+                            withTimeoutOrNull(8_000L) {
+                                runCatching {
+                                    AppleMusicEditorialRepository.searchPlaylists(
+                                        query = term,
+                                        limit = 4,
+                                        storefront = storefront,
+                                        excludeFitness = true,
+                                    )
+                                }.getOrDefault(emptyList())
+                            }.orEmpty()
+                        }
+                        val normTerm = canonicalEditorialTitleKey(term)
+                        hits.filter { isValidMelodicFlagshipPlaylist(it, allowDecadeClassics) }
+                            .sortedByDescending { candidate ->
+                                val candKey = canonicalEditorialTitleKey(candidate.title)
+                                when {
+                                    candKey == normTerm -> 3
+                                    candKey.contains(normTerm) || normTerm.contains(candKey) -> 2
+                                    else -> 1
+                                }
+                            }
+                            .take(2)
+                    }
+                }.awaitAll().flatten()
+            }
+
+            val (universalRaw, tasteRaw) = coroutineScope {
+                val uDef = async { searchTermBatch(universalTerms) }
+                val tDef = async { searchTermBatch(tasteTerms) }
+                uDef.await() to tDef.await()
+            }
+
+            val seenIds = HashSet<String>()
+            val seenTitleKeys = HashSet<String>()
+            fun collectDistinct(source: List<AppleMusicEditorialItem>): List<AppleMusicEditorialItem> =
+                buildList {
+                    source.forEach { item ->
+                        val titleKey = canonicalEditorialTitleKey(item.title)
+                        if (seenIds.add(item.id) && seenTitleKeys.add(titleKey)) {
+                            add(item)
+                        }
+                    }
+                }
+
+            var universalPool = collectDistinct(universalRaw)
+            var tastePool = collectDistinct(tasteRaw)
+
+            if (universalPool.isEmpty() && tastePool.isEmpty()) {
+                val feed = AppleMusicEditorialRepository.editorialFeedFlow.value.takeIf {
+                    it.updatedPlaylists.isNotEmpty() || it.heroItems.isNotEmpty()
+                } ?: withTimeoutOrNull(10_000L) {
+                    AppleMusicEditorialRepository.getEditorialFeed()
+                }
+                if (feed != null) {
+                    universalPool = collectDistinct(
+                        (feed.updatedPlaylists + feed.heroItems)
+                            .filter { isValidMelodicFlagshipPlaylist(it, allowDecadeClassics) },
+                    )
+                }
+            }
+
+            if ((universalPool.isEmpty() && tastePool.isEmpty()) || identity != listenerKey()) return@launch
+
+            val epochDay = LocalDate.now().toEpochDay()
+            fun rotateDaily(pool: List<AppleMusicEditorialItem>, salt: Long, countHint: Int): List<AppleMusicEditorialItem> {
+                if (pool.isEmpty()) return emptyList()
+                val sorted = pool.sortedBy { it.id }
+                val yesterdayIds = if (sorted.size >= countHint * 2) {
+                    sorted.shuffled(java.util.Random((epochDay - 1L) + salt))
+                        .take(countHint)
+                        .mapTo(HashSet()) { it.id }
+                } else {
+                    emptySet()
+                }
+                val todayShuffled = sorted.shuffled(java.util.Random(epochDay + salt))
+                val fresh = todayShuffled.filterNot { it.id in yesterdayIds }
+                val reused = todayShuffled.filter { it.id in yesterdayIds }
+                return fresh + reused
+            }
+
+            val rotatedUniversal = rotateDaily(universalPool, salt = 0L, countHint = 2)
+            val rotatedTaste = rotateDaily(tastePool, salt = 31L, countHint = 4)
+
+            val universalDesired = if (rotatedTaste.size >= 4) 1 else 2
+            val primaryFive = ArrayList<AppleMusicEditorialItem>(5)
+            primaryFive.addAll(rotatedUniversal.take(universalDesired))
+            primaryFive.addAll(rotatedTaste.take(5 - primaryFive.size))
+            if (primaryFive.size < 5) {
+                (rotatedUniversal.drop(universalDesired) + rotatedTaste).forEach { candidate ->
+                    if (primaryFive.size < 5 && primaryFive.none { it.id == candidate.id }) {
+                        primaryFive.add(candidate)
+                    }
+                }
+            }
+            if (primaryFive.isEmpty() || identity != listenerKey()) return@launch
+
+            val backups = (rotatedTaste + rotatedUniversal)
+                .filter { cand -> primaryFive.none { it.id == cand.id } }
+                .distinctBy { it.id }
+                .take(5)
+            val orderedCandidates = primaryFive + backups
+
+            val initialCards = primaryFive.mapNotNull { item ->
+                val art = item.thumbnailUrl ?: return@mapNotNull null
+                val browseId = "$APPLE_MUSIC_PAGE_PREFIX${item.storefront}:${item.id}"
+                val cachedEntry = applePlaylistCache[browseId]
+                val cachedTracks = cachedEntry?.songs
+                    .orEmpty()
+                    .take(5)
+                    .map { it.toMelodicPreviewShelfItem() }
+                MelodicFeaturedPlaylistCard(
+                    browseId = browseId,
+                    title = cachedEntry?.name?.ifBlank { item.title } ?: item.title,
+                    subtitle = cachedEntry?.curator?.ifBlank { item.subtitle } ?: item.subtitle.ifBlank { "Apple Music" },
+                    artworkUrl = cachedEntry?.coverUrl ?: art,
+                    tracks = cachedTracks,
+                )
+            }
+            if (initialCards.isEmpty() || identity != listenerKey()) return@launch
+            _melodicFeaturedPlaylists.value = initialCards
+
+            val playlistGate = Semaphore(4)
+            val trackGate = Semaphore(8)
+            val primaryResolved = coroutineScope {
+                primaryFive.map { item ->
+                    async(Dispatchers.IO) {
+                        resolveMelodicFeaturedCandidate(item, playlistGate, trackGate)
+                    }
+                }.awaitAll().filterNotNull()
+            }
+
+            val fullCards = ArrayList<MelodicFeaturedPlaylistCard>(5)
+            val partialCards = ArrayList<MelodicFeaturedPlaylistCard>(5)
+            primaryResolved.forEach { card ->
+                if (card.tracks.size >= 5) fullCards.add(card) else partialCards.add(card)
+            }
+
+            if (fullCards.size < 5 && orderedCandidates.size > 5) {
+                val backupResolved = coroutineScope {
+                    orderedCandidates.drop(5).map { item ->
+                        async(Dispatchers.IO) {
+                            resolveMelodicFeaturedCandidate(item, playlistGate, trackGate)
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                backupResolved.forEach { card ->
+                    if (card.tracks.size >= 5) {
+                        if (fullCards.size < 5) fullCards.add(card)
+                    } else {
+                        partialCards.add(card)
+                    }
+                }
+            }
+
+            val finalCards = if (fullCards.size >= 5) {
+                fullCards.take(5)
+            } else {
+                (fullCards + partialCards.sortedByDescending { it.tracks.size }).take(5)
+            }
+
+            if (identity == listenerKey() && finalCards.isNotEmpty()) {
+                _melodicFeaturedPlaylists.value = finalCards
+            }
+        }
+    }
+
+    fun refreshMelodicCommunityPlaylists(homeShelves: List<HomeShelf> = emptyList()) {
+        val identity = listenerKey()
+        melodicCommunityJob?.cancel()
+        melodicCommunityJob = viewModelScope.launch {
+            val rawPlaylists = withTimeoutOrNull(14_000L) {
+                YtMusicRepository.communityPlaylists(homeShelves = homeShelves, targetCount = 10)
+            }?.getOrNull().orEmpty()
+            if (rawPlaylists.isEmpty() || identity != listenerKey()) return@launch
+
+            val candidateCards = rawPlaylists.mapNotNull { item ->
+                val browseId = item.browseId ?: return@mapNotNull null
+                val art = item.thumbnailUrl ?: return@mapNotNull null
+                MelodicFeaturedPlaylistCard(
+                    browseId = browseId,
+                    title = item.title,
+                    subtitle = item.subtitle.ifBlank { "YouTube Music" },
+                    artworkUrl = art,
+                    tracks = emptyList(),
+                )
+            }
+            if (candidateCards.isEmpty() || identity != listenerKey()) return@launch
+            _melodicCommunityPlaylists.value = candidateCards.take(5)
+
+            val gate = Semaphore(4)
+            suspend fun resolveCommunityBatch(batch: List<MelodicFeaturedPlaylistCard>): List<MelodicFeaturedPlaylistCard> =
+                coroutineScope {
+                    batch.map { card ->
+                        async(Dispatchers.IO) {
+                            val songs = gate.withPermit {
+                                withTimeoutOrNull(10_000L) {
+                                    YtMusicRepository.browseSongs(card.browseId).getOrNull()?.songs
+                                }.orEmpty()
+                            }
+                            val firstFive = songs
+                                .filter { !it.isVideo && !it.thumbnailUrl.isNullOrBlank() }
+                                .distinctBy { it.videoId }
+                                .take(5)
+                                .map { it.toMelodicPreviewShelfItem() }
+                            card.copy(tracks = firstFive)
+                        }
+                    }.awaitAll()
+                }
+
+            val primaryResolved = resolveCommunityBatch(candidateCards.take(5))
+            val fullCards = ArrayList<MelodicFeaturedPlaylistCard>(5)
+            val partialCards = ArrayList<MelodicFeaturedPlaylistCard>(5)
+            primaryResolved.forEach { card ->
+                if (card.tracks.size >= 5) fullCards.add(card) else partialCards.add(card)
+            }
+
+            if (fullCards.size < 5 && candidateCards.size > 5) {
+                val backupResolved = resolveCommunityBatch(candidateCards.drop(5))
+                backupResolved.forEach { card ->
+                    if (card.tracks.size >= 5) {
+                        if (fullCards.size < 5) fullCards.add(card)
+                    } else {
+                        partialCards.add(card)
+                    }
+                }
+            }
+
+            val finalCards = if (fullCards.size >= 5) {
+                fullCards.take(5)
+            } else {
+                (fullCards + partialCards.sortedByDescending { it.tracks.size }).take(5)
+            }
+
+            if (identity == listenerKey() && finalCards.isNotEmpty()) {
+                _melodicCommunityPlaylists.value = finalCards
+            }
+        }
+    }
+
+    fun toggleFeaturedPlaylistLibrary(card: MelodicFeaturedPlaylistCard) {
+        val browseId = card.browseId
+        if (browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX)) {
+            val raw = browseId.removePrefix(APPLE_MUSIC_PAGE_PREFIX)
+            val storefront = PlaylistMotionStore.getStorefront(browseId)
+                ?: if (raw.contains(":")) raw.substringBefore(":") else "us"
+            val appleId = PlaylistMotionStore.getApplePlaylistId(browseId)
+                ?: if (raw.contains(":")) raw.substringAfter(":") else raw
+            val currentKeys = melodicSavedPlaylistKeys.value
+            val currentlySaved = browseId in currentKeys || appleId in currentKeys
+            val target = !currentlySaved
+
+            _melodicSavedOverrides.value = _melodicSavedOverrides.value +
+                (browseId to target) + (appleId to target)
+
+            if (target) {
+                val curator = PlaylistMotionStore.getAuthor(browseId)
+                    ?: PlaylistMotionStore.getAuthor(appleId)
+                    ?: card.subtitle.ifBlank { "Apple Music" }
+                val motionUrl = PlaylistMotionStore.getMotionVideoUrl(browseId)
+                val coverUrl = PlaylistMotionStore.getCoverUrl(browseId) ?: card.artworkUrl
+                val description = PlaylistMotionStore.getDescription(browseId)
+
+                PlaylistMotionStore.setEntry(
+                    playlistIdOrBrowseId = browseId,
+                    motionVideoUrl = motionUrl,
+                    coverUrl = coverUrl,
+                    applePlaylistId = appleId,
+                    storefront = storefront,
+                    description = description,
+                    author = curator,
+                )
+                PlaylistMotionStore.setEntry(
+                    playlistIdOrBrowseId = appleId,
+                    motionVideoUrl = motionUrl,
+                    coverUrl = coverUrl,
+                    applePlaylistId = appleId,
+                    storefront = storefront,
+                    description = description,
+                    author = curator,
+                )
+
+                val cachedSongs = applePlaylistCache[browseId]?.songs.orEmpty()
+                val seedSongs = if (cachedSongs.isNotEmpty()) {
+                    cachedSongs
+                } else {
+                    card.tracks.mapNotNull { t ->
+                        val vid = t.videoId ?: return@mapNotNull null
+                        Song(
+                            videoId = vid,
+                            title = t.title,
+                            artist = t.subtitle,
+                            thumbnailUrl = t.thumbnailUrl,
+                            durationText = t.durationText,
+                            artistId = t.artistId,
+                            albumId = t.browseId,
+                            isExplicit = t.isExplicit,
+                            isOfficialAudio = t.isOfficialAudio,
+                        )
+                    }
+                }
+                if (seedSongs.isNotEmpty()) {
+                    applePlaylistLatestSongs[appleId] = seedSongs
+                }
+
+                createPlaylistWithVideoIds(
+                    title = card.title,
+                    privacy = PlaylistPrivacy.PRIVATE,
+                    videoIds = seedSongs.map { it.videoId },
+                    songs = seedSongs,
+                    motionVideoUrl = motionUrl,
+                    coverUrl = coverUrl,
+                    applePlaylistId = appleId,
+                    storefront = storefront,
+                    description = description,
+                    author = curator,
+                ) { createdBrowseId, _, _ ->
+                    applePlaylistLatestSongs[appleId]?.let { latest ->
+                        syncSavedApplePlaylistTracks(appleId, latest)
+                    }
+                    createdBrowseId?.let { cId ->
+                        com.music.bitchord.data.LibraryRecentsStore.recordAdded(
+                            ids = listOf(browseId, appleId, cId),
+                            title = card.title,
+                        )
+                        PlaylistMotionStore.setEntry(
+                            playlistIdOrBrowseId = cId,
+                            motionVideoUrl = motionUrl,
+                            coverUrl = coverUrl,
+                            applePlaylistId = appleId,
+                            storefront = storefront,
+                            description = description,
+                            author = curator,
+                        )
+                    }
+                    viewModelScope.launch(Dispatchers.Main) {
+                        android.widget.Toast.makeText(getApplication(), R.string.playlist_added_to_library, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                if (cachedSongs.isEmpty()) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        val applePlaylist = runCatching {
+                            AppleMusicPlaylistClient.fetchPlaylist(storefront, appleId)
+                        }.getOrNull() ?: return@launch
+                        val (matchedSongs, _) = runCatching {
+                            AppleMusicPlaylistRepository.resolveAndMatchTracksProgressive(
+                                tracks = applePlaylist.tracks,
+                                initialBatchSize = 20,
+                                concurrency = 8,
+                                onInitialBatchReady = { batch ->
+                                    if (batch.isNotEmpty()) {
+                                        syncSavedApplePlaylistTracks(appleId, batch)
+                                    }
+                                },
+                                onProgressiveUpdate = { latest ->
+                                    if (latest.isNotEmpty()) {
+                                        syncSavedApplePlaylistTracks(appleId, latest)
+                                    }
+                                },
+                            )
+                        }.getOrDefault(emptyList<Song>() to emptyList())
+                        if (matchedSongs.isNotEmpty()) {
+                            syncSavedApplePlaylistTracks(appleId, matchedSongs, complete = true)
+                        }
+                    }
+                }
+            } else {
+                val local = LocalPlaylistStore.playlists.value.firstOrNull { it.applePlaylistId == appleId }
+                if (local != null) {
+                    LocalPlaylistStore.deletePlaylist(local.id)
+                }
+                val remote = _playlists.value.firstOrNull {
+                    PlaylistMotionStore.getApplePlaylistId(it.browseId) == appleId ||
+                        PlaylistMotionStore.getApplePlaylistId(it.playlistId) == appleId
+                }
+                com.music.bitchord.data.LibraryRecentsStore.remove(
+                    ids = listOfNotNull(browseId, appleId, local?.browseId, local?.id, remote?.browseId, remote?.playlistId),
+                    title = card.title,
+                )
+                if (remote != null) {
+                    deletePlaylist(remote)
+                }
+                viewModelScope.launch(Dispatchers.Main) {
+                    android.widget.Toast.makeText(getApplication(), R.string.playlist_removed_from_library, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+
+        if (!requireSignIn()) return
+        val norm = normalizedPlaylistId(browseId)
+        val currentKeys = melodicSavedPlaylistKeys.value
+        val currentlySaved = browseId in currentKeys || norm in currentKeys
+        val target = !currentlySaved
+        val previousOverrides = _melodicSavedOverrides.value
+        val previousRelease = _releaseLibrary.value[browseId]
+
+        _melodicSavedOverrides.value = previousOverrides + (browseId to target) + (norm to target)
+        _releaseLibrary.value += (browseId to LibraryState(playlistId = norm, saved = target))
+
+        val shelfItem = ShelfItem(
+            title = card.title,
+            subtitle = card.subtitle,
+            thumbnailUrl = card.artworkUrl,
+            videoId = null,
+            browseId = browseId,
+        )
+        if (target) {
+            com.music.bitchord.data.LibraryRecentsStore.recordAdded(ids = listOf(browseId, norm), title = card.title)
+            editPlaylistShelf { items ->
+                listOf(shelfItem) + items.filterNot { it.browseId?.let(::normalizedPlaylistId) == norm }
+            }
+        } else {
+            com.music.bitchord.data.LibraryRecentsStore.remove(ids = listOf(browseId, norm), title = card.title)
+            editPlaylistShelf { items ->
+                items.filterNot { it.browseId?.let(::normalizedPlaylistId) == norm }
+            }
+        }
+
+        viewModelScope.launch {
+            if (YtMusicRepository.setSaved(norm, target).isSuccess) {
+                libraryStale = true
+                val msgRes = if (target) R.string.playlist_added_to_library else R.string.playlist_removed_from_library
+                android.widget.Toast.makeText(getApplication(), msgRes, android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                _melodicSavedOverrides.value = previousOverrides
+                if (previousRelease != null) {
+                    _releaseLibrary.value += (browseId to previousRelease)
+                } else {
+                    _releaseLibrary.value -= browseId
                 }
             }
         }

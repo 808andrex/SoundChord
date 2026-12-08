@@ -74,7 +74,11 @@ object AppleMusicPlaylistClient {
     /**
      * Fetches full playlist metadata and all tracks from Apple Music's AMP API.
      */
-    suspend fun fetchPlaylist(storefront: String, playlistId: String): AppleMusicPlaylist =
+    suspend fun fetchPlaylist(
+        storefront: String,
+        playlistId: String,
+        maxTracks: Int = Int.MAX_VALUE,
+    ): AppleMusicPlaylist =
         withContext(Dispatchers.IO) {
             var bearer = AppleMusicTokenProvider.token()
                 ?: error("Could not obtain Apple Music authorization token")
@@ -158,7 +162,7 @@ object AppleMusicPlaylistClient {
             // Paginate through remaining tracks if next URL exists
             var nextUrl = tracksRelationship?.get("next")?.jsonPrimitive?.contentOrNull
             val visitedTrackPages = HashSet<String>()
-            while (!nextUrl.isNullOrBlank()) {
+            while (!nextUrl.isNullOrBlank() && allTracks.size < maxTracks) {
                 val fullNextUrl = if (nextUrl.startsWith("http")) {
                     nextUrl
                 } else {

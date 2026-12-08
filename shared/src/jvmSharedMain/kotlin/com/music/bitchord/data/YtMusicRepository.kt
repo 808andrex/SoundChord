@@ -830,6 +830,107 @@ object YtMusicRepository {
         collected.take(targetCount)
     }
 
+    /**
+     * Loads YouTube Music "From the community" / "De la comunidad" playlists from Home shelves,
+     * Home continuations, Explore, or community playlist search fallback.
+     */
+    suspend fun communityPlaylists(
+        homeShelves: List<HomeShelf> = emptyList(),
+        targetCount: Int = 6,
+    ): Result<List<ShelfItem>> = call("home:communityPlaylists") {
+        val collected = mutableListOf<ShelfItem>()
+        val seenIds = HashSet<String>()
+        val seenTitles = HashSet<String>()
+
+        fun isCommunityShelfTitle(title: String): Boolean {
+            val t = title.trim().lowercase(Locale.ROOT)
+            return t.contains("from the community") ||
+                t.contains("de la comunidad") ||
+                t.contains("community playlist") ||
+                t.contains("trending community") ||
+                t.contains("listas populares de la comunidad") ||
+                t.contains("listas de la comunidad") ||
+                t.contains("comunidad")
+        }
+
+        val excludedAutoPrefixes = setOf("vllm", "vlse", "vlrd", "vlolak")
+        val junkTerms = listOf(
+            "karaoke", "sing king", "instrumental", "8d audio", "sped up",
+            "slowed", "lyrics", "letra", "nightcore", "bass boosted", "tribute",
+        )
+
+        fun isValidCommunityPlaylistItem(item: ShelfItem): Boolean {
+            if (item.isVideo || !isValidRemoteArtwork(item.thumbnailUrl)) return false
+            val bId = item.browseId?.trim() ?: return false
+            val lowerId = bId.lowercase(Locale.ROOT)
+            if (!lowerId.startsWith("vl") && !lowerId.startsWith("pl")) return false
+            if (excludedAutoPrefixes.any { lowerId.startsWith(it) }) return false
+            val lowerTitle = item.title.lowercase(Locale.ROOT)
+            if (junkTerms.any { lowerTitle.contains(it) }) return false
+            return true
+        }
+
+        fun addCandidate(item: ShelfItem) {
+            if (collected.size >= targetCount) return
+            if (!isValidCommunityPlaylistItem(item)) return
+            val bId = item.browseId?.trim() ?: return
+            val normTitle = item.title.trim().lowercase(Locale.ROOT)
+            if (seenIds.add(bId) && seenTitles.add(normTitle)) {
+                collected += item
+            }
+        }
+
+        homeShelves
+            .filter { isCommunityShelfTitle(it.title) }
+            .flatMap { it.items }
+            .forEach(::addCandidate)
+
+        if (collected.size < targetCount) {
+            val homeRaw = runCatching { Innertube.browse("FEmusic_home") }.getOrNull()
+            if (homeRaw != null) {
+                InnertubeParser.parseHome(homeRaw)
+                    .filter { isCommunityShelfTitle(it.title) }
+                    .flatMap { it.items }
+                    .forEach(::addCandidate)
+                var token = InnertubeParser.continuationToken(homeRaw)
+                var page = 0
+                while (token != null && page < 2 && collected.size < targetCount) {
+                    val cont = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
+                    InnertubeParser.parseHomeContinuation(cont)
+                        .filter { isCommunityShelfTitle(it.title) }
+                        .flatMap { it.items }
+                        .forEach(::addCandidate)
+                    token = InnertubeParser.continuationToken(cont)?.takeIf { it != token }
+                    page++
+                }
+            }
+        }
+
+        if (collected.size < targetCount) {
+            runCatching { shelvesOf("FEmusic_explore") }.getOrNull().orEmpty()
+                .filter { isCommunityShelfTitle(it.title) }
+                .flatMap { it.items }
+                .forEach(::addCandidate)
+        }
+
+        if (collected.size < 4) {
+            val results = runCatching { search("community playlist", SearchFilter.PLAYLISTS) }
+                .getOrNull()?.getOrNull().orEmpty()
+            results.mapNotNull { res ->
+                val item = (res as? SearchResult.Browse)?.item ?: return@mapNotNull null
+                ShelfItem(
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    thumbnailUrl = item.thumbnailUrl,
+                    videoId = null,
+                    browseId = item.browseId,
+                )
+            }.forEach(::addCandidate)
+        }
+
+        collected.take(targetCount)
+    }
+
     private const val HISTORY = "FEmusic_history"
     const val RECENT_TITLE = "Recents"
 

@@ -1889,6 +1889,8 @@
     <string name="melodic_from_your_library">From your library</string>
     <string name="melodic_forgotten_favorites">Forgotten favorites</string>
     <string name="melodic_latest_videos">Latest videos</string>
+    <string name="melodic_save_to_library">Save to library</string>
+    <string name="melodic_saved_in_library">Saved in library</string>
     <string name="liquid_glass_clarity_crystal">Crystal</string>
     <string name="liquid_glass_clarity_balanced">Balanced</string>
     <string name="liquid_glass_clarity_frosted">Tinted</string>

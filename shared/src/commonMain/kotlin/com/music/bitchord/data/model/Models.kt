@@ -784,6 +784,19 @@ data class HomeShelf(
     val layout: ShelfLayout = ShelfLayout.CARDS,
 )
 
+/**
+ * A featured playlist card for Melodic Dark Home (daily Apple Music editorial
+ * playlists or YouTube Music "From the community" playlists) carrying its own
+ * resolved initial tracks.
+ */
+data class MelodicFeaturedPlaylistCard(
+    val browseId: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUrl: String,
+    val tracks: List<ShelfItem> = emptyList(),
+)
+
 /** These shelves without their music videos, and without any shelf that leaves empty. */
 fun List<HomeShelf>.withoutVideos(): List<HomeShelf> = mapNotNull { shelf ->
     if (shelf.layout == ShelfLayout.VIDEO) return@mapNotNull null
