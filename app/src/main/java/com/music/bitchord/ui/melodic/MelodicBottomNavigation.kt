@@ -1,0 +1,538 @@
+package com.music.bitchord.ui.melodic
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.music.bitchord.R
+import com.music.bitchord.TAB_EXPLORE
+import com.music.bitchord.TAB_HOME
+import com.music.bitchord.TAB_LIBRARY
+import com.music.bitchord.data.model.ROW_ART_PX
+import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.download.Downloads
+import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.QueueActionNotice
+import com.music.bitchord.ui.components.QueueActionNoticeHost
+import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+
+
+private fun melodicStrokeIcon(name: String, pathData: String, strokeWidth: Float): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            pathData = addPathNodes(pathData),
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = strokeWidth,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+        .build()
+
+private val MelodicHomeIcon: ImageVector by lazy {
+    melodicStrokeIcon(
+        name = "melodic_home",
+        pathData = "M12.8924 2.80982L21.4876 9.59547C21.8112 9.85095 22 10.2405 22 10.6528C22 11.3969 21.3969 12 20.6528 12H20V15.5C20 18.3284 20 19.7426 19.1213 20.6213C18.2426 21.5 16.8284 21.5 14 21.5H10C7.17157 21.5 5.75736 21.5 4.87868 20.6213C4 19.7426 4 18.3284 4 15.5V12H3.34716C2.60315 12 2 11.3969 2 10.6528C2 10.2405 2.1888 9.85095 2.5124 9.59547L11.1076 2.80982C11.3617 2.60915 11.6761 2.5 12 2.5C12.3239 2.5 12.6383 2.60915 12.8924 2.80982Z M14.5 21.5V17C14.5 16.0654 14.5 15.5981 14.299 15.25C14.1674 15.022 13.978 14.8326 13.75 14.701C13.4019 14.5 12.9346 14.5 12 14.5C11.0654 14.5 10.5981 14.5 10.25 14.701C10.022 14.8326 9.83261 15.022 9.70096 15.25C9.5 15.5981 9.5 16.0654 9.5 17V21.5",
+        strokeWidth = 1.5f,
+    )
+}
+
+private val MelodicLibraryIcon: ImageVector by lazy {
+    melodicStrokeIcon(
+        name = "melodic_library",
+        pathData = "M3 15C3 12.1911 3 10.7866 3.67412 9.77772C3.96596 9.34096 4.34096 8.96596 4.77772 8.67412C5.78661 8 7.19108 8 10 8H14C16.8089 8 18.2134 8 19.2223 8.67412C19.659 8.96596 20.034 9.34096 20.3259 9.77772C21 10.7866 21 12.1911 21 15C21 17.8089 21 19.2134 20.3259 20.2223C20.034 20.659 19.659 21.034 19.2223 21.3259C18.2134 22 16.8089 22 14 22H10C7.19108 22 5.78661 22 4.77772 21.3259C4.34096 21.034 3.96596 20.659 3.67412 20.2223C3 19.2134 3 17.8089 3 15Z M12.5 16.5C12.5 17.3284 11.8284 18 11 18C10.1716 18 9.5 17.3284 9.5 16.5C9.5 15.6716 10.1716 15 11 15C11.8284 15 12.5 15.6716 12.5 16.5ZM12.5 16.5V11.5C12.5 11.5 12.9 13.2333 14.5 13.5 M19 8C18.9821 6.76022 18.89 6.05733 18.4182 5.58579C17.8321 5 16.8888 5 15.0022 5H8.99783C7.11118 5 6.16786 5 5.58176 5.58579C5.10996 6.05733 5.01794 6.76022 5 8 M17 5C17 4.06812 17 3.60218 16.8478 3.23463C16.6448 2.74458 16.2554 2.35523 15.7654 2.15224C15.3978 2 14.9319 2 14 2H10C9.06812 2 8.60218 2 8.23463 2.15224C7.74458 2.35523 7.35523 2.74458 7.15224 3.23463C7 3.60218 7 4.06812 7 5",
+        strokeWidth = 1.5f,
+    )
+}
+private val MELODIC_MINI_PLAYER_BG = Color(0xFF141416)
+private val MELODIC_MINI_PLAYER_BORDER = Color.White.copy(alpha = 0.06f)
+private val MELODIC_MINI_PLAY_BG = Color(0xFF28282C)
+private val MELODIC_MINI_ART_FALLBACK_BG = Color(0xFF222226)
+private val MELODIC_MINI_SUBTITLE_COLOR = Color(0xFF8E8E93)
+private val MELODIC_PROGRESS_TRACK_COLOR = Color.White.copy(alpha = 0.18f)
+private val MELODIC_DOWNLOAD_BADGE_BG = Color(0xFFC8C8CC)
+private val MELODIC_NAV_INACTIVE_COLOR = Color(0xFF7C7C82)
+
+private val MELODIC_MINI_CARD_CORNER = 26.dp
+private val MELODIC_MINI_ART_SIZE = 56.dp
+private val MELODIC_MINI_ART_CORNER = 12.dp
+private val MELODIC_SWIPE_THRESHOLD = 48.dp
+
+@Immutable
+private data class MelodicNavDestination(
+    val tabIndex: Int,
+    val label: String,
+    val activeIcon: ImageVector,
+    val inactiveIcon: ImageVector,
+)
+
+/**
+ * Combined docked bottom chrome exclusively for [com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK]
+ * (Ticket #131), matching `docs/figma-ref/main nav/Main nav.png`.
+ */
+@Composable
+fun MelodicBottomChrome(
+    selectedTab: Int,
+    song: Song?,
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    playbackPosition: PlaybackPosition,
+    durationMs: Long,
+    controlsLocked: Boolean,
+    queueNotice: QueueActionNotice?,
+    onTabSelected: (Int) -> Unit,
+    onActiveTabTap: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onExpand: () -> Unit,
+    onBlockedControl: () -> Unit,
+    onHeightChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Transparent,
+                        0.36f to Color(0xD90A0A0C),
+                        0.72f to Color(0xF50A0A0C),
+                        1.0f to Color.Black,
+                    ),
+                ),
+            )
+            .onSizeChanged { onHeightChanged(it.height) },
+    ) {
+        QueueActionNoticeHost(queueNotice)
+        if (song != null) {
+            val isDownloaded = song.localUri != null || savedDownloads.containsKey(song.videoId)
+            MelodicMiniPlayer(
+                song = song,
+                isPlaying = isPlaying,
+                isLoading = isLoading,
+                isDownloaded = isDownloaded,
+                playbackPosition = playbackPosition,
+                durationMs = durationMs,
+                controlsLocked = controlsLocked,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onExpand = onExpand,
+                onBlockedControl = onBlockedControl,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        MelodicBottomBar(
+            selectedTab = selectedTab,
+            onTabSelected = onTabSelected,
+            onActiveTabTap = onActiveTabTap,
+        )
+    }
+}
+
+/**
+ * Floating dark mini-player card for Melodic Dark (`#141416`, `26.dp` radius) with
+ * downloaded badge, embedded `2.5.dp` progress track, skip control, and elevated Play/Pause button.
+ */
+@Composable
+fun MelodicMiniPlayer(
+    song: Song,
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    isDownloaded: Boolean,
+    playbackPosition: PlaybackPosition,
+    durationMs: Long,
+    controlsLocked: Boolean,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onExpand: () -> Unit,
+    onBlockedControl: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberHaptics()
+    val density = LocalDensity.current
+    val swipeThresholdPx = remember(density) { with(density) { MELODIC_SWIPE_THRESHOLD.toPx() } }
+
+    val latestControlsLocked by rememberUpdatedState(controlsLocked)
+    val latestOnNext by rememberUpdatedState(onNext)
+    val latestOnPrevious by rememberUpdatedState(onPrevious)
+    val latestOnBlocked by rememberUpdatedState(onBlockedControl)
+
+    val fontFamily = MaterialTheme.typography.bodyLarge.fontFamily
+    val cardShape = remember { RoundedCornerShape(MELODIC_MINI_CARD_CORNER) }
+    val artShape = remember { RoundedCornerShape(MELODIC_MINI_ART_CORNER) }
+    val artworkUrl = rememberRemoteArtworkUrl(song)?.artworkAt(ROW_ART_PX)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip(cardShape)
+            .background(MELODIC_MINI_PLAYER_BG)
+            .border(width = 1.dp, color = MELODIC_MINI_PLAYER_BORDER, shape = cardShape)
+            .pointerInput(swipeThresholdPx) {
+                var totalDragX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDragX = 0f },
+                    onDragCancel = { totalDragX = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        totalDragX += dragAmount
+                    },
+                    onDragEnd = {
+                        when {
+                            totalDragX <= -swipeThresholdPx -> {
+                                if (latestControlsLocked) {
+                                    latestOnBlocked()
+                                } else {
+                                    haptics.play(Haptic.SkipNext)
+                                    latestOnNext()
+                                }
+                            }
+                            totalDragX >= swipeThresholdPx -> {
+                                if (latestControlsLocked) {
+                                    latestOnBlocked()
+                                } else {
+                                    haptics.play(Haptic.SkipPrevious)
+                                    latestOnPrevious()
+                                }
+                            }
+                        }
+                        totalDragX = 0f
+                    },
+                )
+            }
+            .clickable(onClick = onExpand)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(MELODIC_MINI_ART_SIZE)
+                .clip(artShape)
+                .background(MELODIC_MINI_ART_FALLBACK_BG),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (artworkUrl != null) {
+                AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = song.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+
+            if (isDownloaded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MELODIC_DOWNLOAD_BADGE_BG)
+                        .border(width = 1.dp, color = MELODIC_MINI_PLAYER_BG, shape = CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = stringResource(R.string.downloaded),
+                        tint = MELODIC_MINI_PLAYER_BG,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = song.title,
+                        style = TextStyle(
+                            fontFamily = fontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 20.sp,
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (song.artist.isNotBlank()) {
+                        Text(
+                            text = song.artist,
+                            style = TextStyle(
+                                fontFamily = fontFamily,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                lineHeight = 17.sp,
+                            ),
+                            color = MELODIC_MINI_SUBTITLE_COLOR,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (controlsLocked) {
+                                onBlockedControl()
+                            } else {
+                                haptics.play(Haptic.SkipNext)
+                                onNext()
+                            }
+                        },
+                        enabled = !controlsLocked,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.widget_next),
+                            tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MELODIC_MINI_PLAY_BG)
+                            .clickable(enabled = !controlsLocked || !isLoading) {
+                                if (controlsLocked) {
+                                    onBlockedControl()
+                                } else {
+                                    haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                                    onPlayPause()
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                                tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f),
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Thin 2.5.dp progress bar driven in the draw phase from PlaybackPosition.
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .clip(CircleShape),
+            ) {
+                drawRect(
+                    color = MELODIC_PROGRESS_TRACK_COLOR,
+                    topLeft = Offset.Zero,
+                    size = size,
+                )
+                if (durationMs > 0L) {
+                    val fraction = (playbackPosition.positionMs.toFloat() / durationMs.toFloat())
+                        .coerceIn(0f, 1f)
+                    if (fraction > 0f) {
+                        drawRect(
+                            color = Color.White,
+                            topLeft = Offset.Zero,
+                            size = Size(width = size.width * fraction, height = size.height),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Edge-to-edge 3-tab bottom navigation bar for Melodic Dark (Home, Explore/Clips, Library).
+ */
+@Composable
+fun MelodicBottomBar(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
+    onActiveTabTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val haptics = rememberHaptics()
+    val fontFamily = MaterialTheme.typography.bodyLarge.fontFamily
+    val colorSpec = remember(visualConfig.reduceMotion) {
+        if (visualConfig.reduceMotion) snap<Color>() else tween(180, easing = FastOutSlowInEasing)
+    }
+
+    val homeLabel = stringResource(R.string.home)
+    val exploreLabel = stringResource(R.string.explore)
+    val libraryLabel = stringResource(R.string.library)
+
+    val destinations = remember(homeLabel, exploreLabel, libraryLabel) {
+        listOf(
+            MelodicNavDestination(TAB_HOME, homeLabel, MelodicHomeIcon, MelodicHomeIcon),
+            MelodicNavDestination(TAB_EXPLORE, exploreLabel, Icons.Rounded.ViewAgenda, Icons.Outlined.ViewAgenda),
+            MelodicNavDestination(TAB_LIBRARY, libraryLabel, MelodicLibraryIcon, MelodicLibraryIcon),
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        destinations.forEach { destination ->
+            val selected = destination.tabIndex == selectedTab
+            val tint by animateColorAsState(
+                targetValue = if (selected) Color.White else MELODIC_NAV_INACTIVE_COLOR,
+                animationSpec = colorSpec,
+                label = "melodicNavTint",
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            haptics.play(Haptic.Select)
+                            if (selected) {
+                                onActiveTabTap()
+                            } else {
+                                onTabSelected(destination.tabIndex)
+                            }
+                        },
+                    )
+                    .padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = if (selected) destination.activeIcon else destination.inactiveIcon,
+                    contentDescription = destination.label,
+                    tint = tint,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = destination.label,
+                    style = TextStyle(
+                        fontFamily = fontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 14.sp,
+                    ),
+                    color = tint,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

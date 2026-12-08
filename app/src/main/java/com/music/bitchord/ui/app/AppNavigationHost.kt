@@ -1994,6 +1994,7 @@ internal fun AppNavigationHost(
                         accountAvatarUrl = states.account?.thumbnailUrl,
                         onOpenProfile = actions.onShowAccountSelector,
                         onOpenSettings = { navigator.push(AppRoute.Settings) },
+                        onOpenSearch = { actions.onSelectTab(TAB_SEARCH) },
                         onOpenHistory = {
                             navigator.push(AppRoute.History)
                             viewModel.loadHistory()

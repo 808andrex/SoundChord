@@ -29,7 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,12 +78,12 @@ import com.music.bitchord.sharedui.resources.melodic_moods_and_genres
 import com.music.bitchord.sharedui.resources.melodic_more_options
 import com.music.bitchord.sharedui.resources.melodic_new_releases
 import com.music.bitchord.sharedui.resources.melodic_open_profile
-import com.music.bitchord.sharedui.resources.melodic_open_settings
 import com.music.bitchord.sharedui.resources.melodic_recommended_albums
 import com.music.bitchord.sharedui.resources.melodic_trending_songs
 import com.music.bitchord.sharedui.resources.more
 import com.music.bitchord.sharedui.resources.play
 import com.music.bitchord.sharedui.resources.retry
+import com.music.bitchord.sharedui.resources.search
 import com.music.bitchord.sharedui.resources.shelf_listen_again
 import com.music.bitchord.sharedui.resources.shelf_quick_picks
 import com.music.bitchord.sharedui.resources.top_pick_and_similar
@@ -245,6 +245,7 @@ fun MelodicHomeScreen(
     accountAvatarUrl: String? = null,
     onOpenProfile: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
     onShelfMore: ((HomeShelf) -> Unit)? = null,
     onTopPickClick: ((TopPick, String) -> Unit)? = null,
@@ -580,7 +581,15 @@ fun MelodicHomeScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .background(MelodicBackground),
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0xFF1C1C20),
+                            (180.dp / 900.dp) to MelodicBackground,
+                            1.0f to MelodicBackground,
+                        ),
+                    ),
+                ),
             contentPadding = PaddingValues(
                 bottom = contentPadding.calculateBottomPadding() + 28.dp,
             ),
@@ -590,7 +599,7 @@ fun MelodicHomeScreen(
                     listenerName = listenerName,
                     avatarUrl = accountAvatarUrl,
                     onProfileClick = onOpenProfile,
-                    onSettingsClick = onOpenSettings,
+                    onSearchClick = onOpenSearch ?: onOpenSettings,
                 )
             }
 
@@ -793,7 +802,7 @@ private fun MelodicTopHeader(
     listenerName: String?,
     avatarUrl: String?,
     onProfileClick: (() -> Unit)?,
-    onSettingsClick: (() -> Unit)?,
+    onSearchClick: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -874,10 +883,10 @@ private fun MelodicTopHeader(
                 .background(MelodicSurface)
                 .border(width = 1.dp, color = MelodicBorderSubtle, shape = CircleShape)
                 .then(
-                    if (onSettingsClick != null) {
+                    if (onSearchClick != null) {
                         Modifier.clickable(
-                            onClickLabel = stringResource(Res.string.melodic_open_settings),
-                            onClick = onSettingsClick,
+                            onClickLabel = stringResource(Res.string.search),
+                            onClick = onSearchClick,
                         )
                     } else {
                         Modifier
@@ -886,8 +895,8 @@ private fun MelodicTopHeader(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = stringResource(Res.string.melodic_open_settings),
+                imageVector = Icons.Rounded.Search,
+                contentDescription = stringResource(Res.string.search),
                 tint = MelodicTextPrimary,
                 modifier = Modifier.size(22.dp),
             )

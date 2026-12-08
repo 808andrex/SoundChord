@@ -15,6 +15,7 @@ import com.music.bitchord.ui.components.FloatingBottomBar
 import com.music.bitchord.ui.components.GlassNavBar
 import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueuePlaylistPicker
+import com.music.bitchord.ui.melodic.MelodicBottomChrome
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.player.QueueBulkAction
@@ -256,8 +257,28 @@ internal fun BottomPlayerBar(
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
     when (visualConfig.visualTheme) {
-        AppVisualTheme.LIQUID_GLASS,
         AppVisualTheme.MELODIC_DARK -> {
+            MelodicBottomChrome(
+                selectedTab = state.selectedIndex,
+                song = state.song,
+                isPlaying = state.isPlaying,
+                isLoading = state.isLoading,
+                playbackPosition = state.playbackPosition,
+                durationMs = state.durationMs,
+                controlsLocked = state.controlsLocked,
+                queueNotice = state.queueNotice,
+                onTabSelected = actions.onTabSelected,
+                onActiveTabTap = actions.onActiveTabTap,
+                onPlayPause = actions.onPlayPause,
+                onNext = actions.onNext,
+                onPrevious = actions.onPrevious,
+                onExpand = actions.onExpand,
+                onBlockedControl = actions.onBlockedControl,
+                onHeightChanged = actions.onHeightChanged,
+                modifier = modifier,
+            )
+        }
+        AppVisualTheme.LIQUID_GLASS -> {
             if (state.glassActive) {
                 Column(
                     modifier = modifier
