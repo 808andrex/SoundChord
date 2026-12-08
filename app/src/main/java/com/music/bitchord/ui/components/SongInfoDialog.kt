@@ -3,7 +3,9 @@ package com.music.bitchord.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,6 +49,13 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
         value = SongInfoRepository.load(song)
     }
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val isMelodic = com.music.bitchord.ui.theme.LocalSoundChordVisualConfig.current.visualTheme ==
+        com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
+
+    if (isMelodic) {
+        MelodicSongInfoSheet(song = song, info = info, onDismiss = onDismiss)
+        return
+    }
 
     LiquidGlassDialog(onDismissRequest = onDismiss) {
             Column(
@@ -153,6 +162,107 @@ private fun SongInfoRow(label: String, value: String?) {
                     color = onSurface,
                     textAlign = TextAlign.End,
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MelodicSongInfoSheet(song: Song, info: SongInfo?, onDismiss: () -> Unit) {
+    val unavailable = stringResource(R.string.song_info_unavailable)
+    val rows = listOf(
+        R.string.song_info_album to (info?.album ?: song.albumName),
+        R.string.song_info_release_date to (info?.releaseDate ?: info?.releaseYear),
+        R.string.song_info_views to info?.views?.let(::compactCount),
+        R.string.song_info_likes to info?.likes,
+        R.string.song_info_comments to info?.comments,
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = Color(0xFF121214),
+        dragHandle = {
+            Box(
+                Modifier.padding(top = 12.dp, bottom = 12.dp).size(width = 40.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.25f)),
+            )
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.song_info),
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (song.artist.isNotBlank()) "${song.title} · ${song.artist}" else song.title,
+                    color = Color(0xFF9E9EA4),
+                    fontSize = 13.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF1C1C1F))
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                rows.forEachIndexed { index, (label, value) ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.08f),
+                            thickness = 0.5.dp,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(label),
+                            color = Color(0xFF9E9EA4),
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(0.45f),
+                        )
+                        Box(Modifier.weight(0.55f), contentAlignment = Alignment.CenterEnd) {
+                            if (value == null && info == null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    color = Color.White.copy(alpha = 0.5f),
+                                    strokeWidth = 1.75.dp,
+                                )
+                            } else {
+                                Text(
+                                    text = value ?: unavailable,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.End,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black,
+                ),
+            ) {
+                Text(stringResource(R.string.done), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             }
         }
     }

@@ -88,17 +88,25 @@ fun MelodicActionBottomSheet(
                 }
             }
             if (featuredActions.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    featuredActions.take(2).forEach { action ->
-                        Column(
-                            Modifier.weight(1f).height(94.dp).clip(RoundedCornerShape(18.dp))
-                                .background(ActionCardBackground)
-                                .clickable(onClick = action.onClick),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Icon(action.icon, null, tint = Color.White, modifier = Modifier.padding(start = 24.dp, top = 22.dp).size(24.dp))
-                            Text(action.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(start = 16.dp, bottom = 16.dp))
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    featuredActions.chunked(2).forEach { rowActions ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowActions.forEach { action ->
+                                Column(
+                                    Modifier.weight(1f).height(94.dp).clip(RoundedCornerShape(18.dp))
+                                        .background(ActionCardBackground)
+                                        .clickable(onClick = action.onClick),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Icon(action.icon, null, tint = Color.White, modifier = Modifier.padding(start = 24.dp, top = 22.dp).size(24.dp))
+                                    Text(action.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = 16.dp, end = 12.dp, bottom = 16.dp))
+                                }
+                            }
+                            if (rowActions.size == 1) {
+                                Box(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -212,6 +220,55 @@ internal object MelodicMenuIcons {
             "M2 10L15 10",
             "M2 17L9 17",
             "M18.25 19C18.25 20.6569 16.8509 22 15.125 22C13.3991 22 12 20.6569 12 19C12 17.3431 13.3991 16 15.125 16C16.8509 16 18.25 17.3431 18.25 19ZM18.25 19V10C18.6667 10.6 19 13.12 22 13.6",
+        )
+    }
+
+    val Timer: ImageVector by lazy {
+        lineIcon(
+            "melodic_menu_timer",
+            "M8.37574 3C8.16183 3.07993 7.95146 3.16712 7.74492 3.26126M20.7177 16.3011C20.8199 16.0799 20.9141 15.8542 21 15.6245M18.4988 19.3647C18.6705 19.2044 18.8365 19.0381 18.9963 18.866M15.2689 21.3723C15.463 21.2991 15.6541 21.22 15.8421 21.1351M12.156 21.9939C11.9251 22.0019 11.6926 22.0019 11.4616 21.9939M7.78731 21.1404C7.96811 21.2217 8.15183 21.2978 8.33825 21.3683M4.67255 18.9208C4.80924 19.0657 4.95029 19.2064 5.0955 19.3428M2.6327 15.6645C2.70758 15.8622 2.78867 16.0569 2.87572 16.2483M2.00497 12.5053C1.99848 12.2972 1.9985 12.0878 2.00497 11.8794M2.62545 8.73714C2.69901 8.54165 2.77864 8.34913 2.8641 8.1598M4.65602 5.47923C4.80068 5.32514 4.95025 5.17573 5.1045 5.03124",
+            "M13.5 12C13.5 12.8284 12.8284 13.5 12 13.5C11.1716 13.5 10.5 12.8284 10.5 12C10.5 11.1716 11.1716 10.5 12 10.5M13.5 12C13.5 11.1716 12.8284 10.5 12 10.5M13.5 12H16M12 10.5V6",
+            "M22 12C22 6.47715 17.5228 2 12 2",
+        )
+    }
+
+    val Play: ImageVector by lazy {
+        lineIcon(
+            "melodic_menu_play",
+            "M18.8906 12.846C18.5371 14.189 16.8667 15.138 13.5257 17.0361C10.296 18.8709 8.6812 19.7884 7.37983 19.4196C6.8418 19.2671 6.35159 18.9776 5.95624 18.5787C5 17.6139 5 15.7426 5 12C5 8.2574 5 6.3861 5.95624 5.42132C6.35159 5.02245 6.8418 4.73288 7.37983 4.58042C8.6812 4.21165 10.296 5.12907 13.5257 6.96393C16.8667 8.86197 18.5371 9.811 18.8906 11.154C19.0365 11.7084 19.0365 12.2916 18.8906 12.846Z",
+        )
+    }
+
+    val Shuffle: ImageVector by lazy {
+        lineIcon(
+            "melodic_menu_shuffle",
+            "M19.5576 4L20.4551 4.97574C20.8561 5.41165 21.0566 5.62961 20.9861 5.81481C20.9155 6 20.632 6 20.0649 6C18.7956 6 17.2771 5.79493 16.1111 6.4733C15.3903 6.89272 14.8883 7.62517 14.0392 9M3 18H4.58082C6.50873 18 7.47269 18 8.2862 17.5267C9.00708 17.1073 9.50904 16.3748 10.3582 15",
+            "M19.5576 20L20.4551 19.0243C20.8561 18.5883 21.0566 18.3704 20.9861 18.1852C20.9155 18 20.632 18 20.0649 18C18.7956 18 17.2771 18.2051 16.1111 17.5267C15.2976 17.0534 14.7629 16.1815 13.6935 14.4376L10.7038 9.5624C9.63441 7.81853 9.0997 6.9466 8.2862 6.4733C7.47269 6 6.50873 6 4.58082 6H3",
+        )
+    }
+
+    val Pin: ImageVector by lazy {
+        lineIcon(
+            "melodic_menu_pin",
+            "M3 21L8 16",
+            "M13.2585 18.8714C9.51516 18.0215 5.97844 14.4848 5.12853 10.7415C4.99399 10.1489 4.92672 9.85266 5.12161 9.37197C5.3165 8.89129 5.55457 8.74255 6.03071 8.44509C7.10705 7.77265 8.27254 7.55888 9.48209 7.66586C11.1793 7.81598 12.0279 7.89104 12.4512 7.67048C12.8746 7.44991 13.1622 6.93417 13.7376 5.90269L14.4664 4.59604C14.9465 3.73528 15.1866 3.3049 15.7513 3.10202C16.316 2.89913 16.6558 3.02199 17.3355 3.26771C18.9249 3.84236 20.1576 5.07505 20.7323 6.66449C20.978 7.34417 21.1009 7.68401 20.898 8.2487C20.6951 8.8134 20.2647 9.05346 19.4039 9.53358L18.0672 10.2792C17.0376 10.8534 16.5229 11.1406 16.3024 11.568C16.0819 11.9955 16.162 12.8256 16.3221 14.4859C16.4399 15.7068 16.2369 16.88 15.5555 17.9697C15.2577 18.4458 15.1088 18.6839 14.6283 18.8786C14.1477 19.0733 13.8513 19.006 13.2585 18.8714Z",
+        )
+    }
+
+    val Downloaded: ImageVector by lazy {
+        lineIcon(
+            "melodic_menu_downloaded",
+            "M22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12Z",
+            "M8 12.75C8 12.75 9.6 13.6625 10.4 15C10.4 15 12.8 9.75 16 8",
+        )
+    }
+
+    val DeleteDownload: ImageVector by lazy {
+        lineIcon(
+            "melodic_menu_delete_download",
+            "M18.8516 16.3743L19.5 6H4.5L5.14839 16.3743C5.315 19.0401 5.39831 20.373 6.26426 21.1865C7.13021 22 8.46571 22 11.1367 22H12.8633C15.5343 22 16.8698 22 17.7357 21.1865C18.6017 20.373 18.685 19.0401 18.8516 16.3743Z",
+            "M16 6H21M16 6L15.3778 4.34082C15.0007 3.33524 14.8122 2.83245 14.4402 2.50292C14.3213 2.39765 14.1904 2.3069 14.0501 2.2326C13.6109 2 13.074 2 12 2C10.926 2 10.3891 2 9.9499 2.2326C9.8096 2.3069 9.67865 2.39765 9.55982 2.50292C9.18783 2.83245 8.99928 3.33524 8.62219 4.34082L8 6M16 6H8M3 6H8",
+            "M15 13.5C15 13.5 12.5566 10.5 12 10.5C11.4433 10.5 9 13.5 9 13.5M12 11L12 17.5",
         )
     }
 }

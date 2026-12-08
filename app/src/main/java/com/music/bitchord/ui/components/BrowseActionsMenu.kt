@@ -171,9 +171,8 @@ fun BrowseActionsMenu(
 
     CompositionLocalProvider(LocalActionRowStyle provides if (melodicSheet) ActionRowStyle.MelodicSheet else ActionRowStyle.Menu) {
         Column(
-            modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            if (melodicSheet) modifier.fillMaxWidth()
+            else modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         ) {
             if (!target.fromCard) {
                 onAddToPlaylists?.let {
@@ -191,19 +190,19 @@ fun BrowseActionsMenu(
             if (target.fromCard) {
                 onAddToPlaylists?.let {
                     ActionRow(
-                        icon = SfIcons.AddToPlaylist,
+                        icon = if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.AddToPlaylist else SfIcons.AddToPlaylist,
                         label = stringResource(R.string.add_to_playlist),
                         onClick = it,
                     )
                 }
             }
-            if (LocalActionRowStyle.current != ActionRowStyle.MelodicSheet) ActionRow(
-                SfIcons.PlayNext,
+            ActionRow(
+                if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.PlayNext else SfIcons.PlayNext,
                 stringResource(R.string.play_next),
                 onClick = onPlayNext,
             )
             ActionRow(
-                SfIcons.PlayLast,
+                if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.AddToQueue else SfIcons.PlayLast,
                 stringResource(R.string.add_to_queue),
                 onClick = onAddToQueue,
             )
@@ -236,7 +235,8 @@ fun BrowseActionsMenu(
                 ActionRow(
                     icon = when {
                         waiting -> SfIcons.Clock
-                        downloaded -> SfIcons.Downloaded
+                        downloaded -> if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.Downloaded else SfIcons.Downloaded
+                        melodicSheet -> com.music.bitchord.ui.melodic.MelodicMenuIcons.Download
                         else -> SfIcons.Download
                     },
                     label = stringResource(R.string.download_all),
@@ -256,11 +256,11 @@ fun BrowseActionsMenu(
                 )
             }
             onShare?.let {
-                ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it)
+                ActionRow(if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.Share else SfIcons.Share, stringResource(R.string.share), onClick = it)
             }
             onTogglePin?.let {
                 ActionRow(
-                    SfIcons.Pin,
+                    if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.Pin else SfIcons.Pin,
                     stringResource(if (isPinned) R.string.unpin else R.string.pin),
                     onClick = it,
                 )
@@ -300,13 +300,13 @@ fun BrowseActionsMenu(
             if (onDeleteDownload != null) {
                 if (confirmingDeleteDownload) {
                     ActionRow(
-                        icon = SfIcons.Trash,
+                        icon = if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.DeleteDownload else SfIcons.Trash,
                         label = stringResource(R.string.delete_download_confirmation, target.title),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onDeleteDownload,
                     )
                 } else {
-                    ActionRow(SfIcons.Trash, stringResource(R.string.delete_download)) {
+                    ActionRow(if (melodicSheet) com.music.bitchord.ui.melodic.MelodicMenuIcons.DeleteDownload else SfIcons.Trash, stringResource(R.string.delete_download)) {
                         confirmingDeleteDownload = true
                     }
                 }

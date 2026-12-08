@@ -32,6 +32,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -218,14 +221,7 @@ fun SongActionsMenu(
         // — kept up after a tap, so the new state shows in place — and Share.
         if (canRate || shareAction != null) {
             if (startsGroup()) IosMenuSeparator()
-            if (LocalActionRowStyle.current == ActionRowStyle.MelodicSheet) {
-                if (canRate) ActionRow(
-                    icon = if (liked) SfIcons.HeartFill else SfIcons.Heart,
-                    label = stringResource(R.string.like), tint = if (liked) Color.Red else null,
-                    onClick = onToggleLike,
-                )
-                shareAction?.let { ActionRow(MelodicMenuIcons.Share, stringResource(R.string.share), onClick = it) }
-            } else IosMenuQuickActions {
+            if (LocalActionRowStyle.current != ActionRowStyle.MelodicSheet) IosMenuQuickActions {
                 if (canRate) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.StarFill else SfIcons.Star,
@@ -279,7 +275,7 @@ fun SongActionsMenu(
             // Which recording, not which quality — a different question from
             // the row above, so it sits right under it rather than merged
             // into it.
-            onToggleAudioVersion?.let {
+            onToggleAudioVersion?.takeIf { !melodicSheet || showSleepTimer }?.let {
                 ActionRow(
                     icon = if (isAudioVersion) SfIcons.Video else SfIcons.MusicNote,
                     label = stringResource(
@@ -304,11 +300,11 @@ fun SongActionsMenu(
         // Remove stands without an account too: a playlist imported onto
         // this device is the user's to edit while signed out.
         val isMelodic = LocalActionRowStyle.current == ActionRowStyle.MelodicSheet
-        if (canRate || onRemoveFromPlaylist != null) {
+        if ((canRate && !isMelodic) || onRemoveFromPlaylist != null) {
             if (startsGroup()) IosMenuSeparator()
-            if (canRate) {
+            if (canRate && !isMelodic) {
                 ActionRow(
-                    icon = if (isMelodic) MelodicMenuIcons.AddToPlaylist else SfIcons.AddToPlaylist,
+                    icon = SfIcons.AddToPlaylist,
                     label = stringResource(R.string.add_to_playlist),
                     accent = palette.accent,
                     onClick = onAddToPlaylist,
@@ -330,8 +326,13 @@ fun SongActionsMenu(
         if (startsGroup()) IosMenuSeparator()
         if (LocalActionRowStyle.current != ActionRowStyle.MelodicSheet) {
             ActionRow(icon = SfIcons.Radio, label = stringResource(R.string.start_radio), accent = palette.accent, onClick = onStartRadio)
-            ActionRow(icon = SfIcons.PlayNext, label = stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
         }
+        ActionRow(
+            icon = if (isMelodic) MelodicMenuIcons.PlayNext else SfIcons.PlayNext,
+            label = stringResource(R.string.play_next),
+            accent = palette.accent,
+            onClick = onPlayNext,
+        )
         ActionRow(
             icon = if (isMelodic) MelodicMenuIcons.AddToQueue else SfIcons.PlayLast,
             label = stringResource(R.string.add_to_queue),
@@ -391,7 +392,7 @@ fun SongActionsMenu(
             if (startsGroup()) IosMenuSeparator()
             if (showSleepTimer) {
                 ActionRow(
-                    icon = SfIcons.SleepTimer,
+                    icon = if (isMelodic) MelodicMenuIcons.Timer else SfIcons.SleepTimer,
                     label = stringResource(R.string.sleep_timer),
                     value = sleepTimerStatus(),
                     accent = palette.accent,
@@ -433,15 +434,21 @@ fun SongActionsMenu(
             // The player's menu has the sleep timer, and swaps its rows for
             // the picker in place.
             if (pickingSleepTimer) {
-                SleepTimerPicker(palette = palette, onBack = { pickingSleepTimer = false })
+                if (melodicSheet) {
+                    MelodicSleepTimerSheet(onDismiss = { pickingSleepTimer = false })
+                } else {
+                    SleepTimerPicker(palette = palette, onBack = { pickingSleepTimer = false })
+                }
             } else if (compactPlayerMenu) {
-                onShare?.let {
-                    ActionRow(if (melodicSheet) MelodicMenuIcons.Share else SfIcons.Share, stringResource(R.string.share), accent = palette.accent, onClick = it)
-                    if (showSleepTimer || onCopyLog != null) IosMenuSeparator()
+                if (!melodicSheet) {
+                    onShare?.let {
+                        ActionRow(SfIcons.Share, stringResource(R.string.share), accent = palette.accent, onClick = it)
+                        if (showSleepTimer || onCopyLog != null) IosMenuSeparator()
+                    }
                 }
                 if (showSleepTimer) {
                     ActionRow(
-                        icon = SfIcons.SleepTimer,
+                        icon = if (melodicSheet) MelodicMenuIcons.Timer else SfIcons.SleepTimer,
                         label = stringResource(R.string.sleep_timer),
                         value = sleepTimerStatus(),
                         accent = palette.accent,
@@ -1064,4 +1071,149 @@ internal fun SheetHeading(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 4.dp),
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MelodicSleepTimerSheet(onDismiss: () -> Unit) {
+    val chosen by SleepTimer.minutes.collectAsStateWithLifecycle()
+    val afterTrack by SleepTimer.afterTrack.collectAsStateWithLifecycle()
+    val deadline by SleepTimer.deadline.collectAsStateWithLifecycle()
+    val remaining by produceState<Long?>(initialValue = SleepTimer.remainingMs(), deadline) {
+        while (true) {
+            value = SleepTimer.remainingMs()
+            if (value == null) break
+            kotlinx.coroutines.delay(500L)
+        }
+    }
+    var selectedMinutes by remember(chosen) { mutableIntStateOf(chosen ?: 30) }
+    val displayMs = remaining ?: (selectedMinutes * 60_000L)
+    val totalSeconds = (displayMs / 1000L).coerceAtLeast(0L)
+    val mins = totalSeconds / 60L
+    val secs = totalSeconds % 60L
+    val timeText = "%02d:%02d".format(mins, secs)
+    val progress = if (remaining != null && chosen != null && chosen!! > 0) {
+        (remaining!!.toFloat() / (chosen!! * 60_000f)).coerceIn(0f, 1f)
+    } else 1f
+    val quickPresets = listOf(1, 5, 10, 15, 25, 30, 45, 60)
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = Color(0xFF121214),
+        dragHandle = {
+            Box(
+                Modifier.padding(top = 12.dp, bottom = 12.dp).size(width = 40.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f)),
+            )
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sleep_timer),
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFF1C1C1F))
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(timeText, color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Light)
+                Box(
+                    Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)),
+                ) {
+                    Box(Modifier.fillMaxWidth(progress).height(4.dp).clip(CircleShape).background(Color.White))
+                }
+                Text(
+                    text = if (remaining != null) "Activo" else if (afterTrack) "Al terminar esta canción" else "Listo",
+                    color = Color(0xFF9E9EA4),
+                    fontSize = 13.sp,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { selectedMinutes = (selectedMinutes - 1).coerceAtLeast(1) },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = CircleShape,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                ) { Text("-1 min", fontSize = 14.sp) }
+                androidx.compose.material3.Button(
+                    onClick = {
+                        if (remaining != null) SleepTimer.cancel() else SleepTimer.start(selectedMinutes)
+                    },
+                    modifier = Modifier.weight(1.2f).height(46.dp),
+                    shape = CircleShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                ) { Text(if (remaining != null) "Pausar" else "Iniciar", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { selectedMinutes = (selectedMinutes + 1).coerceAtMost(SleepTimer.MAX_MINUTES) },
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = CircleShape,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                ) { Text("+1 min", fontSize = 14.sp) }
+            }
+            Text("Ajuste rápido", color = Color(0xFF9E9EA4), fontSize = 13.sp)
+            quickPresets.chunked(4).forEach { rowPresets ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowPresets.forEach { preset ->
+                        val active = selectedMinutes == preset
+                        Box(
+                            Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp))
+                                .background(if (active) Color.White else Color(0xFF1C1C1F))
+                                .clickable {
+                                    selectedMinutes = preset
+                                    SleepTimer.start(preset)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (preset == 60) "1 hr" else "$preset min",
+                                color = if (active) Color.Black else Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF1C1C1F))
+                    .clickable {
+                        if (afterTrack) SleepTimer.cancel() else SleepTimer.startAfterTrack()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Al terminar esta canción",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = afterTrack,
+                    onCheckedChange = { checked ->
+                        if (checked) SleepTimer.startAfterTrack() else SleepTimer.cancel()
+                    },
+                )
+            }
+            if (chosen != null || afterTrack) {
+                androidx.compose.material3.TextButton(
+                    onClick = { SleepTimer.cancel(); onDismiss() },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                ) {
+                    Text("Cancelar temporizador", color = Color(0xFFFF453A), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
 }

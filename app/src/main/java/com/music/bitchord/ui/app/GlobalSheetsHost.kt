@@ -1139,20 +1139,40 @@ internal fun GlobalSheetsHost(
                 else OfflinePlaylists.toggleLike(song)
             },
             featuredActions = listOfNotNull(
+                MelodicFeaturedAction(SfIcons.Radio, stringResource(R.string.start_radio)) {
+                    actions.onSongMenuActions.onDismissActions()
+                    actions.onSongMenuActions.onDismissPlayer()
+                    actions.onSongMenuActions.onPlayRadio(song, QueueSource(song.title, PlaybackSourceType.QUEUE, id = song.playbackSourceId))
+                },
+                MelodicFeaturedAction(MelodicMenuIcons.AddToPlaylist, stringResource(R.string.add_to_playlist)) {
+                    actions.onSongMenuActions.onDismissActions()
+                    if (song.localUri != null && (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
+                        actions.onSongMenuActions.onStartOfflinePlaylistPicker(song)
+                    } else {
+                        viewModel.loadPlaylists()
+                        actions.onSongMenuActions.onStartPlaylistPicker(song)
+                    }
+                },
                 if (song.localUri == null && song.videoId !in Downloads.saved.value) MelodicFeaturedAction(MelodicMenuIcons.Download, stringResource(R.string.download)) {
                     actions.onSongMenuActions.onDismissActions(); actions.onSongMenuActions.onStartDownload(listOf(song), null)
                 } else if (song.localUri == null) MelodicFeaturedAction(SfIcons.Downloaded, stringResource(R.string.delete_download)) {
                     scope.launch { Downloads.delete(context, song.videoId) }
                 } else null,
-                MelodicFeaturedAction(MelodicMenuIcons.PlayNext, stringResource(R.string.play_next)) {
-                    actions.onSongMenuActions.onDismissActions(); actions.onSongMenuActions.onPlaySongsNext(listOf(song))
-                },
+                if (song.localUri == null) MelodicFeaturedAction(MelodicMenuIcons.Share, stringResource(R.string.share)) {
+                    actions.onSongMenuActions.onDismissActions()
+                    val url = "https://music.youtube.com/watch?v=${song.videoId}"
+                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, url)
+                    }
+                    context.startActivity(android.content.Intent.createChooser(sendIntent, null))
+                } else null,
             ),
             onDismiss = actions.onDismissSongActions,
         ) { CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.MelodicSheet) {
             SongMenuContent(
                 song,
-                state.songMenuState.copy(menuFromPlayer = false),
+                state.songMenuState.copy(menuFromPlayer = state.playerRaised),
                 actions.onSongMenuActions,
                 controller,
                 viewModel,
@@ -1698,6 +1718,20 @@ internal fun GlobalSheetsHost(
                     }
                 },
             onDownloadAll = act { songs ->
+                val isSaved = target.browseId != null && (
+                    target.browseId in viewModel.melodicSavedPlaylistKeys.value ||
+                        state.playlists.any { it.playlistId == target.browseId || it.browseId == target.browseId }
+                    )
+                if (!isSaved && target.browseId != null && target.type != BrowseType.ARTIST) {
+                    viewModel.toggleFeaturedPlaylistLibrary(
+                        com.music.bitchord.data.model.MelodicFeaturedPlaylistCard(
+                            browseId = target.browseId,
+                            title = target.title,
+                            subtitle = target.subtitle,
+                            artworkUrl = target.thumbnailUrl.orEmpty(),
+                        ),
+                    )
+                }
                 actions.onStartDownload(
                     songs,
                     target.browseId
@@ -1748,7 +1782,20 @@ internal fun GlobalSheetsHost(
                 {
                     val targetPinId = matchedPinnedAlias ?: id
                     val nowPinned = AppSettings.togglePinnedPlaylist(targetPinId)
-                    if (!nowPinned && targetPinId !in pinnedPlaylists) {
+                    val isSaved = target.browseId != null && (
+                        target.browseId in viewModel.melodicSavedPlaylistKeys.value ||
+                            state.playlists.any { it.playlistId == target.browseId || it.browseId == target.browseId }
+                        )
+                    if (nowPinned && !isSaved && target.browseId != null) {
+                        viewModel.toggleFeaturedPlaylistLibrary(
+                            com.music.bitchord.data.model.MelodicFeaturedPlaylistCard(
+                                browseId = target.browseId,
+                                title = target.title,
+                                subtitle = target.subtitle,
+                                artworkUrl = target.thumbnailUrl.orEmpty(),
+                            ),
+                        )
+                    } else if (!nowPinned && targetPinId !in pinnedPlaylists) {
                         Toast.makeText(
                             context,
                             context.getString(R.string.pinned_playlist_limit, AppSettings.MAX_PINNED_PLAYLISTS),
@@ -1930,15 +1977,29 @@ internal fun GlobalSheetsHost(
         MelodicActionBottomSheet(
             title = target.title,
             subtitle = target.subtitle,
-            artworkUrl = target.thumbnailUrl,
-            liked = target.browseId in AppSettings.pinnedPlaylists.value,
-        onToggleLike = { target.browseId?.let(AppSettings::togglePinnedPlaylist) },
+            artworkUrl = target.thumbnailUrl.orEmpty(),
+            liked = target.browseId != null && (
+                target.browseId in viewModel.melodicSavedPlaylistKeys.value ||
+                    state.playlists.any { it.playlistId == target.browseId || it.browseId == target.browseId }
+                ),
+            onToggleLike = {
+                target.browseId?.let { id ->
+                    viewModel.toggleFeaturedPlaylistLibrary(
+                        com.music.bitchord.data.model.MelodicFeaturedPlaylistCard(
+                            browseId = id,
+                            title = target.title,
+                            subtitle = target.subtitle,
+                            artworkUrl = target.thumbnailUrl.orEmpty(),
+                        ),
+                    )
+                }
+            },
             featuredActions = listOfNotNull(
-                if (target.fromCard) MelodicFeaturedAction(SfIcons.Play, stringResource(R.string.play)) {
+                if (target.fromCard) MelodicFeaturedAction(MelodicMenuIcons.Play, stringResource(R.string.play)) {
                     actions.onDismissBrowseActions()
                     withBrowseSongs(target) { songs -> if (songs.isNotEmpty()) actions.onPlayFrom(songs, 0) }
                 } else null,
-                if (target.fromCard) MelodicFeaturedAction(Icons.Rounded.Shuffle, stringResource(R.string.shuffle)) {
+                if (target.fromCard) MelodicFeaturedAction(MelodicMenuIcons.Shuffle, stringResource(R.string.shuffle)) {
                     actions.onDismissBrowseActions()
                     withBrowseSongs(target) { songs -> if (songs.isNotEmpty()) {
                         QueueShuffle.enableForNextQueue()
