@@ -150,6 +150,8 @@ data class Song(
     val feedbackToken: String? = null,
     /** True only for a resolved, continuous Internet radio stream (Radio Browser). */
     val isLiveRadioStream: Boolean = false,
+    /** Whether Innertube explicitly classified this row as `MUSIC_VIDEO_TYPE_ATV` (official audio track). */
+    val isOfficialAudio: Boolean? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -478,7 +480,180 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    val isExplicit: Boolean = false,
+    val isOfficialAudio: Boolean? = null,
+    val artistId: String? = null,
 )
+
+private val EXPLICIT_VERSION_REGEX = Regex("""(\(|\[|\b)(explicit|explicit version)(\)|\]|\b)""", RegexOption.IGNORE_CASE)
+private val CLEAN_VERSION_REGEX = Regex("""(\(|\[|\b)(clean|clean version|edited|radio edit)(\)|\]|\b)""", RegexOption.IGNORE_CASE)
+private val RELEASE_SUFFIX_REGEX = Regex(
+    """\s*(\(|\[)\s*(clean|clean version|edited|radio edit|explicit|explicit version)\s*(\)|\])\s*""",
+    RegexOption.IGNORE_CASE,
+)
+private val TRAILING_RELEASE_SUFFIX_REGEX = Regex(
+    """\s*[-–—]?\s*\b(clean version|explicit version|clean|explicit|edited)\b\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+private val RELEASE_YEAR_REGEX = Regex("""^\d{4}$""")
+private val RELEASE_TYPE_LABELS = setOf(
+    "album", "álbum", "single", "sencillo", "ep", "playlist",
+    "song", "canción", "explicit", "clean", "video", "vídeo",
+)
+private val QUICK_PICK_VIEW_MARKERS = listOf(
+    "views", "vistas", "visualizaciones", "visualizações",
+    "vues", "aufrufe", "visualizzazioni", "lượt xem",
+)
+private val QUICK_PICK_UNOFFICIAL_MARKERS = listOf(
+    "official video", "official music video", "video oficial", "video musical oficial",
+    "music video", "lyric video", "lyrics", "letra", "karaoke", "sing king",
+    "8d audio", "sped up", "slowed", "reverb", "nightcore", "bass boosted",
+    "tribute", "fan made", "fan-made", "cover by", "amateur", "bootleg",
+    "mashup", "dj mix", "unofficial",
+)
+
+private fun foldLatinDiacritics(input: String): String = buildString(input.length) {
+    for (ch in input) {
+        when (ch) {
+            'á', 'à', 'ä', 'â', 'ã' -> append('a')
+            'é', 'è', 'ë', 'ê' -> append('e')
+            'í', 'ì', 'ï', 'î' -> append('i')
+            'ó', 'ò', 'ö', 'ô', 'õ' -> append('o')
+            'ú', 'ù', 'ü', 'û' -> append('u')
+            'ñ' -> append('n')
+            'ç' -> append('c')
+            else -> append(ch)
+        }
+    }
+}
+
+private fun normalizeReleaseTitle(title: String): String {
+    var cleaned = foldLatinDiacritics(title.trim().lowercase())
+    cleaned = RELEASE_SUFFIX_REGEX.replace(cleaned, " ")
+    cleaned = TRAILING_RELEASE_SUFFIX_REGEX.replace(cleaned, "")
+    return cleaned.replace(Regex("""\s+"""), " ")
+        .trim()
+        .trim('-', '–', '—', ':', '.', ',', '/', '|')
+        .trim()
+}
+
+private fun normalizeReleasePrimaryArtist(subtitle: String): String {
+    val segments = subtitle.split("•", "·", "|")
+        .map { it.trim() }
+        .filter { segment ->
+            if (segment.isBlank()) return@filter false
+            val lower = segment.lowercase()
+            lower !in RELEASE_TYPE_LABELS && !RELEASE_YEAR_REGEX.matches(lower)
+        }
+    val rawArtist = segments.firstOrNull().orEmpty()
+    val primary = rawArtist.split(
+        ",", "&", " feat.", " feat ", " ft.", " ft ", " featuring ", " con ", " x ",
+        ignoreCase = true,
+    ).firstOrNull().orEmpty()
+    return foldLatinDiacritics(primary.lowercase())
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+}
+
+/**
+ * Deduplicates releases sharing the same normalized title and primary artist,
+ * discarding Clean/non-explicit duplicates whenever an Explicit release exists.
+ */
+fun List<ShelfItem>.deduplicatePreferExplicit(): List<ShelfItem> {
+    if (size <= 1) return this
+    val out = mutableListOf<ShelfItem>()
+    val groupIndex = HashMap<String, Int>(size)
+    for (item in this) {
+        val normTitle = normalizeReleaseTitle(item.title)
+        if (normTitle.isBlank()) {
+            out += item
+            continue
+        }
+        val normArtist = normalizeReleasePrimaryArtist(item.subtitle)
+        val isExp = item.isExplicit ||
+            EXPLICIT_VERSION_REGEX.containsMatchIn(item.title) ||
+            EXPLICIT_VERSION_REGEX.containsMatchIn(item.subtitle)
+        val isCleanHint = CLEAN_VERSION_REGEX.containsMatchIn(item.title) ||
+            CLEAN_VERSION_REGEX.containsMatchIn(item.subtitle)
+        val key = if (normArtist.isNotEmpty()) {
+            "$normTitle::$normArtist"
+        } else if (isExp || isCleanHint) {
+            "$normTitle::noartist"
+        } else {
+            item.browseId ?: item.videoId ?: "$normTitle::noartist"
+        }
+        val existingIdx = groupIndex[key]
+        if (existingIdx == null) {
+            groupIndex[key] = out.size
+            out += item
+            continue
+        }
+        val existing = out[existingIdx]
+        val existingExp = existing.isExplicit ||
+            EXPLICIT_VERSION_REGEX.containsMatchIn(existing.title) ||
+            EXPLICIT_VERSION_REGEX.containsMatchIn(existing.subtitle)
+        val existingCleanHint = CLEAN_VERSION_REGEX.containsMatchIn(existing.title) ||
+            CLEAN_VERSION_REGEX.containsMatchIn(existing.subtitle)
+        val shouldReplace = when {
+            isExp && !existingExp -> true
+            !isExp && existingExp -> false
+            existingCleanHint && !isCleanHint -> true
+            !existingCleanHint && isCleanHint -> false
+            existing.browseId.isNullOrBlank() && !item.browseId.isNullOrBlank() -> true
+            else -> false
+        }
+        if (shouldReplace) {
+            out[existingIdx] = item
+        }
+    }
+    return out
+}
+
+private fun hasUnofficialQuickPickMarkers(title: String, subtitle: String): Boolean {
+    val t = title.lowercase()
+    val s = subtitle.lowercase()
+    if (QUICK_PICK_VIEW_MARKERS.any { s.contains(it) }) return true
+    if (QUICK_PICK_UNOFFICIAL_MARKERS.any { t.contains(it) || s.contains(it) }) return true
+    return false
+}
+
+/**
+ * Strict filter for Quick Picks: keeps only official YouTube Music catalogue songs
+ * (`MUSIC_VIDEO_TYPE_ATV` or verified official artist / Topic channel), excluding
+ * unofficial uploads, amateur remixes, lyric videos, and third-party channels.
+ */
+fun ShelfItem.isOfficialQuickPickSong(allowUnclassifiedFallback: Boolean = false): Boolean {
+    if (videoId.isNullOrBlank() || title.isBlank() || isVideo) return false
+    val bId = browseId?.lowercase()
+    if (bId != null && (bId.startsWith("vl") || bId.startsWith("rd") || bId.startsWith("mp") || bId.startsWith("uc"))) {
+        return false
+    }
+    if (isOfficialAudio == false) return false
+    if (hasUnofficialQuickPickMarkers(title, subtitle)) return false
+    val hasOfficialChannel = (!artistId.isNullOrBlank() && artistId.startsWith("UC")) ||
+        subtitle.contains(" - Topic", ignoreCase = true) ||
+        subtitle.endsWith("Topic", ignoreCase = true)
+    return if (!allowUnclassifiedFallback) {
+        isOfficialAudio == true || hasOfficialChannel
+    } else {
+        isOfficialAudio == true || hasOfficialChannel || (isOfficialAudio == null && subtitle.isNotBlank())
+    }
+}
+
+fun Song.isOfficialQuickPickSong(allowUnclassifiedFallback: Boolean = false): Boolean {
+    if (videoId.isBlank() || title.isBlank() || isVideo) return false
+    if (isOfficialAudio == false) return false
+    if (hasUnofficialQuickPickMarkers(title, artist)) return false
+    val hasOfficialChannel = (!artistId.isNullOrBlank() && artistId.startsWith("UC")) ||
+        artists.any { !it.browseId.isNullOrBlank() && it.browseId.startsWith("UC") } ||
+        artist.contains(" - Topic", ignoreCase = true) ||
+        artist.endsWith("Topic", ignoreCase = true)
+    return if (!allowUnclassifiedFallback) {
+        isOfficialAudio == true || hasOfficialChannel
+    } else {
+        isOfficialAudio == true || hasOfficialChannel || (isOfficialAudio == null && artist.isNotBlank())
+    }
+}
 
 /** A personalized YouTube Music mix, with its canonical English name for grouping. */
 data class KeyedMix(val item: ShelfItem, val englishTitle: String)

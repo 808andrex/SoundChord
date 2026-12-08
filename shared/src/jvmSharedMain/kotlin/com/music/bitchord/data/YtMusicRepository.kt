@@ -22,11 +22,14 @@ import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongMenu
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.WatchTarget
+import com.music.bitchord.data.model.deduplicatePreferExplicit
+import com.music.bitchord.data.model.isOfficialQuickPickSong
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -82,9 +85,43 @@ object YtMusicRepository {
      * shelves the same way the official app does as you scroll; signed out
      * it's empty and there's nothing more to fetch.
      */
+    private fun isNewReleasesTitle(title: String): Boolean {
+        val t = title.trim().lowercase(Locale.ROOT)
+        return t.contains("new release") || t.contains("novedades") ||
+            t.contains("lanzamientos") || t.contains("albums & singles") ||
+            t.contains("álbumes y singles")
+    }
+
+    private fun isQuickPicksTitle(title: String): Boolean {
+        val t = title.trim().lowercase(Locale.ROOT)
+        return t.contains("quick") || t.contains("selección") ||
+            t.contains("seleccion") || t.contains("para empezar")
+    }
+
+    private fun normalizeHomeShelves(shelves: List<HomeShelf>): List<HomeShelf> =
+        shelves.mapNotNull { shelf ->
+            when {
+                isNewReleasesTitle(shelf.title) && shelf.layout != ShelfLayout.VIDEO -> {
+                    val clean = shelf.items.filter { !it.isVideo }.deduplicatePreferExplicit()
+                    if (clean.isEmpty()) null else shelf.copy(items = clean)
+                }
+                isQuickPicksTitle(shelf.title) && shelf.layout != ShelfLayout.VIDEO -> {
+                    val strict = shelf.items.filter { it.isOfficialQuickPickSong() }
+                    val resolved = strict.ifEmpty {
+                        shelf.items.filter { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) }
+                    }
+                    if (resolved.isEmpty()) null else shelf.copy(items = resolved)
+                }
+                else -> shelf
+            }
+        }
+
     suspend fun home(): Result<HomeFeed> = call("home") {
         val home = Innertube.browse("FEmusic_home")
-        HomeFeed(InnertubeParser.parseHome(home), InnertubeParser.continuationToken(home))
+        HomeFeed(
+            shelves = normalizeHomeShelves(InnertubeParser.parseHome(home)),
+            continuation = InnertubeParser.continuationToken(home),
+        )
     }
 
     /** Recently played is rendered independently, at the top of the Play page. */
@@ -92,7 +129,7 @@ object YtMusicRepository {
 
     /** Extra Play shelves are independently fetchable so each can appear as soon as it arrives. */
     suspend fun homeSupplement(browseId: String): Result<List<HomeShelf>> = call("home:$browseId") {
-        shelvesOf(browseId)
+        normalizeHomeShelves(shelvesOf(browseId))
     }
 
     val HOME_SUPPLEMENT_BROWSE_IDS = listOf(
@@ -109,7 +146,7 @@ object YtMusicRepository {
     suspend fun moreHome(token: String): Result<HomeFeed> = call("home:more") {
         val response = Innertube.browseContinuation(token)
         HomeFeed(
-            shelves = InnertubeParser.parseHomeContinuation(response),
+            shelves = normalizeHomeShelves(InnertubeParser.parseHomeContinuation(response)),
             continuation = InnertubeParser.continuationToken(response),
         )
     }
@@ -219,12 +256,16 @@ object YtMusicRepository {
                 it.title.contains("recommend", ignoreCase = true)
         }
         val qpSongs = qpShelf?.items?.mapNotNull { item ->
+            if (!item.isOfficialQuickPickSong()) return@mapNotNull null
             item.videoId?.takeUnless { it in excludeSongIds }?.let { vid ->
                 Song(
                     videoId = vid,
                     title = item.title,
                     artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                     thumbnailUrl = item.thumbnailUrl,
+                    artistId = item.artistId,
+                    isExplicit = item.isExplicit,
+                    isOfficialAudio = item.isOfficialAudio,
                 )
             }
         }.orEmpty()
@@ -241,12 +282,16 @@ object YtMusicRepository {
 
         val homeShelfSongs = candidateShelves.flatMap { shelf ->
             shelf.items.mapNotNull { item ->
+                if (!item.isOfficialQuickPickSong()) return@mapNotNull null
                 item.videoId?.takeUnless { it in excludeSongIds }?.let { vid ->
                     Song(
                         videoId = vid,
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                         thumbnailUrl = item.thumbnailUrl,
+                        artistId = item.artistId,
+                        isExplicit = item.isExplicit,
+                        isOfficialAudio = item.isOfficialAudio,
                     )
                 }
             }
@@ -257,12 +302,16 @@ object YtMusicRepository {
         // 3. Any shelf items on Home that have videoId
         val allHomeTrackSongs = shelves.flatMap { shelf ->
             shelf.items.mapNotNull { item ->
+                if (!item.isOfficialQuickPickSong()) return@mapNotNull null
                 item.videoId?.let { vid ->
                     Song(
                         videoId = vid,
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                         thumbnailUrl = item.thumbnailUrl,
+                        artistId = item.artistId,
+                        isExplicit = item.isExplicit,
+                        isOfficialAudio = item.isOfficialAudio,
                     )
                 }
             }
@@ -275,12 +324,16 @@ object YtMusicRepository {
         val explore = runCatching { shelvesOf("FEmusic_new_releases") }.getOrDefault(emptyList())
         val exploreSongs = explore.flatMap { shelf ->
             shelf.items.mapNotNull { item ->
+                if (!item.isOfficialQuickPickSong()) return@mapNotNull null
                 item.videoId?.takeUnless { it in excludeSongIds }?.let { vid ->
                     Song(
                         videoId = vid,
                         title = item.title,
                         artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                         thumbnailUrl = item.thumbnailUrl,
+                        artistId = item.artistId,
+                        isExplicit = item.isExplicit,
+                        isOfficialAudio = item.isOfficialAudio,
                     )
                 }
             }
@@ -290,6 +343,160 @@ object YtMusicRepository {
 
         // 5. Fallback if everything was filtered out
         allHomeTrackSongs.ifEmpty { exploreSongs }
+    }
+
+    /**
+     * Expands New Releases up to [targetCount] items (30–40) by querying the shelf's
+     * "More" endpoint (with continuations) and YouTube Music's full New Releases albums
+     * browse feed, then deduplicating Clean vs. Explicit pairs in favor of Explicit.
+     */
+    suspend fun expandedNewReleases(
+        seedItems: List<ShelfItem> = emptyList(),
+        moreBrowseId: String? = null,
+        moreParams: String? = null,
+        targetCount: Int = 40,
+    ): Result<List<ShelfItem>> = call("home:expandedNewReleases") {
+        val rawCollected = mutableListOf<ShelfItem>()
+        rawCollected += seedItems
+
+        suspend fun collectBrowseItems(browseId: String, params: String?, maxContinuations: Int) {
+            val first = runCatching { Innertube.browse(browseId, params) }.getOrNull() ?: return
+            rawCollected += InnertubeParser.parseTwoRowItemsDeep(first)
+            rawCollected += InnertubeParser.parseHome(first).flatMap { it.items }
+            var token = InnertubeParser.continuationToken(first)
+            var page = 0
+            while (token != null && page < maxContinuations && rawCollected.size < targetCount * 2) {
+                val next = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
+                rawCollected += InnertubeParser.parseTwoRowItemsDeep(next)
+                rawCollected += InnertubeParser.parseHomeContinuation(next).flatMap { it.items }
+                val nextToken = InnertubeParser.continuationToken(next)?.takeIf { it != token }
+                token = nextToken
+                page++
+            }
+        }
+
+        fun normalizeAndFilter(items: List<ShelfItem>): List<ShelfItem> =
+            items.filter { item ->
+                !item.isVideo &&
+                    !item.thumbnailUrl.isNullOrBlank() &&
+                    (item.thumbnailUrl.startsWith("http://") || item.thumbnailUrl.startsWith("https://"))
+            }.deduplicatePreferExplicit()
+                .distinctBy { it.browseId ?: it.videoId ?: "${it.title.lowercase(Locale.ROOT)}:${it.subtitle.lowercase(Locale.ROOT)}" }
+
+        if (!moreBrowseId.isNullOrBlank()) {
+            collectBrowseItems(moreBrowseId, moreParams, maxContinuations = 2)
+        }
+        if (normalizeAndFilter(rawCollected).size < targetCount) {
+            collectBrowseItems("FEmusic_new_releases_albums", null, maxContinuations = 2)
+        }
+        if (normalizeAndFilter(rawCollected).size < 30) {
+            runCatching { shelvesOf("FEmusic_new_releases") }.getOrNull()?.forEach { rawCollected += it.items }
+        }
+        if (normalizeAndFilter(rawCollected).size < 30) {
+            runCatching { shelvesOf("FEmusic_explore") }.getOrNull()
+                ?.filter { isNewReleasesTitle(it.title) || it.items.any { item -> !item.browseId.isNullOrBlank() } }
+                ?.forEach { rawCollected += it.items }
+        }
+
+        normalizeAndFilter(rawCollected).take(targetCount)
+    }
+
+    /**
+     * Expands Quick Picks up to [targetCount] items (30–40) containing strictly official
+     * YouTube Music catalogue songs (`MUSIC_VIDEO_TYPE_ATV` / official artist or Topic channel),
+     * excluding unofficial uploads, amateur remixes, lyric videos, and third-party channels.
+     */
+    suspend fun expandedOfficialQuickPicks(
+        seedItems: List<ShelfItem> = emptyList(),
+        excludeSongIds: Set<String> = emptySet(),
+        targetCount: Int = 40,
+    ): Result<List<ShelfItem>> = call("home:expandedQuickPicks") {
+        val collected = mutableListOf<ShelfItem>()
+        val seenIds = HashSet<String>(excludeSongIds)
+        val seenKeys = HashSet<String>()
+
+        fun hasValidArtwork(url: String?): Boolean {
+            if (url.isNullOrBlank()) return false
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+            return !url.contains("{w}") && !url.contains("{h}")
+        }
+
+        fun addIfOfficial(item: ShelfItem) {
+            if (collected.size >= targetCount) return
+            if (!item.isOfficialQuickPickSong()) return
+            if (!hasValidArtwork(item.thumbnailUrl)) return
+            val vid = item.videoId ?: return
+            val key = "${item.title.trim().lowercase(Locale.ROOT)}:${item.subtitle.trim().lowercase(Locale.ROOT)}"
+            if (seenIds.add(vid) && seenKeys.add(key)) {
+                collected += item
+            }
+        }
+
+        fun Song.toOfficialShelfItem(): ShelfItem = ShelfItem(
+            title = title,
+            subtitle = artist,
+            thumbnailUrl = thumbnailUrl,
+            videoId = videoId,
+            browseId = null,
+            isVideo = false,
+            isExplicit = isExplicit == true,
+            isOfficialAudio = isOfficialAudio,
+            artistId = artistId,
+        )
+
+        seedItems.forEach(::addIfOfficial)
+
+        if (collected.size < targetCount) {
+            val homeRaw = runCatching { Innertube.browse("FEmusic_home") }.getOrNull()
+            if (homeRaw != null) {
+                val homeShelves = mutableListOf<HomeShelf>()
+                homeShelves += InnertubeParser.parseHome(homeRaw)
+                var token = InnertubeParser.continuationToken(homeRaw)
+                var page = 0
+                while (token != null && page < 2 && homeShelves.sumOf { it.items.size } < targetCount * 2) {
+                    val cont = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
+                    homeShelves += InnertubeParser.parseHomeContinuation(cont)
+                    token = InnertubeParser.continuationToken(cont)?.takeIf { it != token }
+                    page++
+                }
+                val prioritized = homeShelves.sortedByDescending { shelf ->
+                    val t = shelf.title.lowercase(Locale.ROOT)
+                    when {
+                        isQuickPicksTitle(t) -> 3
+                        t.contains("mix") || t.contains("recommend") || t.contains("discovery") -> 2
+                        t.contains("recent") || t.contains("history") || t.contains("listen again") -> 0
+                        else -> 1
+                    }
+                }
+                prioritized.forEach { shelf ->
+                    if (shelf.layout != ShelfLayout.VIDEO) {
+                        shelf.items.forEach(::addIfOfficial)
+                    }
+                }
+            }
+        }
+
+        if (collected.size < targetCount) {
+            val seedVideoIds = buildList {
+                collected.forEach { it.videoId?.let(::add) }
+                seedItems.forEach { it.videoId?.let(::add) }
+                if (size < 4 && Innertube.cookie != null) {
+                    runCatching { fetchHistory() }.getOrDefault(emptyList())
+                        .filter { it.isOfficialQuickPickSong() }
+                        .forEach { add(it.videoId) }
+                }
+            }.distinct().take(4)
+
+            for (seedId in seedVideoIds) {
+                if (collected.size >= targetCount) break
+                val radioSongs = runCatching { radio(seedId, preferVideo = false) }
+                    .getOrNull()?.getOrNull().orEmpty()
+                radioSongs.filter { it.isOfficialQuickPickSong() }
+                    .forEach { addIfOfficial(it.toOfficialShelfItem()) }
+            }
+        }
+
+        collected.take(targetCount)
     }
 
     private const val HISTORY = "FEmusic_history"

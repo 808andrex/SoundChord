@@ -1264,6 +1264,12 @@ internal fun AppNavigationHost(
             } else if (pageRoute is AppRoute.LibraryShowAll) {
                 val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
                 val liveLibrary = (states.libraryState as? UiState.Success)?.data
+                val expandedShowAllShelf by viewModel.expandedShowAllShelf.collectAsStateWithLifecycle()
+                val expandedShowAllLoading by viewModel.expandedShowAllLoading.collectAsStateWithLifecycle()
+                val isBuiltinLibraryShelf = pageRoute.shelf.title == YtMusicRepository.PLAYLISTS_SHELF ||
+                    pageRoute.shelf.title == YtMusicRepository.ARTISTS_SHELF ||
+                    pageRoute.shelf.title == YtMusicRepository.ALBUMS_SHELF ||
+                    pageRoute.shelf.title == YtMusicRepository.PODCASTS_SHELF
                 val shelf = when (pageRoute.shelf.title) {
                     YtMusicRepository.PLAYLISTS_SHELF -> {
                         val savedReplayItems = rememberSavedReplayPlaylistItems(states.signedIn)
@@ -1334,21 +1340,41 @@ internal fun AppNavigationHost(
                             } ?: HomeShelf(YtMusicRepository.PODCASTS_SHELF, emptyList())
                         }
                     }
-                    else -> pageRoute.shelf
+                    else -> expandedShowAllShelf?.takeIf { it.title == pageRoute.shelf.title } ?: pageRoute.shelf
                 }
                 shelf.let {
                     LibraryGridPage(
                         shelf = it,
                         gridState = lists.libraryShowAllGridState,
-                        onItemClick = actions.onLibraryItemClick,
-                        onItemLongPress = actions.onBrowseLongPress,
+                        onItemClick = { item ->
+                            if (!isBuiltinLibraryShelf && item.videoId != null && item.browseId == null) {
+                                onHomeItemClick(item, it.title)
+                            } else {
+                                actions.onLibraryItemClick(item)
+                            }
+                        },
+                        onItemLongPress = { item ->
+                            if (!isBuiltinLibraryShelf && item.videoId != null && item.browseId == null) {
+                                actions.onShelfLongPress(item)
+                            } else {
+                                actions.onBrowseLongPress(item)
+                            }
+                        },
                         onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF && !appleMusicLibraryLayout) {
                             { actions.onCreatingPlaylist() }
                         } else {
                             null
                         },
-                        refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
-                        onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                        refreshing = if (isBuiltinLibraryShelf) {
+                            MainViewModel.Feed.LIBRARY in states.refreshing
+                        } else {
+                            expandedShowAllLoading
+                        },
+                        onRefresh = if (isBuiltinLibraryShelf) {
+                            { viewModel.refresh(MainViewModel.Feed.LIBRARY) }
+                        } else {
+                            { viewModel.expandHomeShelfForShowAll(pageRoute.shelf) }
+                        },
                         pullState = lists.libraryPull,
                         contentPadding = states.listPadding,
                     )
@@ -1949,6 +1975,7 @@ internal fun AppNavigationHost(
                         }
                     }
                     val isMelodicDark = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK
+                    val melodicQuickPicks by viewModel.melodicQuickPicks.collectAsStateWithLifecycle()
                     val melodicMoodGenres = remember(states.exploreState) {
                         (states.exploreState as? UiState.Success)?.data?.flatMap { it.items }.orEmpty()
                     }
@@ -2020,11 +2047,15 @@ internal fun AppNavigationHost(
                             navigator.push(AppRoute.History)
                             viewModel.loadHistory()
                         },
-                        onShelfMore = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                        onShelfMore = { shelf ->
+                            viewModel.expandHomeShelfForShowAll(shelf)
+                            navigator.push(AppRoute.LibraryShowAll(shelf))
+                        },
                         moodGenres = melodicMoodGenres,
                         onMoodGenreClick = viewModel::openMoodGenre,
                         onOpenExploreMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
                         recentHistorySongs = melodicHistorySongs,
+                        quickPicksItems = if (isMelodicDark) melodicQuickPicks else emptyList(),
                         libraryItems = melodicLibraryItems,
                         favoriteSongs = melodicFavoriteSongs,
                         onLibraryItemClick = onLibraryShelfClick,

@@ -289,7 +289,17 @@ object InnertubeParser {
             parseTwoRowItem(item.o("musicTwoRowItemRenderer"))
                 ?: parseResponsiveListItem(item.o("musicResponsiveListItemRenderer"))
                     ?.let { song ->
-                        ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null, isVideo = song.isVideo)
+                        ShelfItem(
+                            title = song.title,
+                            subtitle = song.artist,
+                            thumbnailUrl = song.thumbnailUrl,
+                            videoId = song.videoId,
+                            browseId = null,
+                            isVideo = song.isVideo,
+                            isExplicit = song.isExplicit == true,
+                            isOfficialAudio = song.isOfficialAudio,
+                            artistId = song.artistId,
+                        )
                     }
                 // A chart row with nothing to play — "Top artists" lists the
                 // artist alone, no track — falls through parseResponsiveListItem
@@ -303,14 +313,45 @@ object InnertubeParser {
         if (items.isEmpty()) return null
         val shelfTitle = title.ifBlank { "For you" }
         val fromList = contents.firstOrNull().o("musicResponsiveListItemRenderer") != null
-        return HomeShelf(shelfTitle, items, strapline, layout = shelfLayoutFor(shelfTitle, items, fromList))
+        val moreEndpoint = header.o("title").a("runs")?.firstNotNullOfOrNull {
+            it.o("navigationEndpoint").o("browseEndpoint")
+        }
+            ?: header.o("moreContentButton").o("buttonRenderer")
+                .o("navigationEndpoint").o("browseEndpoint")
+            ?: header.o("moreContentButton").o("musicMoreContentButtonRenderer")
+                .o("navigationEndpoint").o("browseEndpoint")
+            ?: header.a("endIcons")?.firstNotNullOfOrNull {
+                it.o("musicNavigationButtonRenderer").o("clickCommand").o("browseEndpoint")
+                    ?: it.o("musicNavigationButtonRenderer").o("navigationEndpoint").o("browseEndpoint")
+            }
+            ?: header.o("navigationEndpoint").o("browseEndpoint")
+        return HomeShelf(
+            title = shelfTitle,
+            items = items,
+            subtitle = strapline,
+            moreBrowseId = moreEndpoint.s("browseId"),
+            moreParams = moreEndpoint.s("params"),
+            layout = shelfLayoutFor(shelfTitle, items, fromList),
+        )
     }
 
     private fun plainShelf(shelf: JsonObject): HomeShelf? {
         val title = shelf.o("title").runs()
         val items = shelf.a("contents").orEmpty().mapNotNull { item ->
             parseResponsiveListItem(item.o("musicResponsiveListItemRenderer"))
-                ?.let { song -> ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null, isVideo = song.isVideo) }
+                ?.let { song ->
+                    ShelfItem(
+                        title = song.title,
+                        subtitle = song.artist,
+                        thumbnailUrl = song.thumbnailUrl,
+                        videoId = song.videoId,
+                        browseId = null,
+                        isVideo = song.isVideo,
+                        isExplicit = song.isExplicit == true,
+                        isOfficialAudio = song.isOfficialAudio,
+                        artistId = song.artistId,
+                    )
+                }
                 ?: parseArtistRow(item.o("musicResponsiveListItemRenderer"))
         }
         if (items.isEmpty()) return null
@@ -772,6 +813,7 @@ object InnertubeParser {
             isExplicit = renderer.hasExplicitBadge(),
             // Extract the "Remove from history" feedback token from the row's menu, if present.
             feedbackToken = extractFeedbackToken(renderer),
+            isOfficialAudio = renderer.officialAudioFlag(),
         )
     }
 
@@ -1292,6 +1334,11 @@ object InnertubeParser {
     /** A catalogue song (ATV), as opposed to a music video upload. */
     private fun JsonObject.isAudioTrack(): Boolean = musicVideoType() == MUSIC_VIDEO_TYPE_ATV
 
+    private fun JsonObject.officialAudioFlag(): Boolean? {
+        val type = musicVideoType() ?: findString("musicVideoType") ?: return null
+        return type == MUSIC_VIDEO_TYPE_ATV
+    }
+
     private fun JsonObject.musicVideoType(): String? =
         o("navigationEndpoint").o("watchEndpoint").o("watchEndpointMusicSupportedConfigs")
             .o("watchEndpointMusicConfig").s("musicVideoType")
@@ -1364,6 +1411,7 @@ object InnertubeParser {
             // a music video carries a view count (localized) and/or 16:9 thumbnail.
             isVideo = thumbnails.isNotSquare() || byline.any { run -> run.isVideoViewCountRun() },
             isExplicit = renderer.hasExplicitBadge(),
+            isOfficialAudio = renderer.officialAudioFlag(),
         )
     }
 
@@ -1698,6 +1746,7 @@ object InnertubeParser {
         ) {
             return null
         }
+        val subtitleCredits = creditsOf(renderer.o("subtitle").a("runs").orEmpty())
         return ShelfItem(
             title = title,
             subtitle = subtitle,
@@ -1705,6 +1754,9 @@ object InnertubeParser {
             videoId = videoId,
             browseId = resolvedBrowseId,
             isVideo = isVideo,
+            isExplicit = renderer.hasExplicitBadge() == true,
+            isOfficialAudio = renderer.officialAudioFlag(),
+            artistId = subtitleCredits.artistId,
         )
     }
 

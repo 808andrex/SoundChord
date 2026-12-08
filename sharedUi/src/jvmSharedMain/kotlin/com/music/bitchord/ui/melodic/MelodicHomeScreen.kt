@@ -71,6 +71,8 @@ import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.model.deduplicatePreferExplicit
+import com.music.bitchord.data.model.isOfficialQuickPickSong
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.artist_label
 import com.music.bitchord.sharedui.resources.melodic_featured_mix_subtitle
@@ -196,6 +198,9 @@ private fun Song.toMelodicShelfItem(): ShelfItem = ShelfItem(
     videoId = videoId,
     browseId = albumId,
     isVideo = isVideo,
+    isExplicit = isExplicit == true,
+    isOfficialAudio = isOfficialAudio,
+    artistId = artistId,
 )
 
 private fun ShelfItem.matchesSong(song: Song?): Boolean {
@@ -276,6 +281,7 @@ fun MelodicHomeScreen(
     onMoodGenreClick: ((MoodGenre) -> Unit)? = null,
     onOpenExploreMoodsGenres: (() -> Unit)? = null,
     recentHistorySongs: List<Song> = emptyList(),
+    quickPicksItems: List<ShelfItem> = emptyList(),
     libraryItems: List<ShelfItem> = emptyList(),
     favoriteSongs: List<Song> = emptyList(),
     onLibraryItemClick: ((ShelfItem) -> Unit)? = null,
@@ -321,7 +327,9 @@ fun MelodicHomeScreen(
                 t.contains("albums & singles") || t.contains("álbumes y singles") || t.contains("latest")
         } ?: daypartShelves.firstOrNull() ?: editorialShelves.firstOrNull()
         matched?.let { raw ->
-            val clean = raw.items.filter { !it.isVideo && isValidMelodicArtwork(it.thumbnailUrl) }
+            val clean = raw.items
+                .filter { !it.isVideo && isValidMelodicArtwork(it.thumbnailUrl) }
+                .deduplicatePreferExplicit()
             if (clean.isNotEmpty()) raw.copy(items = clean) else null
         }
     }
@@ -385,24 +393,43 @@ fun MelodicHomeScreen(
     }
 
     val quickPicksSource = remember(visibleShelves, listenAgainSource, newReleasesShelf) {
-        visibleShelves.firstOrNull { s ->
+        val strictMatch = visibleShelves.firstOrNull { s ->
             if (s == listenAgainSource || s == newReleasesShelf || s.layout == ShelfLayout.VIDEO) {
                 return@firstOrNull false
             }
             val t = s.title.trim().lowercase(Locale.ROOT)
-            (s.layout == ShelfLayout.LIST || t.contains("quick") || t.contains("selección") || t.contains("song mix") || t.contains("para empezar")) &&
-                s.items.count { !it.isVideo && !it.videoId.isNullOrBlank() && isValidMelodicArtwork(it.thumbnailUrl) } >= 5
+            (s.layout == ShelfLayout.LIST || t.contains("quick") || t.contains("selección") || t.contains("seleccion") || t.contains("song mix") || t.contains("para empezar")) &&
+                s.items.count { it.isOfficialQuickPickSong() && isValidMelodicArtwork(it.thumbnailUrl) } >= 5
+        }
+        strictMatch ?: visibleShelves.firstOrNull { s ->
+            if (s == listenAgainSource || s == newReleasesShelf || s.layout == ShelfLayout.VIDEO) {
+                return@firstOrNull false
+            }
+            val t = s.title.trim().lowercase(Locale.ROOT)
+            (s.layout == ShelfLayout.LIST || t.contains("quick") || t.contains("selección") || t.contains("seleccion") || t.contains("song mix") || t.contains("para empezar")) &&
+                s.items.count { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) && isValidMelodicArtwork(it.thumbnailUrl) } >= 5
         }
     }
 
-    val quickPicksTracks = remember(quickPicksSource, listenAgainTracks) {
-        val listenAgainKeys = listenAgainTracks.map { it.videoId ?: "${it.title}:${it.subtitle}" }.toSet()
-        quickPicksSource?.items
-            .orEmpty()
-            .filter { !it.isVideo && isValidMelodicArtwork(it.thumbnailUrl) }
-            .filter { (it.videoId ?: "${it.title}:${it.subtitle}") !in listenAgainKeys }
-            .distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
-            .take(5)
+    val quickPicksOfficialPool = remember(quickPicksItems, quickPicksSource, listenAgainTracks) {
+        if (quickPicksItems.isNotEmpty()) {
+            quickPicksItems
+                .filter { isValidMelodicArtwork(it.thumbnailUrl) }
+                .distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
+        } else {
+            val listenAgainKeys = listenAgainTracks.map { it.videoId ?: "${it.title}:${it.subtitle}" }.toSet()
+            val base = quickPicksSource?.items
+                .orEmpty()
+                .filter { isValidMelodicArtwork(it.thumbnailUrl) }
+                .filter { (it.videoId ?: "${it.title}:${it.subtitle}") !in listenAgainKeys }
+                .distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
+            val strict = base.filter { it.isOfficialQuickPickSong() }
+            strict.ifEmpty { base.filter { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) } }
+        }
+    }
+
+    val quickPicksTracks = remember(quickPicksOfficialPool) {
+        quickPicksOfficialPool.take(5)
     }
 
     val recommendedAlbumsShelf = remember(
@@ -766,8 +793,10 @@ fun MelodicHomeScreen(
                             MelodicSquareCarouselSection(
                                 sectionKey = "melodic_new_releases",
                                 title = sectionTitle,
-                                items = newReleasesShelf.items,
-                                onMoreClick = onShelfMore?.let { cb -> { cb(newReleasesShelf) } },
+                                items = newReleasesShelf.items.take(10),
+                                onMoreClick = onShelfMore?.let { cb ->
+                                    { cb(newReleasesShelf.copy(title = sectionTitle)) }
+                                },
                                 onItemClick = { item -> onItemClick(item, newReleasesShelf.title) },
                                 onItemLongPress = onItemLongPress,
                             )
@@ -791,11 +820,15 @@ fun MelodicHomeScreen(
                     if (featuredCards.isNotEmpty()) {
                         item(key = "melodic-featured-cards", contentType = "melodic_featured_carousel") {
                             val rowState = rememberHomePersistentRowState("melodic_featured_cards")
-                            LazyRow(
-                                state = rowState,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (trendingShelf != null && trendingShelf.items.isNotEmpty()) {
+                                    Spacer(Modifier.height(26.dp))
+                                }
+                                LazyRow(
+                                    state = rowState,
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
                                 items(featuredCards, key = { it.key }) { card ->
                                     MelodicAmbientFeaturedCard(
                                         card = card,
@@ -841,6 +874,7 @@ fun MelodicHomeScreen(
                                     )
                                 }
                             }
+                            }
                         }
                     }
 
@@ -852,8 +886,21 @@ fun MelodicHomeScreen(
                                 tracks = quickPicksTracks,
                                 currentSong = currentSong,
                                 isPlaying = isPlaying,
-                                onMoreClick = quickPicksSource?.let { shelf ->
-                                    onShelfMore?.let { cb -> { cb(shelf) } }
+                                onMoreClick = if (onShelfMore != null && quickPicksOfficialPool.isNotEmpty()) {
+                                    {
+                                        val targetShelf = (quickPicksSource ?: HomeShelf(
+                                            title = sectionTitle,
+                                            items = quickPicksOfficialPool,
+                                            layout = ShelfLayout.LIST,
+                                        )).copy(
+                                            title = sectionTitle,
+                                            items = quickPicksOfficialPool,
+                                            layout = ShelfLayout.LIST,
+                                        )
+                                        onShelfMore(targetShelf)
+                                    }
+                                } else {
+                                    null
                                 },
                                 onTrackClick = { item -> onItemClick(item, quickPicksSource?.title ?: sectionTitle) },
                                 onTrackLongPress = onItemLongPress,

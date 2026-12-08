@@ -20,6 +20,9 @@ data class CachedHomeShelfItem(
     val videoId: String? = null,
     val browseId: String? = null,
     val isVideo: Boolean = false,
+    val isExplicit: Boolean = false,
+    val isOfficialAudio: Boolean? = null,
+    val artistId: String? = null,
 ) {
     fun toShelfItem(): ShelfItem = ShelfItem(
         title = title,
@@ -28,6 +31,9 @@ data class CachedHomeShelfItem(
         videoId = videoId,
         browseId = browseId,
         isVideo = isVideo,
+        isExplicit = isExplicit,
+        isOfficialAudio = isOfficialAudio,
+        artistId = artistId,
     )
 
     companion object {
@@ -38,6 +44,9 @@ data class CachedHomeShelfItem(
             videoId = item.videoId,
             browseId = item.browseId,
             isVideo = item.isVideo,
+            isExplicit = item.isExplicit,
+            isOfficialAudio = item.isOfficialAudio,
+            artistId = item.artistId,
         )
     }
 }
