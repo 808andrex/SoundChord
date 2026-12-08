@@ -2887,6 +2887,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         val appContext = getApplication<Application>()
+        hydrateMelodicCachesFromDisk(appContext)
         TopPicks.tasteProvider = { localTaste() }
         TopPicks.libraryPlaylistHeroResolver = { now, excludedCatalogKeys ->
             resolveLibraryFeaturedHeroPick(now, excludedCatalogKeys)
@@ -3819,25 +3820,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return ids.toList() to names.toList()
     }
 
-    fun refreshMelodicTrendingSongs() {
+    fun refreshMelodicTrendingSongs(force: Boolean = false) {
         val identity = listenerKey()
+        val todayStr = LocalDate.now().toString()
+        if (!force) {
+            val cached = readMelodicTrendingCache(getApplication<Application>())
+            if (cached != null &&
+                cached.first == todayStr &&
+                cached.second == identity &&
+                cached.third.size >= 25
+            ) {
+                _melodicTrendingSongs.value = cached.third
+                _melodicTrendingLoading.value = false
+                return
+            }
+        }
         val generation = ++melodicTrendingGeneration
         melodicTrendingJob?.cancel()
         _melodicTrendingLoading.value = true
         melodicTrendingJob = viewModelScope.launch {
             try {
-                val expanded = withTimeoutOrNull(15_000L) {
-                    YtMusicRepository.expandedOfficialTrendingSongs(targetCount = 40)
-                }?.getOrNull().orEmpty()
+                val excludedIds = (home.value as? UiState.Success)?.data.orEmpty()
+                    .asSequence()
+                    .filter { shelf ->
+                        val lower = shelf.title.trim().lowercase(Locale.ROOT)
+                        lower.contains("listen again") || lower.contains("vuelve a escucharlo") ||
+                            lower.contains("quick picks") || lower.contains("selección rápida")
+                    }
+                    .flatMap { it.items.asSequence() }
+                    .mapNotNull { it.videoId }
+                    .toHashSet()
+                val applePlaylists = listOf(
+                    "us" to "pl.d25f5d1181894928af76c85c967f8f31", // Apple Music Top 100: Global
+                    "us" to "pl.f4d106fed2bd41149aaacabb233eb5eb", // Apple Music Today's Hits
+                    "us" to "pl.2b0e6e332fdf4b7a91164da3162127b5", // Apple Music New Music Daily
+                )
+                val appleTracks = coroutineScope {
+                    applePlaylists.map { (storefront, playlistId) ->
+                        async(Dispatchers.IO) {
+                            withTimeoutOrNull(18_000L) {
+                                runCatching {
+                                    AppleMusicPlaylistClient.fetchPlaylist(
+                                        storefront = storefront,
+                                        playlistId = playlistId,
+                                        maxTracks = 50,
+                                    )
+                                }.getOrNull()?.tracks.orEmpty()
+                            }.orEmpty()
+                        }
+                    }.awaitAll().flatten()
+                        .distinctBy { "${it.title.trim().lowercase(Locale.ROOT)}:${it.artist.trim().lowercase(Locale.ROOT)}" }
+                }
+                val trackGate = Semaphore(8)
+                val resolved = coroutineScope {
+                    appleTracks.take(60).map { track ->
+                        async(Dispatchers.IO) {
+                            trackGate.withPermit {
+                                val song = withTimeoutOrNull(12_000L) {
+                                    runCatching { AppleMusicPlaylistRepository.resolveTrack(track) }.getOrNull()
+                                } ?: return@withPermit null
+                                song.toMelodicPreviewShelfItem(fallbackCoverUrl = track.coverUrl)
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                val expanded = resolved
+                    .filter { item ->
+                        val id = item.videoId
+                        id != null && id !in excludedIds
+                    }
+                    .distinctBy { it.videoId }
+                    .take(40)
                 if (generation != melodicTrendingGeneration || identity != listenerKey() || expanded.isEmpty()) return@launch
                 _melodicTrendingSongs.value = expanded
+                if (expanded.size >= 25) {
+                    saveMelodicTrendingCache(getApplication<Application>(), todayStr, identity, expanded)
+                }
                 val currentShowAll = _expandedShowAllShelf.value
                 if (currentShowAll != null) {
                     val lower = currentShowAll.title.trim().lowercase(Locale.ROOT)
                     val isTrending = lower.contains("trending") || lower.contains("tendencia") ||
                         lower.contains("top tunes") || lower.contains("hits") || lower.contains("charts")
                     if (isTrending) {
-                        _expandedShowAllShelf.value = currentShowAll.copy(items = expanded, layout = ShelfLayout.LIST)
+                        _expandedShowAllShelf.value = currentShowAll.copy(items = expanded, layout = ShelfLayout.CARDS)
                     }
                 }
             } finally {
@@ -4164,6 +4229,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshMelodicFeaturedPlaylists(homeShelves: List<HomeShelf> = emptyList()) {
         val identity = listenerKey()
+        val todayStr = LocalDate.now().toString()
+        val cachedFeatured = readMelodicFeaturedCache(getApplication<Application>())
+        if (cachedFeatured != null &&
+            cachedFeatured.first == todayStr &&
+            cachedFeatured.second == identity &&
+            cachedFeatured.third.size >= 5 &&
+            cachedFeatured.third.all { it.tracks.size >= 5 }
+        ) {
+            _melodicFeaturedPlaylists.value = cachedFeatured.third
+            return
+        }
         melodicFeaturedJob?.cancel()
         melodicFeaturedJob = viewModelScope.launch {
             val topGenres = resolveMelodicUserGenres(homeShelves)
@@ -4356,8 +4432,155 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             if (identity == listenerKey() && finalCards.isNotEmpty()) {
                 _melodicFeaturedPlaylists.value = finalCards
+                if (finalCards.size >= 5 && finalCards.all { it.tracks.size >= 5 }) {
+                    saveMelodicFeaturedCache(getApplication<Application>(), todayStr, identity, finalCards)
+                }
             }
         }
+    }
+
+    private fun hydrateMelodicCachesFromDisk(context: android.content.Context) {
+        val identity = listenerKey()
+        if (_melodicTrendingSongs.value.isEmpty()) {
+            val cached = readMelodicTrendingCache(context)
+            if (cached != null && cached.second == identity && cached.third.size >= 25) {
+                _melodicTrendingSongs.value = cached.third
+            }
+        }
+        if (_melodicFeaturedPlaylists.value.isEmpty()) {
+            val cached = readMelodicFeaturedCache(context)
+            if (cached != null &&
+                cached.second == identity &&
+                cached.third.size >= 5 &&
+                cached.third.all { it.tracks.size >= 5 }
+            ) {
+                _melodicFeaturedPlaylists.value = cached.third
+            }
+        }
+    }
+
+    private fun readMelodicTrendingCache(context: android.content.Context): Triple<String, String?, List<ShelfItem>>? =
+        runCatching {
+            val file = File(context.filesDir, "melodic_trending_cache.json")
+            if (!file.exists()) return@runCatching null
+            val root = org.json.JSONObject(file.readText())
+            val date = root.optString("date")
+            val listener = root.optString("listener").ifEmpty { null }
+            val arr = root.optJSONArray("items") ?: return@runCatching null
+            val list = ArrayList<ShelfItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.toShelfItemOrNull()?.let(list::add)
+            }
+            Triple(date, listener, list)
+        }.getOrNull()
+
+    private fun saveMelodicTrendingCache(
+        context: android.content.Context,
+        date: String,
+        identity: String?,
+        items: List<ShelfItem>,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val arr = org.json.JSONArray()
+                items.forEach { arr.put(it.toJsonObject()) }
+                val root = org.json.JSONObject().apply {
+                    put("date", date)
+                    put("listener", identity ?: "")
+                    put("items", arr)
+                }
+                File(context.filesDir, "melodic_trending_cache.json").writeText(root.toString())
+            }
+        }
+    }
+
+    private fun readMelodicFeaturedCache(context: android.content.Context): Triple<String, String?, List<MelodicFeaturedPlaylistCard>>? =
+        runCatching {
+            val file = File(context.filesDir, "melodic_featured_cache.json")
+            if (!file.exists()) return@runCatching null
+            val root = org.json.JSONObject(file.readText())
+            val date = root.optString("date")
+            val listener = root.optString("listener").ifEmpty { null }
+            val arr = root.optJSONArray("cards") ?: return@runCatching null
+            val cards = ArrayList<MelodicFeaturedPlaylistCard>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val tracksArr = obj.optJSONArray("tracks") ?: org.json.JSONArray()
+                val tracks = ArrayList<ShelfItem>(tracksArr.length())
+                for (j in 0 until tracksArr.length()) {
+                    tracksArr.optJSONObject(j)?.toShelfItemOrNull()?.let(tracks::add)
+                }
+                cards += MelodicFeaturedPlaylistCard(
+                    browseId = obj.optString("browseId"),
+                    title = obj.optString("title"),
+                    subtitle = obj.optString("subtitle"),
+                    artworkUrl = obj.optString("artworkUrl"),
+                    tracks = tracks,
+                )
+            }
+            Triple(date, listener, cards)
+        }.getOrNull()
+
+    private fun saveMelodicFeaturedCache(
+        context: android.content.Context,
+        date: String,
+        identity: String?,
+        cards: List<MelodicFeaturedPlaylistCard>,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val arr = org.json.JSONArray()
+                cards.forEach { card ->
+                    val tracksArr = org.json.JSONArray()
+                    card.tracks.forEach { tracksArr.put(it.toJsonObject()) }
+                    arr.put(
+                        org.json.JSONObject().apply {
+                            put("browseId", card.browseId)
+                            put("title", card.title)
+                            put("subtitle", card.subtitle)
+                            put("artworkUrl", card.artworkUrl)
+                            put("tracks", tracksArr)
+                        },
+                    )
+                }
+                val root = org.json.JSONObject().apply {
+                    put("date", date)
+                    put("listener", identity ?: "")
+                    put("cards", arr)
+                }
+                File(context.filesDir, "melodic_featured_cache.json").writeText(root.toString())
+            }
+        }
+    }
+
+    private fun ShelfItem.toJsonObject(): org.json.JSONObject =
+        org.json.JSONObject().apply {
+            put("title", title)
+            put("subtitle", subtitle)
+            put("thumbnailUrl", thumbnailUrl ?: org.json.JSONObject.NULL)
+            put("videoId", videoId ?: org.json.JSONObject.NULL)
+            put("browseId", browseId ?: org.json.JSONObject.NULL)
+            put("isVideo", isVideo)
+            put("isExplicit", isExplicit)
+            put("artistId", artistId ?: org.json.JSONObject.NULL)
+            put("isAlbum", isAlbum)
+            put("durationText", durationText ?: org.json.JSONObject.NULL)
+        }
+
+    private fun org.json.JSONObject.toShelfItemOrNull(): ShelfItem? {
+        val t = optString("title").takeIf { it.isNotBlank() } ?: return null
+        return ShelfItem(
+            title = t,
+            subtitle = optString("subtitle"),
+            thumbnailUrl = optString("thumbnailUrl").takeIf { it.isNotBlank() && it != "null" },
+            videoId = optString("videoId").takeIf { it.isNotBlank() && it != "null" },
+            browseId = optString("browseId").takeIf { it.isNotBlank() && it != "null" },
+            isVideo = optBoolean("isVideo", false),
+            isExplicit = optBoolean("isExplicit", false),
+            artistId = optString("artistId").takeIf { it.isNotBlank() && it != "null" },
+            isAlbum = optBoolean("isAlbum", false),
+            durationText = optString("durationText").takeIf { it.isNotBlank() && it != "null" },
+        )
     }
 
     fun refreshMelodicCommunityPlaylists(homeShelves: List<HomeShelf> = emptyList()) {
@@ -4671,28 +4894,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         } else if (isTrending) {
-            val identity = listenerKey()
-            val initialTrending = _melodicTrendingSongs.value.ifEmpty {
-                shelf.items.filter { it.isOfficialQuickPickSong() }
-            }
-            if (initialTrending.isNotEmpty()) {
-                _expandedShowAllShelf.value = shelf.copy(items = initialTrending, layout = ShelfLayout.LIST)
-            }
-            expandedShowAllJob = viewModelScope.launch {
-                _expandedShowAllLoading.value = true
-                try {
-                    val expanded = withTimeoutOrNull(15_000L) {
-                        YtMusicRepository.expandedOfficialTrendingSongs(
-                            targetCount = 40,
-                        )
-                    }?.getOrNull().orEmpty()
-                    if (expanded.isNotEmpty() && identity == listenerKey()) {
-                        _melodicTrendingSongs.value = expanded
-                        _expandedShowAllShelf.value = shelf.copy(items = expanded, layout = ShelfLayout.LIST)
-                    }
-                } finally {
-                    _expandedShowAllLoading.value = false
-                }
+            val initialTrending = _melodicTrendingSongs.value.ifEmpty { shelf.items }
+            _expandedShowAllShelf.value = shelf.copy(items = initialTrending, layout = ShelfLayout.CARDS)
+            if (_melodicTrendingSongs.value.size < 35) {
+                refreshMelodicTrendingSongs()
             }
         } else if (isQuickPicks) {
             val identity = listenerKey()

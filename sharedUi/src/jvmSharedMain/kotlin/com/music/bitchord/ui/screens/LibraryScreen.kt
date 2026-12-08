@@ -504,11 +504,7 @@ fun LibraryGridPage(
         } else {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
-                val normalizedShelfTitle = sortedShelf.title.trim().lowercase()
-                val useSingleColumn = melodicMediaShelfLayout && (
-                    sortedShelf.layout == ShelfLayout.VIDEO ||
-                        normalizedShelfTitle.contains("trending") || normalizedShelfTitle.contains("tendencia")
-                    )
+                val useSingleColumn = melodicMediaShelfLayout && sortedShelf.layout == ShelfLayout.VIDEO
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(if (useSingleColumn) 1 else grid.columns),
                     state = gridState,

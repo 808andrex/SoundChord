@@ -549,25 +549,66 @@ object YtMusicRepository {
         val seenIds = HashSet<String>()
         val seenKeys = HashSet<String>()
 
+        fun isOfficialAudioTrack(item: ShelfItem): Boolean {
+            if (item.title.isBlank()) return false
+            if (!isValidRemoteArtwork(item.thumbnailUrl)) return false
+            val vid = item.videoId?.takeIf { it.isNotBlank() } ?: return false
+            val lowerTitle = item.title.trim().lowercase(Locale.ROOT)
+            val lowerSub = item.subtitle.trim().lowercase(Locale.ROOT)
+            if ((lowerTitle.startsWith("\"") && lowerTitle.endsWith("\"")) ||
+                lowerTitle.contains("official video") ||
+                lowerTitle.contains("video oficial") ||
+                lowerTitle.contains("videoclip") ||
+                lowerTitle.contains("music video") ||
+                lowerTitle.contains("lyric video") ||
+                lowerTitle.contains("en vivo") ||
+                lowerTitle.contains("(letra)") ||
+                lowerTitle.contains("[letra]") ||
+                lowerTitle.contains("lyrics") ||
+                lowerTitle.contains("fede vigevani") ||
+                lowerSub.contains("fede vigevani")
+            ) return false
+            return true
+        }
+
+        fun normalizeSquareArtwork(url: String?): String? {
+            if (url.isNullOrBlank()) return url
+            return if (url.contains("lh3.googleusercontent.com")) {
+                url.replace(Regex("w\\d+-h\\d+"), "w544-h544")
+            } else url
+        }
+
         fun addIfOfficial(item: ShelfItem) {
             if (collected.size >= targetCount) return
-            if (!item.isOfficialQuickPickSong()) return
-            if (!isValidRemoteArtwork(item.thumbnailUrl)) return
+            if (!isOfficialAudioTrack(item)) return
             val vid = item.videoId ?: return
             val key = "${item.title.trim().lowercase(Locale.ROOT)}:${item.subtitle.trim().lowercase(Locale.ROOT)}"
             if (seenIds.add(vid) && seenKeys.add(key)) {
-                collected += item
+                collected += item.copy(thumbnailUrl = normalizeSquareArtwork(item.thumbnailUrl))
             }
         }
 
+        // Official YouTube Music "Top 100 Songs Global" playlist first so we don't get local viral videos.
+        val globalTop100Ids = listOf("PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i")
+        coroutineScope {
+            globalTop100Ids.map { rawPlaylistId ->
+                async {
+                    runCatching { playlistAsAudio(rawPlaylistId) }
+                        .getOrNull()?.getOrNull().orEmpty()
+                        .ifEmpty {
+                            runCatching { browseSongs("VL$rawPlaylistId") }.getOrNull()?.getOrNull()?.songs.orEmpty()
+                        }
+                }
+            }.awaitAll()
+        }.flatten().forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
+
         val chartShelves = mutableListOf<HomeShelf>()
-        runCatching { Innertube.charts(null) }.getOrNull()?.let { chartsRaw ->
-            InnertubeParser.collectSongsDeep(chartsRaw)
-                .filter { it.isOfficialQuickPickSong() }
-                .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
-            // Charts often expose ranked playlists as video carousels rather than song rows.
-            // Keep those playlist links so they can be expanded to their official audio pairs.
-            chartShelves += InnertubeParser.parseHome(chartsRaw)
+        if (collected.size < targetCount) {
+            runCatching { Innertube.charts(null) }.getOrNull()?.let { chartsRaw ->
+                InnertubeParser.collectSongsDeep(chartsRaw)
+                    .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
+                chartShelves += InnertubeParser.parseHome(chartsRaw)
+            }
         }
 
         // The Explore page contains the public trending/top-hit shelves even when the
@@ -603,8 +644,11 @@ object YtMusicRepository {
             }.awaitAll()
         }
         playlistSongs.flatten()
-            .filter { it.isOfficialQuickPickSong() }
             .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
+
+        if (collected.size < 20) {
+            exploreShelves.flatMap { it.items }.forEach(::addIfOfficial)
+        }
 
         collected.take(targetCount)
     }

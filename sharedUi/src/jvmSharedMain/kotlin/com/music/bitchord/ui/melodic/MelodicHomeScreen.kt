@@ -1,5 +1,9 @@
 package com.music.bitchord.ui.melodic
 
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.items
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -413,7 +417,7 @@ fun MelodicHomeScreen(
 
     val trendingOfficialPool = remember(trendingItems) {
         trendingItems
-            .filter { it.isOfficialQuickPickSong() && !it.videoId.isNullOrBlank() && isValidMelodicArtwork(it.thumbnailUrl) }
+            .filter { !it.videoId.isNullOrBlank() && isValidMelodicArtwork(it.thumbnailUrl) }
             .distinctBy { it.videoId }
     }
 
@@ -756,7 +760,7 @@ fun MelodicHomeScreen(
                                         HomeShelf(
                                             title = sectionTitle,
                                             items = trendingDisjointPool,
-                                            layout = ShelfLayout.LIST,
+                                            layout = ShelfLayout.CARDS,
                                         ),
                                     )
                                 }
@@ -1641,65 +1645,89 @@ private fun MelodicTrendingSongsSection(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         MelodicSectionHeader(title = title, onMoreClick = onMoreClick)
-        items.firstOrNull()?.let { featured ->
-            val current = featured.matchesSong(currentSong)
-            MelodicCompactTrackRow(
-                item = featured,
-                isCurrent = current,
-                isPlaying = current && isPlaying,
-                onClick = { onItemClick(featured) },
-                onLongPress = onItemLongPress?.let { cb -> { cb(featured) } },
-                artSize = 168.dp,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-        }
         if (items.isEmpty() && loading) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            LazyHorizontalGrid(
+                rows = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxWidth().height(392.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(168.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.09f)),
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    repeat(2) {
+                items(8) {
+                    Column(modifier = Modifier.width(132.dp)) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(if (it == 0) 0.82f else 0.58f)
-                                .height(14.dp)
+                                .size(132.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.09f)),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.82f)
+                                .height(13.dp)
                                 .clip(RoundedCornerShape(5.dp))
                                 .background(Color.White.copy(alpha = 0.09f)),
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.58f)
+                                .height(12.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color.White.copy(alpha = 0.07f)),
                         )
                     }
                 }
             }
-        }
-        if (items.size > 1) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+        } else {
+            LazyHorizontalGrid(
+                rows = GridCells.Fixed(2),
+                modifier = Modifier.fillMaxWidth().height(392.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items.drop(1).forEach { item ->
+                items(items.take(12), key = { it.videoId ?: it.browseId ?: it.title }) { item ->
                     val current = item.matchesSong(currentSong)
-                    MelodicCompactTrackRow(
-                        item = item,
-                        isCurrent = current,
-                        isPlaying = current && isPlaying,
-                        onClick = { onItemClick(item) },
-                        onLongPress = onItemLongPress?.let { cb -> { cb(item) } },
-                        artSize = 72.dp,
-                    )
+                    Column(
+                        modifier = Modifier
+                            .width(132.dp)
+                            .combinedClickable(
+                                onClick = { onItemClick(item) },
+                                onLongClick = onItemLongPress?.let { cb -> { cb(item) } },
+                            ),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(132.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f)),
+                        ) {
+                            AsyncImage(
+                                model = item.thumbnailUrl,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = item.title,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = item.subtitle.ifBlank { "Canción" },
+                            color = Color(0xFF9E9EA4),
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
