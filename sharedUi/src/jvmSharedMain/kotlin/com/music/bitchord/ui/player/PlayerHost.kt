@@ -157,6 +157,14 @@ interface PlayerHost {
     @Composable
     fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) = Unit
 
+    val deviceModel: String get() = ""
+
+    fun discoverCastDevices(active: Boolean): () -> Unit = {}
+
+    fun connectCastDevice(id: String) = Unit
+
+    fun openBluetoothSettings() = Unit
+
     /**
      * The ⋯ menu's frost for the player's drawers and popups — see
      * [PlayerFrost]. Null where the platform can't draw it, and the drawers
@@ -231,6 +239,14 @@ data class WatchOutputUi(
     val active: Boolean = false,
 )
 
+data class CastDeviceUi(
+    val id: String,
+    val name: String,
+    val subtitle: String = "Smart TV",
+    val connected: Boolean = false,
+    val connecting: Boolean = false,
+)
+
 /** What the output drawer needs to know about casting to draw its row. */
 data class CastUi(
     /** Whether this device can cast at all. False hides the row. */
@@ -238,6 +254,7 @@ data class CastUi(
     /** The receiver the music is on now, or null when it is on this device. */
     val connectedName: String? = null,
     val connecting: Boolean = false,
+    val devices: List<CastDeviceUi> = emptyList(),
 )
 
 /** Where the installed [PlayerHost] lives. */

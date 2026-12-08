@@ -169,6 +169,8 @@ import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.melodic.MelodicAudioPipelineBottomSheet
+import com.music.bitchord.ui.melodic.MelodicConnectBottomSheet
 import com.music.bitchord.ui.melodic.MelodicNowPlayingScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.canvas.CanvasSource
@@ -1901,16 +1903,24 @@ fun NowPlayingScreen(
             )
         }
         if (showAudioOutput) {
-            PlayerPlatform.host.AudioOutputOverlay(
-                hazeState = playerHaze,
-                song = song,
-                artworkUrl = remoteArt,
-                accountName = accountName,
-                nestedOverlayOpen = showCast || showAudioPipeline,
-                onDismiss = { showAudioOutput = false },
-                onOpenPipeline = { showAudioPipeline = true },
-                onOpenCast = { showCast = true },
-            )
+            if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                MelodicConnectBottomSheet(
+                    isPlaying = isPlaying,
+                    onDismiss = { showAudioOutput = false },
+                    onOpenPipeline = { showAudioPipeline = true },
+                )
+            } else {
+                PlayerPlatform.host.AudioOutputOverlay(
+                    hazeState = playerHaze,
+                    song = song,
+                    artworkUrl = remoteArt,
+                    accountName = accountName,
+                    nestedOverlayOpen = showCast || showAudioPipeline,
+                    onDismiss = { showAudioOutput = false },
+                    onOpenPipeline = { showAudioPipeline = true },
+                    onOpenCast = { showCast = true },
+                )
+            }
         }
         if (showLyricsProviders) {
             LyricsProviderSheet(
@@ -1922,11 +1932,17 @@ fun NowPlayingScreen(
             )
         }
         if (showAudioPipeline) {
-            AudioPipelineDialog(
-                hazeState = playerHaze,
-                isPlaying = isPlaying,
-                onDismiss = { showAudioPipeline = false },
-            )
+            if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                MelodicAudioPipelineBottomSheet(
+                    onDismiss = { showAudioPipeline = false },
+                )
+            } else {
+                AudioPipelineDialog(
+                    hazeState = playerHaze,
+                    isPlaying = isPlaying,
+                    onDismiss = { showAudioPipeline = false },
+                )
+            }
         }
         if (showCast) {
             PlayerPlatform.host.CastDialog(

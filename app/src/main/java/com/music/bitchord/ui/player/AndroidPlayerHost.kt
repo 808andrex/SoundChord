@@ -249,13 +249,43 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     override val castState: StateFlow<CastUi> by lazy {
         CastController.ensureStarted(app)
         CastController.state
-            .map { CastUi(supported = it.supported, connectedName = it.connectedName, connecting = it.connecting) }
+            .map { state ->
+                CastUi(
+                    supported = state.supported,
+                    connectedName = state.connectedName,
+                    connecting = state.connecting,
+                    devices = state.devices.map { d ->
+                        com.music.bitchord.ui.player.CastDeviceUi(
+                            id = d.id,
+                            name = d.name,
+                            connected = state.casting && d.connected,
+                            connecting = d.connecting,
+                        )
+                    },
+                )
+            }
             .stateIn(scope, SharingStarted.Eagerly, CastUi())
     }
 
     @Composable
     override fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) =
         com.music.bitchord.ui.components.CastDialog(hazeState = hazeState, onDismiss = onDismiss)
+
+    override val deviceModel: String
+        get() = android.os.Build.MODEL.orEmpty()
+
+    override fun discoverCastDevices(active: Boolean): () -> Unit =
+        CastController.discover(active = active)
+
+    override fun connectCastDevice(id: String) {
+        CastController.connect(id)
+    }
+
+    override fun openBluetoothSettings() {
+        val intent = android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        app.startActivity(intent)
+    }
 
     @Composable
     override fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit) =
