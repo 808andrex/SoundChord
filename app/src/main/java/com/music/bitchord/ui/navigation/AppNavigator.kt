@@ -3,6 +3,7 @@ package com.music.bitchord.ui.navigation
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.MoodGenre
 import com.music.bitchord.ui.screens.SettingsCategory
 import com.music.bitchord.ui.screens.SettingsChoiceKind
 
@@ -60,6 +61,9 @@ sealed interface AppRoute {
 
     /** Dedicated moods and genres subscreen. */
     data object ExploreMoodsGenres : AppRoute
+
+    /** One mood/genre detail opened from Melodic Home or its full grid. */
+    data class MoodGenreDetail(val mood: MoodGenre) : AppRoute
 
     /** Apple Music Charts and rankings subscreen. */
     data object ExploreCharts : AppRoute

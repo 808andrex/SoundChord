@@ -2524,7 +2524,12 @@ private fun BitChordAppContent(
     val canGoBack = !addSongsOpen && (navigator.entries.isNotEmpty() || nav.detailStack.isNotEmpty() ||
         nav.selectedMoodGenre != null || nav.selectedTab != TAB_HOME)
     val goBack: () -> Unit = {
-        if (!navigator.pop() && !viewModel.closeMoodGenre()) actions.onSelectTab(TAB_HOME)
+        if (navigator.visibleRoute() is AppRoute.MoodGenreDetail) {
+            navigator.pop()
+            viewModel.closeMoodGenre()
+        } else if (!navigator.pop() && !viewModel.closeMoodGenre()) {
+            actions.onSelectTab(TAB_HOME)
+        }
     }
 
     Box(

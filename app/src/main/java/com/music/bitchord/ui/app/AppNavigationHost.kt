@@ -1390,12 +1390,47 @@ internal fun AppNavigationHost(
                     moodState = states.exploreState,
                     onBack = { navigator.pop() },
                     onCategoryClick = { mood ->
-                        navigator.pop()
-                        viewModel.openMoodGenre(mood)
+                        if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                            navigator.push(AppRoute.MoodGenreDetail(mood))
+                        } else {
+                            navigator.pop()
+                            viewModel.openMoodGenre(mood)
+                        }
                     },
                     onRetry = viewModel::loadExplore,
                     onAccountClick = actions.onShowAccountSelector,
                     accountPhotoUrl = null,
+                    contentPadding = states.listPadding,
+                )
+            } else if (pageRoute is AppRoute.MoodGenreDetail) {
+                val mood = pageRoute.mood
+                LaunchedEffect(mood) { viewModel.openMoodGenre(mood) }
+                MoodGenrePlaylistsScreen(
+                    title = mood.title,
+                    state = states.moodGenreShelves,
+                    listState = lists.moodGenreListState,
+                    onItemClick = { item ->
+                        item.videoId?.let { videoId ->
+                            actions.onPlayRadio(
+                                Song(
+                                    videoId = videoId,
+                                    title = item.title,
+                                    artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                    thumbnailUrl = item.thumbnailUrl,
+                                    isVideo = item.isVideo,
+                                ),
+                                QueueSource(mood.title, PlaybackSourceType.EXPLORE, mood.browseId),
+                            )
+                        } ?: item.browseId?.let { browseId ->
+                            viewModel.openDetail(
+                                browseId = browseId,
+                                title = item.title,
+                                subtitle = item.subtitle,
+                                thumbnailUrl = item.thumbnailUrl,
+                            )
+                        }
+                    },
+                    onRetry = { viewModel.openMoodGenre(mood) },
                     contentPadding = states.listPadding,
                 )
             } else if (pageRoute == AppRoute.ExploreCharts) {
@@ -1975,6 +2010,9 @@ internal fun AppNavigationHost(
                         }
                     }
                     val isMelodicDark = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK
+                    LaunchedEffect(isMelodicDark) {
+                        if (isMelodicDark) viewModel.onExploreShown()
+                    }
                     val melodicQuickPicks by viewModel.melodicQuickPicks.collectAsStateWithLifecycle()
                     val melodicTrendingSongs by viewModel.melodicTrendingSongs.collectAsStateWithLifecycle()
                     val melodicRecommendedAlbums by viewModel.melodicRecommendedAlbums.collectAsStateWithLifecycle()
@@ -2059,7 +2097,9 @@ internal fun AppNavigationHost(
                             navigator.push(AppRoute.LibraryShowAll(shelf))
                         },
                         moodGenres = melodicMoodGenres,
-                        onMoodGenreClick = viewModel::openMoodGenre,
+                        onMoodGenreClick = if (isMelodicDark) { mood ->
+                            navigator.push(AppRoute.MoodGenreDetail(mood))
+                        } else null,
                         onOpenExploreMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
                         recentHistorySongs = melodicHistorySongs,
                         trendingItems = if (isMelodicDark) melodicTrendingSongs else emptyList(),

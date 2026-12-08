@@ -676,38 +676,16 @@ fun MelodicHomeScreen(
             .distinctBy { it.browseId }
     }
 
-    val moodFallbackLabels = listOf(
-        TopPickMood.ENERGY to stringResource(TopPickMood.ENERGY.titleRes()),
-        TopPickMood.CHILL to stringResource(TopPickMood.CHILL.titleRes()),
-        TopPickMood.FEELING_BLUE to stringResource(TopPickMood.FEELING_BLUE.titleRes()),
-        TopPickMood.PARTY to stringResource(TopPickMood.PARTY.titleRes()),
-        TopPickMood.FEEL_GOOD to stringResource(TopPickMood.FEEL_GOOD.titleRes()),
-        TopPickMood.LOVE to stringResource(TopPickMood.LOVE.titleRes()),
-        TopPickMood.FOCUS to stringResource(TopPickMood.FOCUS.titleRes()),
-        TopPickMood.RELAX to stringResource(TopPickMood.RELAX.titleRes()),
-    )
-
-    val moodTiles = remember(moodGenres, moodFallbackLabels) {
-        if (moodGenres.isNotEmpty()) {
-            moodGenres.take(8).mapIndexed { index, genre ->
-                val accent = genre.stripeColor?.let { Color(it) }
-                    ?: MelodicMoodStripePalette[index % MelodicMoodStripePalette.size]
-                MelodicMoodTile(
-                    key = "genre:${genre.browseId}:${genre.params.orEmpty()}:${genre.title}",
-                    title = genre.title,
-                    stripeColor = accent,
-                    genre = genre,
-                )
-            }
-        } else {
-            moodFallbackLabels.mapIndexed { index, (mood, title) ->
-                MelodicMoodTile(
-                    key = "mood:${mood.name}",
-                    title = title,
-                    stripeColor = MelodicMoodStripePalette[index % MelodicMoodStripePalette.size],
-                    mood = mood,
-                )
-            }
+    val moodTiles = remember(moodGenres) {
+        moodGenres.take(8).mapIndexed { index, genre ->
+            val accent = genre.stripeColor?.let { Color(it) }
+                ?: MelodicMoodStripePalette[index % MelodicMoodStripePalette.size]
+            MelodicMoodTile(
+                key = "genre:${genre.browseId}:${genre.params.orEmpty()}:${genre.title}",
+                title = genre.title,
+                stripeColor = accent,
+                genre = genre,
+            )
         }
     }
 
