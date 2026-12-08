@@ -4,6 +4,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.icons.BrokenHeart
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.melodic.MelodicMenuIcons
 import com.music.bitchord.ui.components.trackArtSize
 import androidx.compose.ui.layout.ContentScale
 import com.music.bitchord.R
@@ -223,7 +224,7 @@ fun SongActionsMenu(
                     label = stringResource(R.string.like), tint = if (liked) Color.Red else null,
                     onClick = onToggleLike,
                 )
-                shareAction?.let { ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it) }
+                shareAction?.let { ActionRow(MelodicMenuIcons.Share, stringResource(R.string.share), onClick = it) }
             } else IosMenuQuickActions {
                 if (canRate) {
                     IosMenuQuickAction(
@@ -302,11 +303,12 @@ fun SongActionsMenu(
         // playlist's answer there, not YouTube's, and neither needs an account.
         // Remove stands without an account too: a playlist imported onto
         // this device is the user's to edit while signed out.
+        val isMelodic = LocalActionRowStyle.current == ActionRowStyle.MelodicSheet
         if (canRate || onRemoveFromPlaylist != null) {
             if (startsGroup()) IosMenuSeparator()
             if (canRate) {
                 ActionRow(
-                    icon = SfIcons.AddToPlaylist,
+                    icon = if (isMelodic) MelodicMenuIcons.AddToPlaylist else SfIcons.AddToPlaylist,
                     label = stringResource(R.string.add_to_playlist),
                     accent = palette.accent,
                     onClick = onAddToPlaylist,
@@ -331,7 +333,7 @@ fun SongActionsMenu(
             ActionRow(icon = SfIcons.PlayNext, label = stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
         }
         ActionRow(
-            icon = SfIcons.PlayLast,
+            icon = if (isMelodic) MelodicMenuIcons.AddToQueue else SfIcons.PlayLast,
             label = stringResource(R.string.add_to_queue),
             accent = palette.accent,
             onClick = onAddToQueue,
@@ -339,7 +341,7 @@ fun SongActionsMenu(
         DownloadRow(song, palette, isOffline, onDownload)
         onRemoveFromCache?.let {
             ActionRow(
-                icon = SfIcons.Trash,
+                icon = if (isMelodic) MelodicMenuIcons.Trash else SfIcons.Trash,
                 label = stringResource(R.string.remove_from_cache),
                 accent = palette.accent,
                 onClick = it,
@@ -370,16 +372,16 @@ fun SongActionsMenu(
         }
         when (val id = song.artistId) {
             null -> if (resolvingLinks) {
-                LoadingActionRow(SfIcons.Artist, stringResource(R.string.open_artist), palette)
+                LoadingActionRow(if (isMelodic) MelodicMenuIcons.Artist else SfIcons.Artist, stringResource(R.string.open_artist), palette)
             }
             else -> ActionRow(
-                SfIcons.Artist,
+                if (isMelodic) MelodicMenuIcons.Artist else SfIcons.Artist,
                 stringResource(R.string.open_artist),
                 accent = palette.accent,
                 description = song.artist.takeIf { it.isNotBlank() },
             ) { onOpenArtist(id) }
         }
-        ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
+        ActionRow(if (isMelodic) MelodicMenuIcons.Info else SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
             showingSongInfo = true
         }
 
@@ -434,7 +436,7 @@ fun SongActionsMenu(
                 SleepTimerPicker(palette = palette, onBack = { pickingSleepTimer = false })
             } else if (compactPlayerMenu) {
                 onShare?.let {
-                    ActionRow(SfIcons.Share, stringResource(R.string.share), accent = palette.accent, onClick = it)
+                    ActionRow(if (melodicSheet) MelodicMenuIcons.Share else SfIcons.Share, stringResource(R.string.share), accent = palette.accent, onClick = it)
                     if (showSleepTimer || onCopyLog != null) IosMenuSeparator()
                 }
                 if (showSleepTimer) {
@@ -446,7 +448,7 @@ fun SongActionsMenu(
                     ) { pickingSleepTimer = true }
                     IosMenuSeparator()
                 }
-                ActionRow(SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
+                ActionRow(if (melodicSheet) MelodicMenuIcons.Info else SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
                     showingSongInfo = true
                 }
                 onCopyLog?.let {

@@ -200,7 +200,7 @@ private fun alignsRight(text: String, alignEnd: Boolean, laneLocked: Boolean): B
     if (laneLocked) alignEnd else isRtl(text)
 
 /** Compute per-voice text style with absolute physical alignment based on the voice's own text direction. */
-private fun voiceStyle(
+internal fun voiceStyle(
     base: TextStyle,
     text: String,
     alignEnd: Boolean,
@@ -722,7 +722,7 @@ private fun nanosToMs(nanos: Long): Double = nanos / 1_000_000.0
  * whole line would recompose sixty times a second.
  */
 @Composable
-private fun rememberLyricClock(
+internal fun rememberLyricClock(
     trackKey: Any,
     playhead: LyricPlayhead,
     isPlaying: Boolean,
@@ -797,7 +797,7 @@ private const val SAME_CLOCK_NANOS = 250_000_000L
  * note rather than a drop shadow sitting under the line.
  */
 @Composable
-private fun SweptLyricLine(
+internal fun SweptLyricLine(
     line: LyricLine,
     clock: MutableLongState,
     style: TextStyle,
@@ -2942,7 +2942,7 @@ private fun Modifier.revealBelow(progress: State<Float>): Modifier = this
  * Nothing is drawn at all once it is closed: the layer is at zero alpha, and
  * the sweep inside it is never asked for a frame.
  */
-private fun Modifier.revealBacking(progress: State<Float>, alignEnd: Boolean): Modifier = this
+internal fun Modifier.revealBacking(progress: State<Float>, alignEnd: Boolean): Modifier = this
     .layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         val open = progress.value
@@ -2975,7 +2975,7 @@ private fun String.differsFrom(original: String): Boolean =
  * words against the text it draws, and a sweep reading "(echoed" against a
  * line reading "echoed" would search for a substring that is no longer there.
  */
-private fun LyricLine.withoutBracketPunctuation(): LyricLine = copy(
+internal fun LyricLine.withoutBracketPunctuation(): LyricLine = copy(
     text = text.stripParens(),
     words = words.mapNotNull { word -> word.withoutChars { it == '(' || it == ')' } },
 )

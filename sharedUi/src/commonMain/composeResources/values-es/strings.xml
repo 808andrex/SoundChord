@@ -7,6 +7,7 @@
     <string name="analysis_in_progress">analizando…</string>
     <string name="analysis_refining">analizada, ajustando…</string>
     <string name="audio_output">Salida de audio</string>
+    <string name="connect">Conectar</string>
     <string name="audio_output_playing">Reproduciendo aquí</string>
     <string name="audio_pipeline">Audio Pipeline</string>
     <string name="automix_analysis_status">Automix · canción actual: %1$s · siguiente: %2$s</string>

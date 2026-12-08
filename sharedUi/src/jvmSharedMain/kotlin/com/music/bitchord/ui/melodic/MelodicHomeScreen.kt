@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -1555,7 +1554,7 @@ private fun MelodicLatestVideosSection(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
+                                imageVector = MelodicNowPlayingIcons.Play,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp),
@@ -1944,7 +1943,7 @@ private fun MelodicAmbientFeaturedCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = MelodicNowPlayingIcons.Play,
                         contentDescription = stringResource(Res.string.play),
                         tint = Color.White,
                         modifier = Modifier.size(24.dp),

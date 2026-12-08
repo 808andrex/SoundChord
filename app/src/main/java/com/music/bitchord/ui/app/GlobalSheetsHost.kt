@@ -150,6 +150,7 @@ import com.music.bitchord.ui.components.ActionRowStyle
 import com.music.bitchord.ui.components.LocalActionRowStyle
 import com.music.bitchord.ui.melodic.MelodicActionBottomSheet
 import com.music.bitchord.ui.melodic.MelodicFeaturedAction
+import com.music.bitchord.ui.melodic.MelodicMenuIcons
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Shuffle
 import com.music.bitchord.ui.player.MixViewRequest
@@ -1138,12 +1139,12 @@ internal fun GlobalSheetsHost(
                 else OfflinePlaylists.toggleLike(song)
             },
             featuredActions = listOfNotNull(
-                if (song.localUri == null && song.videoId !in Downloads.saved.value) MelodicFeaturedAction(SfIcons.Download, stringResource(R.string.download)) {
+                if (song.localUri == null && song.videoId !in Downloads.saved.value) MelodicFeaturedAction(MelodicMenuIcons.Download, stringResource(R.string.download)) {
                     actions.onSongMenuActions.onDismissActions(); actions.onSongMenuActions.onStartDownload(listOf(song), null)
                 } else if (song.localUri == null) MelodicFeaturedAction(SfIcons.Downloaded, stringResource(R.string.delete_download)) {
                     scope.launch { Downloads.delete(context, song.videoId) }
                 } else null,
-                MelodicFeaturedAction(SfIcons.PlayNext, stringResource(R.string.play_next)) {
+                MelodicFeaturedAction(MelodicMenuIcons.PlayNext, stringResource(R.string.play_next)) {
                     actions.onSongMenuActions.onDismissActions(); actions.onSongMenuActions.onPlaySongsNext(listOf(song))
                 },
             ),

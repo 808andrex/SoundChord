@@ -20,6 +20,7 @@ import com.music.bitchord.ui.components.MiniPlayer
 import com.music.bitchord.ui.components.QueuePlaylistPicker
 import com.music.bitchord.ui.melodic.MelodicBottomChrome
 import com.music.bitchord.download.DownloadTarget
+import com.music.bitchord.download.Downloads
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.ui.theme.AppVisualTheme
@@ -719,6 +720,7 @@ internal fun MainPlayerSheet(
                     LocalLyricsGlassDisc provides { active -> lyricsGlassDiscSurface(active, lyricsGlassBackdrop) },
                     LocalLyricsGlassSource provides { content -> lyricsGlassSource(content, lyricsGlassBackdrop) },
                 ) {
+                    val downloadedTracks by Downloads.saved.collectAsStateWithLifecycle()
                     val song = state.playerSong
                     val effectiveSong = state.optimisticVersionSong?.takeIf {
                         it.videoId == state.convertedAudioId || it.videoId == state.convertedVideoId || it.videoId == state.keepVideoId ||
@@ -817,6 +819,15 @@ internal fun MainPlayerSheet(
                             }
                             context.startActivity(Intent.createChooser(sendIntent, displayedSong.title))
                         },
+                        downloaded = displayedSong.localUri != null || displayedSong.videoId in downloadedTracks,
+                        downloadedVideoIds = downloadedTracks.keys,
+                        onDownload = {
+                            if (displayedSong.localUri != null || displayedSong.videoId in downloadedTracks) {
+                                actions.onOpenSongMenu(displayedSong)
+                            } else {
+                                actions.onStartDownload(listOf(displayedSong), null)
+                            }
+                        },
                         isPlaying = state.player.isPlaying,
                         isLoading = state.playPauseBusy,
                         position = state.player.position,
@@ -860,6 +871,7 @@ internal fun MainPlayerSheet(
                         signedIn = state.signedIn,
                         likeStatus = actions.onLikeStatusOf(song),
                         onToggleLike = { actions.onToggleLike(song) },
+                        inListenTogetherParty = state.partyState.inParty,
                         onToggleShuffle = { controller?.toggleShuffle() },
                         onCycleRepeat = {
                             controller?.let {

@@ -159,6 +159,7 @@ import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.components.menuAnchor
 import com.music.bitchord.ui.theme.HideStatusBar
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.rememberScreenOrientation
 import com.music.bitchord.ui.theme.StatusBarIcons
 import com.music.bitchord.ui.theme.stableStatusBarInsets
@@ -168,6 +169,7 @@ import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.melodic.MelodicNowPlayingScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.lyrics.LyricLine
@@ -832,6 +834,7 @@ fun NowPlayingScreen(
     accountName: String?,
     likeStatus: LikeStatus,
     onToggleLike: () -> Unit,
+    inListenTogetherParty: Boolean = false,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -925,6 +928,9 @@ fun NowPlayingScreen(
     onLiveCanvasChanged: (Boolean) -> Unit = {},
     onDismiss: () -> Unit = {},
     onShare: () -> Unit = {},
+    downloaded: Boolean = false,
+    onDownload: () -> Unit = {},
+    downloadedVideoIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
@@ -2220,6 +2226,117 @@ fun NowPlayingScreen(
                     },
                 )
             }
+        } else if (
+            visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+            !landscape && !videoMode && !spotifyCanvasPresentation
+        ) {
+            val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
+            val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
+            MelodicNowPlayingScreen(
+                song = song,
+                artworkUrl = remoteArt,
+                artistName = radioTrackTitle ?: song.artist,
+                radioTrackTitle = radioTrackTitle,
+                originText = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                likeStatus = likeStatus,
+                downloaded = downloaded,
+                isPlaying = isPlaying,
+                isLoading = isLoading || audioVersionSwitching,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                controlsLocked = controlsLocked,
+                previousEnabled = !controlsLocked && (hasPrevious || pastRestartPoint),
+                nextEnabled = !controlsLocked && hasNext,
+                position = position,
+                durationMs = durationMs,
+                lyricsOpen = lyricsOpen,
+                queueOpen = queueOpen,
+                lyrics = lyrics.orEmpty(),
+                subLines = lyricsTranslation.subLines,
+                lyricsPlayhead = lyricsPlayhead,
+                lyricsUnavailable = lyricsUnavailable,
+                lyricsLoadingText = lyricsLoadingText,
+                onSeekToLyric = seekToLyric,
+                onLyricsScrollingChange = { lyricsScrolling = it },
+                queue = queue,
+                queueIndex = queueIndex,
+                downloadedVideoIds = downloadedVideoIds,
+                onJumpTo = onJumpTo,
+                onMoveInQueue = onMoveInQueue,
+                onQueueDragActiveChange = onQueueDragActiveChange,
+                onQueueSongMenu = onQueueSongMenu,
+                onQueueScrollingChange = { queueScrolling = it },
+                lyricsPreview = if (syncedLyricsEnabled && !hideLyricsPreview) {
+                    {
+                        CurrentLyricStrip(
+                            lines = lyricsTranslation.displayedLyrics,
+                            trackKey = song.videoId,
+                            playhead = lyricsPlayhead,
+                            isPlaying = isPlaying && position.advancing,
+                            durationMs = durationMs,
+                            lyricsUnavailable = lyricsUnavailable,
+                            loadingText = lyricsLoadingText,
+                            onClick = openLyrics,
+                        )
+                    }
+                } else {
+                    null
+                },
+                scrubber = {
+                    PlayerScrubber(
+                        shown = shown,
+                        durationMs = durationMs,
+                        loading = versionAligning || audioVersionSwitching ||
+                            (isLoading && !scrub.scrubbing && scrub.pendingSeek == null),
+                        mixing = mixing && !scrub.scrubbing,
+                        transitionWindow = transitionWindow
+                            ?.takeIf { !scrub.scrubbing && it.end > it.start }
+                            ?.let { it.start..it.end },
+                        onScrub = onScrub,
+                        onScrubFinished = onScrubFinished,
+                    ) {
+                        PlaybackQualityLabel(
+                            song = song,
+                            isLoading = isLoading,
+                            onClick = { showAudioQualityInfo = true },
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 8.dp),
+                        )
+                    }
+                },
+                volume = if (hideVolumeBar) null else {
+                    { VolumeRow({ volume.level.value }, onVolumeChange, onVolumeChangeFinished) }
+                },
+                onToggleLike = onToggleLike,
+                onSaveToLibrary = { onQueueAddAllToPlaylist(listOf(song)) },
+                onShare = onShare,
+                onDownload = onDownload,
+                onOpenMenu = onOpenMenu,
+                onToggleShuffle = onToggleShuffle,
+                onCycleRepeat = onCycleRepeat,
+                onPrevious = onPrevious,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
+                onBlockedControl = onBlockedControl,
+                onOpenLyrics = toggleLyrics,
+                onOpenOutput = openAudioOutput,
+                onOpenQueue = toggleQueue,
+                onOpenPlaybackSource = onOpenPlaybackSource,
+                onListenTogether = onListenTogether,
+                inListenTogetherParty = inListenTogetherParty,
+                onOpenPartyMembers = openListenTogetherMembers,
+                onOpenAlbum = onOpenAlbum,
+                onOpenArtist = onOpenArtist,
+                onDismiss = onDismiss,
+                onCloseSubView = {
+                    queueOpen = false
+                    closeLyrics()
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { playerBounds = it }
+                    .then(dockHost)
+                    .then(if (!lyricsOpen && !queueOpen) skipSwipeGesture else Modifier),
+            )
         } else if (landscape) {
             // Paused always wins outright over a scrub in progress — see
             // [ARTWORK_PAUSE_SHRINK_SCALE].

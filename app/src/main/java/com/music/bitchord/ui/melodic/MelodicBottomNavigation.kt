@@ -37,14 +37,9 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -127,6 +122,55 @@ private val MelodicLibraryIcon: ImageVector by lazy {
     melodicStrokeIcon(
         name = "melodic_library",
         pathData = "M3 15C3 12.1911 3 10.7866 3.67412 9.77772C3.96596 9.34096 4.34096 8.96596 4.77772 8.67412C5.78661 8 7.19108 8 10 8H14C16.8089 8 18.2134 8 19.2223 8.67412C19.659 8.96596 20.034 9.34096 20.3259 9.77772C21 10.7866 21 12.1911 21 15C21 17.8089 21 19.2134 20.3259 20.2223C20.034 20.659 19.659 21.034 19.2223 21.3259C18.2134 22 16.8089 22 14 22H10C7.19108 22 5.78661 22 4.77772 21.3259C4.34096 21.034 3.96596 20.659 3.67412 20.2223C3 19.2134 3 17.8089 3 15Z M12.5 16.5C12.5 17.3284 11.8284 18 11 18C10.1716 18 9.5 17.3284 9.5 16.5C9.5 15.6716 10.1716 15 11 15C11.8284 15 12.5 15.6716 12.5 16.5ZM12.5 16.5V11.5C12.5 11.5 12.9 13.2333 14.5 13.5 M19 8C18.9821 6.76022 18.89 6.05733 18.4182 5.58579C17.8321 5 16.8888 5 15.0022 5H8.99783C7.11118 5 6.16786 5 5.58176 5.58579C5.10996 6.05733 5.01794 6.76022 5 8 M17 5C17 4.06812 17 3.60218 16.8478 3.23463C16.6448 2.74458 16.2554 2.35523 15.7654 2.15224C15.3978 2 14.9319 2 14 2H10C9.06812 2 8.60218 2 8.23463 2.15224C7.74458 2.35523 7.35523 2.74458 7.15224 3.23463C7 3.60218 7 4.06812 7 5",
+        strokeWidth = 1.5f,
+    )
+}
+
+private val MelodicDownloadIcon: ImageVector by lazy {
+    melodicStrokeIcon(
+        name = "melodic_download",
+        pathData = "M2.99969 17.0002C2.99969 17.9302 2.99969 18.3952 3.10192 18.7767C3.37932 19.8119 4.18796 20.6206 5.22324 20.898C5.60474 21.0002 6.06972 21.0002 6.99969 21.0002L16.9997 21.0002C17.9297 21.0002 18.3947 21.0002 18.7762 20.898C19.8114 20.6206 20.6201 19.8119 20.8975 18.7767C20.9997 18.3952 20.9997 17.9302 20.9997 17.0002 M16.4998 11.5002C16.4998 11.5002 13.1856 16.0002 11.9997 16.0002C10.8139 16.0002 7.49976 11.5002 7.49976 11.5002M11.9997 15.0002V3.00016",
+        strokeWidth = 1.5f,
+    )
+}
+
+private val MelodicShareIcon: ImageVector by lazy {
+    melodicStrokeIcon(
+        name = "melodic_share",
+        pathData = "M8 7C8 7 10.1958 4.28386 11.4044 3.23889C11.5987 3.0709 11.8169 2.99152 12.0337 3.00072C12.2282 3.00897 12.4215 3.08844 12.5958 3.23912C13.8041 4.28428 16 7 16 7M12.0337 4L12.0337 15 M8 11C6.59987 11 5.8998 11 5.36502 11.2725C4.89462 11.5122 4.51217 11.8946 4.27248 12.365C4 12.8998 4 13.5999 4 15V16C4 18.357 4 19.5355 4.73223 20.2678C5.46447 21 6.64298 21 9 21H15C17.357 21 18.5355 21 19.2678 20.2678C20 19.5355 20 18.357 20 16V15C20 13.5999 20 12.8998 19.7275 12.365C19.4878 11.8946 19.1054 11.5122 18.635 11.2725C18.1002 11 17.4001 11 16 11",
+        strokeWidth = 1.5f,
+    )
+}
+
+private val MelodicPlayIcon: ImageVector by lazy {
+    ImageVector.Builder("melodic_mini_play", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            pathData = addPathNodes("M18.8906 12.846C18.5371 14.189 16.8667 15.138 13.5257 17.0361C10.296 18.8709 8.6812 19.7884 7.37983 19.4196C6.8418 19.2671 6.35159 18.9776 5.95624 18.5787C5 17.6139 5 15.7426 5 12C5 8.2574 5 6.3861 5.95624 5.42132C6.35159 5.02245 6.8418 4.73288 7.37983 4.58042C8.6812 4.21165 10.296 5.12907 13.5257 6.96393C16.8667 8.86197 18.5371 9.811 18.8906 11.154C19.0365 11.7084 19.0365 12.2916 18.8906 12.846Z"),
+            fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 1.5f,
+            strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Round,
+        )
+    }.build()
+}
+
+private val MelodicSkipNextIcon: ImageVector by lazy {
+    ImageVector.Builder("melodic_mini_skip_next", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            pathData = addPathNodes("M15.9273 12.6258C15.6729 13.8374 14.3192 14.7077 11.6119 16.4481C8.66747 18.3411 7.19522 19.2876 6.0027 18.9229C5.59881 18.7994 5.22681 18.5823 4.91445 18.2876C3.99219 17.4178 3.99219 15.6118 3.99219 12C3.99219 8.38816 3.99219 6.58224 4.91445 5.71235C5.22681 5.41773 5.59881 5.20057 6.0027 5.07707C7.19522 4.71243 8.66746 5.6589 11.6119 7.55186C14.3192 9.29233 15.6729 10.1626 15.9273 11.3742C16.0138 11.7865 16.0138 12.2135 15.9273 12.6258Z"),
+            fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 1.5f,
+            strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Round,
+        )
+        addPath(
+            pathData = addPathNodes("M19.9922 5V19"),
+            fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 1.5f,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Miter,
+        )
+    }.build()
+}
+
+private val MelodicAddToPlaylistIcon: ImageVector by lazy {
+    melodicStrokeIcon(
+        name = "melodic_add_to_playlist",
+        pathData = "M3 5H17 M3 12H11 M15 12.0009H21 M17.995 15.0059L17.995 9.00586 M3 19H17",
         strokeWidth = 1.5f,
     )
 }
@@ -307,9 +351,9 @@ fun MelodicMiniPlayer(
                 Column {
                     Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MelodicMiniActionButton(if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, stringResource(R.string.like), active = likeStatus == LikeStatus.LIKE) { onToggleLike(song) }
-                        MelodicMiniActionButton(Icons.Rounded.BookmarkBorder, stringResource(R.string.add_to_playlist)) { onOpenSongMenu(song) }
-                        MelodicMiniActionButton(Icons.Rounded.Share, stringResource(R.string.share)) { onShareSong(song) }
-                        MelodicMiniActionButton(if (isDownloaded) Icons.Rounded.Check else Icons.Rounded.Download, if (isDownloaded) stringResource(R.string.downloaded) else stringResource(R.string.download)) {
+                        MelodicMiniActionButton(MelodicAddToPlaylistIcon, stringResource(R.string.add_to_playlist)) { onOpenSongMenu(song) }
+                        MelodicMiniActionButton(MelodicShareIcon, stringResource(R.string.share)) { onShareSong(song) }
+                        MelodicMiniActionButton(if (isDownloaded) Icons.Rounded.Check else MelodicDownloadIcon, if (isDownloaded) stringResource(R.string.downloaded) else stringResource(R.string.download)) {
                             if (isDownloaded) onDeleteDownload(song) else onStartDownload()
                         }
                         Spacer(Modifier.weight(1f))
@@ -338,11 +382,11 @@ fun MelodicMiniPlayer(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             IconButton(onClick = { if (controlsLocked) onBlockedControl() else { haptics.play(Haptic.SkipNext); onNext() } }, enabled = !controlsLocked, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.widget_next), tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f), modifier = Modifier.size(22.dp))
+                                Icon(MelodicSkipNextIcon, contentDescription = stringResource(R.string.widget_next), tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f), modifier = Modifier.size(22.dp))
                             }
                             Box(modifier = Modifier.size(44.dp).clip(CircleShape).background(MELODIC_MINI_PLAY_BG).clickable(enabled = !controlsLocked || !isLoading) { if (controlsLocked) onBlockedControl() else { haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume); onPlayPause() } }, contentAlignment = Alignment.Center) {
                                 if (isLoading) CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(18.dp))
-                                else Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play), tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f), modifier = Modifier.size(24.dp))
+                                else Icon(if (isPlaying) Icons.Rounded.Pause else MelodicPlayIcon, contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play), tint = Color.White.copy(alpha = if (controlsLocked) 0.35f else 1f), modifier = Modifier.size(22.dp))
                             }
                         }
                     }
