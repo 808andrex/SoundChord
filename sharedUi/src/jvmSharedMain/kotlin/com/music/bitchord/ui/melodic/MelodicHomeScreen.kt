@@ -804,8 +804,8 @@ fun MelodicHomeScreen(
                                             },
                                             onSaveClick = onToggleSaveFeaturedPlaylist?.let { cb -> { cb(card) } },
                                             onCardMoreClick = {
-                                                onItemLongPress?.invoke(cardItem)
-                                                    ?: onOpenFeaturedPlaylist?.invoke(card)
+                                                if (onItemLongPress != null) onItemLongPress.invoke(cardItem)
+                                                else onOpenFeaturedPlaylist?.invoke(card)
                                             },
                                             onTrackClick = { track -> onItemClick(track, card.title) },
                                             onTrackLongPress = onItemLongPress,
@@ -967,8 +967,8 @@ fun MelodicHomeScreen(
                                             },
                                             onSaveClick = onToggleSaveFeaturedPlaylist?.let { cb -> { cb(card) } },
                                             onCardMoreClick = {
-                                                onItemLongPress?.invoke(cardItem)
-                                                    ?: onOpenFeaturedPlaylist?.invoke(card)
+                                                if (onItemLongPress != null) onItemLongPress.invoke(cardItem)
+                                                else onOpenFeaturedPlaylist?.invoke(card)
                                             },
                                             onTrackClick = { track -> onItemClick(track, card.title) },
                                             onTrackLongPress = onItemLongPress,

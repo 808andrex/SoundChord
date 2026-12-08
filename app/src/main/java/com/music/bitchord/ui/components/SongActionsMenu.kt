@@ -187,6 +187,8 @@ fun SongActionsMenu(
      */
     resolvingLinks: Boolean = false,
     compactPlayerMenu: Boolean = false,
+    melodicLikeStatus: LikeStatus? = null,
+    melodicSheet: Boolean = false,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
@@ -196,7 +198,7 @@ fun SongActionsMenu(
     // or the player, and an accent pitched against the artwork's tint is not
     // guaranteed to read against the panel.
     val palette = neutralMenuPalette()
-    val liked = likeStatus == LikeStatus.LIKE
+    val liked = (melodicLikeStatus ?: likeStatus) == LikeStatus.LIKE
     val disliked = likeStatus == LikeStatus.DISLIKE
     // A local file or a finished download has no YouTube identity behind it to
     // rate, save, queue into a playlist, fetch again, or share a link for.
@@ -215,7 +217,14 @@ fun SongActionsMenu(
         // — kept up after a tap, so the new state shows in place — and Share.
         if (canRate || shareAction != null) {
             if (startsGroup()) IosMenuSeparator()
-            IosMenuQuickActions {
+            if (LocalActionRowStyle.current == ActionRowStyle.MelodicSheet) {
+                if (canRate) ActionRow(
+                    icon = if (liked) SfIcons.HeartFill else SfIcons.Heart,
+                    label = stringResource(R.string.like), tint = if (liked) Color.Red else null,
+                    onClick = onToggleLike,
+                )
+                shareAction?.let { ActionRow(SfIcons.Share, stringResource(R.string.share), onClick = it) }
+            } else IosMenuQuickActions {
                 if (canRate) {
                     IosMenuQuickAction(
                         icon = if (liked) SfIcons.StarFill else SfIcons.Star,
@@ -317,18 +326,10 @@ fun SongActionsMenu(
         // ride in this group rather than one of their own because for a
         // device file they can all be absent, and a group may not be empty.
         if (startsGroup()) IosMenuSeparator()
-        ActionRow(
-            icon = SfIcons.Radio,
-            label = stringResource(R.string.start_radio),
-            accent = palette.accent,
-            onClick = onStartRadio,
-        )
-        ActionRow(
-            icon = SfIcons.PlayNext,
-            label = stringResource(R.string.play_next),
-            accent = palette.accent,
-            onClick = onPlayNext,
-        )
+        if (LocalActionRowStyle.current != ActionRowStyle.MelodicSheet) {
+            ActionRow(icon = SfIcons.Radio, label = stringResource(R.string.start_radio), accent = palette.accent, onClick = onStartRadio)
+            ActionRow(icon = SfIcons.PlayNext, label = stringResource(R.string.play_next), accent = palette.accent, onClick = onPlayNext)
+        }
         ActionRow(
             icon = SfIcons.PlayLast,
             label = stringResource(R.string.add_to_queue),
@@ -422,8 +423,11 @@ fun SongActionsMenu(
         }
     }
 
-    CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
-        Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    CompositionLocalProvider(LocalActionRowStyle provides if (melodicSheet) ActionRowStyle.MelodicSheet else ActionRowStyle.Menu) {
+        Column(
+            if (melodicSheet) modifier.fillMaxWidth()
+            else modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        ) {
             // The player's menu has the sleep timer, and swaps its rows for
             // the picker in place.
             if (pickingSleepTimer) {
@@ -460,7 +464,7 @@ fun SongActionsMenu(
  * Row density and layout, set by whichever surface the rows are drawn on: the
  * playlist picker's sheet, or a menu panel.
  */
-internal enum class ActionRowStyle { Sheet, Menu }
+internal enum class ActionRowStyle { Sheet, Menu, MelodicSheet }
 
 internal val LocalActionRowStyle = staticCompositionLocalOf { ActionRowStyle.Sheet }
 
@@ -558,6 +562,7 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
         )
 
         null -> if (file != null) {
+            if (LocalActionRowStyle.current == ActionRowStyle.MelodicSheet) return
             ActionRow(
                 icon = SfIcons.Downloaded,
                 label = stringResource(R.string.saved_to_downloads),
@@ -566,6 +571,7 @@ private fun DownloadRow(song: Song, palette: ArtworkPalette, isOffline: Boolean,
                 accent = palette.accent,
             ) { scope.launch { Downloads.delete(context, song.videoId) } }
         } else if (!isOffline) {
+            if (LocalActionRowStyle.current == ActionRowStyle.MelodicSheet) return
             ActionRow(
                 icon = SfIcons.Download,
                 label = stringResource(R.string.download),
@@ -911,7 +917,21 @@ internal fun ActionRow(
     description: String? = null,
     onClick: () -> Unit,
 ) {
-    if (LocalActionRowStyle.current == ActionRowStyle.Menu) {
+    if (LocalActionRowStyle.current != ActionRowStyle.Sheet) {
+        if (LocalActionRowStyle.current == ActionRowStyle.MelodicSheet) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(54.dp)
+                    .clickable(enabled = enabled, onClick = onClick)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, null, tint = (tint ?: Color.White).copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(label, color = Color.White.copy(alpha = if (enabled) 1f else 0.4f), fontSize = 15.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+            return
+        }
         IosMenuRow(
             label = label,
             icon = icon,

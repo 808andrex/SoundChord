@@ -381,6 +381,7 @@ import com.music.bitchord.ui.replay.rememberReplayState
 import com.music.bitchord.ui.replay.year.rememberReplayYear
 import com.music.bitchord.ui.theme.BitChordTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.SoundChordVisualConfig
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
@@ -1528,14 +1529,15 @@ private fun rememberBitChordAppActions(
     val scope = rememberCoroutineScope()
     var playRequestGeneration by remember { mutableIntStateOf(0) }
 
+    val melodicDarkActive = AppSettings.visualTheme.value == AppVisualTheme.MELODIC_DARK
     val openSongMenu: (Song) -> Unit = { song ->
-        sheetHolder.menuFromPlayer = false
+        sheetHolder.menuFromPlayer = melodicDarkActive
         sheetHolder.songMenuOrigin = LongPressOrigin.consume()
         sheetHolder.songMenuAnchor = MenuAnchor.consume()
         sheetHolder.songActions = song
     }
     val openPlayerSongMenu: (Song) -> Unit = { song ->
-        sheetHolder.menuFromPlayer = true
+        sheetHolder.menuFromPlayer = !melodicDarkActive
         sheetHolder.songMenuOrigin = null
         sheetHolder.songMenuAnchor = MenuAnchor.consume()
         sheetHolder.songActions = song
@@ -3006,6 +3008,7 @@ private fun BitChordAppContent(
                 reduceDynamicBlur = sheets.reduceDynamicBlur,
                 playerRaised = playerRaised,
                 songActions = sheets.songActions,
+                melodicSongMenu = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK && !(sheets.menuFromPlayer && playerRaised),
                 songMenuOrigin = sheets.songMenuOrigin,
                 songMenuAnchor = sheets.songMenuAnchor,
                 menuFromPlayer = sheets.menuFromPlayer,

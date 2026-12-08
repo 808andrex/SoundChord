@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,6 +146,12 @@ import com.music.bitchord.ui.replay.year.ReplayYearHost
 import com.music.bitchord.ui.components.EditPlaylistSheet
 import com.music.bitchord.ui.components.PlaylistPickerSheet
 import com.music.bitchord.ui.components.SongActionsMenu
+import com.music.bitchord.ui.components.ActionRowStyle
+import com.music.bitchord.ui.components.LocalActionRowStyle
+import com.music.bitchord.ui.melodic.MelodicActionBottomSheet
+import com.music.bitchord.ui.melodic.MelodicFeaturedAction
+import com.music.bitchord.ui.icons.SfIcons
+import androidx.compose.material.icons.rounded.Shuffle
 import com.music.bitchord.ui.player.MixViewRequest
 import com.music.bitchord.playback.OriginalVersion
 import com.music.bitchord.data.NerdStats
@@ -277,6 +284,7 @@ internal fun SongMenuContent(
     actions: SongMenuActions,
     controller: MediaController?,
     viewModel: MainViewModel,
+    melodicSheet: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -478,6 +486,8 @@ internal fun SongMenuContent(
         onToggleLike = {
             actions.onDismissActions()
         },
+        melodicLikeStatus = state.likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT,
+        melodicSheet = melodicSheet,
         onToggleDislike = {
             val previousStatus = viewModel.toggleDislike(song.videoId)
             if (previousStatus != null && shouldSkipAfterDislike(previousStatus, song.videoId, controller?.currentMediaItem?.mediaId)) {
@@ -621,6 +631,7 @@ data class GlobalSheetsHostState(
     val reduceDynamicBlur: Boolean,
     val playerRaised: Boolean,
     val songActions: Song?,
+    val melodicSongMenu: Boolean,
     val songMenuOrigin: HeldItem?,
     val songMenuAnchor: Rect?,
     val menuFromPlayer: Boolean,
@@ -701,6 +712,7 @@ internal fun rememberGlobalSheetsHostState(
     reduceDynamicBlur: Boolean,
     playerRaised: Boolean,
     songActions: Song?,
+    melodicSongMenu: Boolean,
     songMenuOrigin: HeldItem?,
     songMenuAnchor: Rect?,
     menuFromPlayer: Boolean,
@@ -778,6 +790,7 @@ internal fun rememberGlobalSheetsHostState(
     reduceDynamicBlur = reduceDynamicBlur,
     playerRaised = playerRaised,
     songActions = songActions,
+    melodicSongMenu = melodicSongMenu,
     songMenuOrigin = songMenuOrigin,
     songMenuAnchor = songMenuAnchor,
     menuFromPlayer = menuFromPlayer,
@@ -1042,7 +1055,7 @@ internal fun GlobalSheetsHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
-
+    val melodicDark = LocalSoundChordVisualConfig.current.visualTheme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
     Isolated {
         val visualConfig = LocalSoundChordVisualConfig.current
         val pageMenuUp =
@@ -1112,7 +1125,40 @@ internal fun GlobalSheetsHost(
         onDriveNoticeNeeded = viewModel::triggerAppleMusicDriveNotice,
     )
 
-    Isolated {
+    if (state.melodicSongMenu && state.songActions != null) {
+        val song = state.songActions
+        val likeStatus = state.songMenuState.likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
+        MelodicActionBottomSheet(
+            title = song.title,
+            subtitle = song.artist,
+            artworkUrl = song.thumbnailUrl,
+            liked = likeStatus == LikeStatus.LIKE,
+            onToggleLike = {
+                if (song.localUri == null) viewModel.toggleLike(song.videoId)
+                else OfflinePlaylists.toggleLike(song)
+            },
+            featuredActions = listOfNotNull(
+                if (song.localUri == null && song.videoId !in Downloads.saved.value) MelodicFeaturedAction(SfIcons.Download, stringResource(R.string.download)) {
+                    actions.onSongMenuActions.onDismissActions(); actions.onSongMenuActions.onStartDownload(listOf(song), null)
+                } else if (song.localUri == null) MelodicFeaturedAction(SfIcons.Downloaded, stringResource(R.string.delete_download)) {
+                    scope.launch { Downloads.delete(context, song.videoId) }
+                } else null,
+                MelodicFeaturedAction(SfIcons.PlayNext, stringResource(R.string.play_next)) {
+                    actions.onSongMenuActions.onDismissActions(); actions.onSongMenuActions.onPlaySongsNext(listOf(song))
+                },
+            ),
+            onDismiss = actions.onDismissSongActions,
+        ) { CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.MelodicSheet) {
+            SongMenuContent(
+                song,
+                state.songMenuState.copy(menuFromPlayer = false),
+                actions.onSongMenuActions,
+                controller,
+                viewModel,
+                melodicSheet = true,
+            )
+        } }
+    } else Isolated {
         StationActionsMenu(
             target = state.stationActions,
             hazeState = state.hazeState,
@@ -1120,7 +1166,7 @@ internal fun GlobalSheetsHost(
             backdrop = state.pageBackdrop,
         )
         HeldContextMenu(
-            item = state.songActions,
+            item = state.songActions?.takeUnless { state.melodicSongMenu },
             held = state.songMenuOrigin,
             hazeState = state.hazeState,
             onDismiss = actions.onDismissSongActions,
@@ -1139,7 +1185,7 @@ internal fun GlobalSheetsHost(
             if (!state.playerRaised && state.menuFromPlayer) actions.onDismissSongActions()
         }
         IosMenuPopover(
-            item = state.songActions?.takeIf { state.songMenuOrigin == null && !(state.menuFromPlayer && state.playerRaised) },
+            item = state.songActions?.takeIf { !state.melodicSongMenu && state.songMenuOrigin == null && !(state.menuFromPlayer && state.playerRaised) },
             anchor = state.songMenuAnchor,
             onDismiss = actions.onDismissSongActions,
             backdrop = state.pageBackdrop,
@@ -1874,10 +1920,39 @@ internal fun GlobalSheetsHost(
                     }
                 }
             },
+            melodicSheet = melodicDark && state.browseActions?.fromCard == true && !state.browseRenameInSheet,
         )
     }
 
+    if (melodicDark && state.browseActions != null && !state.browseRenameInSheet && state.browseActions.fromCard) {
+        val target = state.browseActions
+        MelodicActionBottomSheet(
+            title = target.title,
+            subtitle = target.subtitle,
+            artworkUrl = target.thumbnailUrl,
+            liked = target.browseId in AppSettings.pinnedPlaylists.value,
+        onToggleLike = { target.browseId?.let(AppSettings::togglePinnedPlaylist) },
+            featuredActions = listOfNotNull(
+                if (target.fromCard) MelodicFeaturedAction(SfIcons.Play, stringResource(R.string.play)) {
+                    actions.onDismissBrowseActions()
+                    withBrowseSongs(target) { songs -> if (songs.isNotEmpty()) actions.onPlayFrom(songs, 0) }
+                } else null,
+                if (target.fromCard) MelodicFeaturedAction(Icons.Rounded.Shuffle, stringResource(R.string.shuffle)) {
+                    actions.onDismissBrowseActions()
+                    withBrowseSongs(target) { songs -> if (songs.isNotEmpty()) {
+                        QueueShuffle.enableForNextQueue()
+                        actions.onPlayFrom(songs, songs.indices.random())
+                    } }
+                } else null,
+            ),
+            onDismiss = actions.onDismissBrowseActions,
+        ) {
+            CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.MelodicSheet) { browseMenuBody(target) }
+        }
+    }
+
     Isolated {
+        if (!(melodicDark && state.browseActions != null && !state.browseRenameInSheet && state.browseActions.fromCard)) {
         state.editPlaylistTarget?.let { playlist ->
             val customCover = com.music.bitchord.data.PlaylistCovers
                 .getCoverUri(context, playlist.playlistId)
@@ -1907,8 +1982,9 @@ internal fun GlobalSheetsHost(
                 browseMenuBody(target)
             }
         }
+        val melodicBrowseSheet = melodicDark && state.browseActions?.fromCard == true && !state.browseRenameInSheet
         HeldContextMenu(
-            item = state.browseActions,
+            item = state.browseActions?.takeUnless { melodicBrowseSheet },
             held = state.browseMenuOrigin,
             hazeState = state.hazeState,
             onDismiss = actions.onDismissBrowseActions,
@@ -1930,13 +2006,14 @@ internal fun GlobalSheetsHost(
             browseMenuBody(target)
         }
         IosMenuPopover(
-            item = state.browseActions?.takeIf { state.browseMenuOrigin == null && !state.browseRenameInSheet },
+            item = state.browseActions?.takeIf { !melodicBrowseSheet && state.browseMenuOrigin == null && !state.browseRenameInSheet },
             anchor = state.browseMenuAnchor,
             onDismiss = actions.onDismissBrowseActions,
             backdrop = state.pageBackdrop,
             hazeState = state.hazeState,
         ) { target ->
             browseMenuBody(target)
+        }
         }
     }
 

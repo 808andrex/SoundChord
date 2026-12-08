@@ -152,6 +152,7 @@ fun BrowseActionsMenu(
      */
     onRenameInSheet: (() -> Unit)? = null,
     startRenaming: Boolean = false,
+    melodicSheet: Boolean = false,
 ) {
     var renaming by remember { mutableStateOf(startRenaming) }
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -168,7 +169,7 @@ fun BrowseActionsMenu(
         return
     }
 
-    CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.Menu) {
+    CompositionLocalProvider(LocalActionRowStyle provides if (melodicSheet) ActionRowStyle.MelodicSheet else ActionRowStyle.Menu) {
         Column(
             modifier
                 .fillMaxWidth()
@@ -183,8 +184,10 @@ fun BrowseActionsMenu(
                     )
                 }
             }
-            onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
-            onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+            if (LocalActionRowStyle.current != ActionRowStyle.MelodicSheet) {
+                onPlay?.let { ActionRow(SfIcons.Play, stringResource(R.string.play), onClick = it) }
+                onShuffle?.let { ActionRow(SfIcons.Shuffle, stringResource(R.string.shuffle), onClick = it) }
+            }
             if (target.fromCard) {
                 onAddToPlaylists?.let {
                     ActionRow(
@@ -194,7 +197,7 @@ fun BrowseActionsMenu(
                     )
                 }
             }
-            ActionRow(
+            if (LocalActionRowStyle.current != ActionRowStyle.MelodicSheet) ActionRow(
                 SfIcons.PlayNext,
                 stringResource(R.string.play_next),
                 onClick = onPlayNext,
