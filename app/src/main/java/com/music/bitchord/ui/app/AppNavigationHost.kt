@@ -1948,11 +1948,32 @@ internal fun AppNavigationHost(
                             )
                         }
                     }
+                    val isMelodicDark = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK
                     val melodicMoodGenres = remember(states.exploreState) {
                         (states.exploreState as? UiState.Success)?.data?.flatMap { it.items }.orEmpty()
                     }
                     val melodicHistorySongs = remember(states.historyState) {
                         (states.historyState as? UiState.Success)?.data.orEmpty()
+                    }
+                    val melodicLibraryItems = if (isMelodicDark) {
+                        val deviceItems = actions.onLibraryDeviceItems(states.downloadedReleases)
+                        val replayItems = rememberSavedReplayPlaylistItems(states.signedIn)
+                        remember(states.libraryState, deviceItems, replayItems) {
+                            val remoteShelves = (states.libraryState as? UiState.Success)?.data?.shelves.orEmpty()
+                            (remoteShelves.flatMap { it.items } + replayItems + deviceItems)
+                                .distinctBy { it.browseId ?: it.videoId ?: "${it.title}:${it.subtitle}" }
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    val melodicFavoriteSongs = remember(isMelodicDark, states.libraryState) {
+                        if (!isMelodicDark) {
+                            emptyList()
+                        } else {
+                            val page = (states.libraryState as? UiState.Success)?.data
+                            (page?.likedSongs.orEmpty() + page?.librarySongs.orEmpty())
+                                .distinctBy { it.videoId }
+                        }
                     }
                     HomeScreen(
                         state = states.visibleHomeState,
@@ -2004,6 +2025,10 @@ internal fun AppNavigationHost(
                         onMoodGenreClick = viewModel::openMoodGenre,
                         onOpenExploreMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
                         recentHistorySongs = melodicHistorySongs,
+                        libraryItems = melodicLibraryItems,
+                        favoriteSongs = melodicFavoriteSongs,
+                        onLibraryItemClick = onLibraryShelfClick,
+                        onOpenLibrary = { actions.onSelectTab(TAB_LIBRARY) },
                     )
                 }
                 TAB_EXPLORE -> {

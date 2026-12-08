@@ -377,7 +377,7 @@ private fun MelodicMiniActionButton(
 }
 
 /**
- * Edge-to-edge 3-tab bottom navigation bar for Melodic Dark (Home, Explore/Clips, Library).
+ * Edge-to-edge 3-tab bottom navigation bar for Melodic Dark (Home, Explore, Library).
  */
 @Composable
 fun MelodicBottomBar(

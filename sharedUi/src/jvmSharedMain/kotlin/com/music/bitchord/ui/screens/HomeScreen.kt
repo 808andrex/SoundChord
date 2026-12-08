@@ -357,6 +357,10 @@ fun HomeScreen(
     onMoodGenreClick: ((MoodGenre) -> Unit)? = null,
     onOpenExploreMoodsGenres: (() -> Unit)? = null,
     recentHistorySongs: List<Song> = emptyList(),
+    libraryItems: List<ShelfItem> = emptyList(),
+    favoriteSongs: List<Song> = emptyList(),
+    onLibraryItemClick: ((ShelfItem) -> Unit)? = null,
+    onOpenLibrary: (() -> Unit)? = null,
 ) {
     if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
         MelodicHomeScreen(
@@ -392,6 +396,10 @@ fun HomeScreen(
             onMoodGenreClick = onMoodGenreClick,
             onOpenExploreMoodsGenres = onOpenExploreMoodsGenres,
             recentHistorySongs = recentHistorySongs,
+            libraryItems = libraryItems,
+            favoriteSongs = favoriteSongs,
+            onLibraryItemClick = onLibraryItemClick,
+            onOpenLibrary = onOpenLibrary,
             editorialShelves = editorialShelves,
             daypartShelves = daypartShelves,
             personalizedEssentialsShelf = personalizedEssentialsShelf,

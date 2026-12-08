@@ -1886,6 +1886,9 @@
     <string name="visual_theme_liquid_glass_subtitle">Translucent chrome &amp; dynamic glass</string>
     <string name="visual_theme_melodic_dark">Melodic Dark</string>
     <string name="visual_theme_melodic_dark_subtitle">Dark editorial design inspired by Your Melodic Journey</string>
+    <string name="melodic_from_your_library">From your library</string>
+    <string name="melodic_forgotten_favorites">Forgotten favorites</string>
+    <string name="melodic_latest_videos">Latest videos</string>
     <string name="liquid_glass_clarity_crystal">Crystal</string>
     <string name="liquid_glass_clarity_balanced">Balanced</string>
     <string name="liquid_glass_clarity_frosted">Tinted</string>

@@ -2010,6 +2010,9 @@
     <string name="visual_theme_liquid_glass_subtitle">Cristal translúcido y efectos dinámicos</string>
     <string name="visual_theme_melodic_dark">Melodic Dark</string>
     <string name="visual_theme_melodic_dark_subtitle">Diseño editorial oscuro inspirado en Your Melodic Journey</string>
+    <string name="melodic_from_your_library">Desde tu biblioteca</string>
+    <string name="melodic_forgotten_favorites">Favoritos olvidados</string>
+    <string name="melodic_latest_videos">Últimos videos</string>
     <string name="liquid_glass_clarity_crystal">Cristalino</string>
     <string name="liquid_glass_clarity_balanced">Equilibrado</string>
     <string name="liquid_glass_clarity_frosted">Tintado</string>

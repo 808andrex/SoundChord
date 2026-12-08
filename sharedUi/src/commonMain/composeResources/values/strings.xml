@@ -396,7 +396,9 @@
     <string name="melodic_greeting_hello">Hello</string>
     <string name="melodic_guest_name">SoundChord</string>
     <string name="melodic_new_releases">New releases</string>
-    <string name="melodic_clips">Clips</string>
+    <string name="melodic_from_your_library">From your library</string>
+    <string name="melodic_forgotten_favorites">Forgotten favorites</string>
+    <string name="melodic_latest_videos">Latest videos</string>
     <string name="melodic_trending_songs">Trending songs</string>
     <string name="melodic_recommended_albums">Recommended albums</string>
     <string name="melodic_moods_and_genres">Moods &amp; genres</string>
