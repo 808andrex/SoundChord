@@ -29,7 +29,9 @@ import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.model.WatchTarget
 import com.music.bitchord.data.model.deduplicatePreferExplicit
+import com.music.bitchord.data.model.isOfficialMusicVideoItem
 import com.music.bitchord.data.model.isOfficialQuickPickSong
+import com.music.bitchord.data.model.isRealAlbumItem
 import com.music.bitchord.data.sources.TrackMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +40,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -493,6 +497,333 @@ object YtMusicRepository {
                     .getOrNull()?.getOrNull().orEmpty()
                 radioSongs.filter { it.isOfficialQuickPickSong() }
                     .forEach { addIfOfficial(it.toOfficialShelfItem()) }
+            }
+        }
+
+        collected.take(targetCount)
+    }
+
+    private fun isValidRemoteArtwork(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        return !url.contains("{w}") && !url.contains("{h}")
+    }
+
+    private fun Song.toMelodicAudioShelfItem(): ShelfItem = ShelfItem(
+        title = title,
+        subtitle = artist,
+        thumbnailUrl = thumbnailUrl,
+        videoId = videoId,
+        browseId = null,
+        isVideo = false,
+        isExplicit = isExplicit == true,
+        isOfficialAudio = isOfficialAudio,
+        artistId = artistId,
+        isOfficialMusicVideo = isOfficialMusicVideo,
+        durationText = durationText,
+    )
+
+    private fun Song.toMelodicVideoShelfItem(): ShelfItem = ShelfItem(
+        title = title,
+        subtitle = artist,
+        thumbnailUrl = thumbnailUrl,
+        videoId = videoId,
+        browseId = null,
+        isVideo = true,
+        isExplicit = isExplicit == true,
+        isOfficialAudio = false,
+        artistId = artistId,
+        isOfficialMusicVideo = isOfficialMusicVideo,
+        durationText = durationText,
+    )
+
+    /**
+     * Expands Trending Songs up to [targetCount] (30–40) strictly official YouTube Music
+     * catalogue songs (`MUSIC_VIDEO_TYPE_ATV` / verified official artist or Topic channel),
+     * excluding third-party user uploads, amateur remixes, and slowed edits.
+     */
+    suspend fun expandedOfficialTrendingSongs(
+        seedItems: List<ShelfItem> = emptyList(),
+        moreBrowseId: String? = null,
+        moreParams: String? = null,
+        targetCount: Int = 40,
+    ): Result<List<ShelfItem>> = call("home:expandedTrending") {
+        val collected = mutableListOf<ShelfItem>()
+        val seenIds = HashSet<String>()
+        val seenKeys = HashSet<String>()
+
+        fun addIfOfficial(item: ShelfItem) {
+            if (collected.size >= targetCount) return
+            if (!item.isOfficialQuickPickSong()) return
+            if (!isValidRemoteArtwork(item.thumbnailUrl)) return
+            val vid = item.videoId ?: return
+            val key = "${item.title.trim().lowercase(Locale.ROOT)}:${item.subtitle.trim().lowercase(Locale.ROOT)}"
+            if (seenIds.add(vid) && seenKeys.add(key)) {
+                collected += item
+            }
+        }
+
+        seedItems.forEach(::addIfOfficial)
+
+        if (collected.size < targetCount && !moreBrowseId.isNullOrBlank()) {
+            val response = runCatching { Innertube.browse(moreBrowseId, moreParams) }.getOrNull()
+            if (response != null) {
+                InnertubeParser.parseHome(response)
+                    .filter { it.layout != ShelfLayout.VIDEO }
+                    .flatMap { it.items }
+                    .forEach(::addIfOfficial)
+                InnertubeParser.collectSongsDeep(response)
+                    .filter { it.isOfficialQuickPickSong() }
+                    .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
+            }
+        }
+
+        if (collected.size < targetCount) {
+            val chartsRaw = runCatching { Innertube.charts(null) }.getOrNull()
+            if (chartsRaw != null) {
+                val chartShelves = InnertubeParser.parseHome(chartsRaw)
+                chartShelves
+                    .filter { it.layout != ShelfLayout.VIDEO }
+                    .flatMap { it.items }
+                    .forEach(::addIfOfficial)
+
+                val playlistIds = chartShelves
+                    .filter { shelf ->
+                        val t = shelf.title.lowercase(Locale.ROOT)
+                        !t.contains("video") && !t.contains("vídeo") && !t.contains("artist") && !t.contains("artista")
+                    }
+                    .flatMap { shelf ->
+                        listOfNotNull(shelf.moreBrowseId) + shelf.items.mapNotNull { it.browseId }
+                    }
+                    .filter { id -> id.startsWith("VL") || id.startsWith("PL") || id.startsWith("RD") }
+                    .distinct()
+                    .take(2)
+
+                for (browseId in playlistIds) {
+                    if (collected.size >= targetCount) break
+                    val rawPlaylistId = browseId.removePrefix("VL")
+                    val audioSongs = runCatching { playlistAsAudio(rawPlaylistId) }
+                        .getOrNull()?.getOrNull().orEmpty()
+                        .ifEmpty {
+                            runCatching { browseSongs(browseId) }.getOrNull()?.getOrNull()?.songs.orEmpty()
+                        }
+                    audioSongs.filter { it.isOfficialQuickPickSong() }
+                        .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
+                }
+            }
+        }
+
+        if (collected.size < targetCount) {
+            runCatching { shelvesOf("FEmusic_explore") }.getOrNull().orEmpty()
+                .filter { it.layout != ShelfLayout.VIDEO }
+                .flatMap { it.items }
+                .forEach(::addIfOfficial)
+        }
+
+        if (collected.size < targetCount) {
+            val homeShelves = runCatching { InnertubeParser.parseHome(Innertube.browse("FEmusic_home")) }.getOrNull().orEmpty()
+            homeShelves
+                .filter { shelf ->
+                    val t = shelf.title.lowercase(Locale.ROOT)
+                    shelf.layout != ShelfLayout.VIDEO && !t.contains("recent") && !t.contains("history")
+                }
+                .sortedByDescending { shelf ->
+                    val t = shelf.title.lowercase(Locale.ROOT)
+                    when {
+                        t.contains("trending") || t.contains("tendencia") || t.contains("top") || t.contains("charts") || t.contains("hits") -> 3
+                        t.contains("quick") || t.contains("selección") || t.contains("mix") -> 2
+                        else -> 1
+                    }
+                }
+                .flatMap { it.items }
+                .forEach(::addIfOfficial)
+        }
+
+        if (collected.size < targetCount) {
+            val seeds = collected.mapNotNull { it.videoId }.distinct().take(3)
+            for (seedId in seeds) {
+                if (collected.size >= targetCount) break
+                val radioSongs = runCatching { radio(seedId, preferVideo = false) }
+                    .getOrNull()?.getOrNull().orEmpty()
+                radioSongs.filter { it.isOfficialQuickPickSong() }
+                    .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
+            }
+        }
+
+        collected.take(targetCount)
+    }
+
+    /**
+     * Loads real studio albums/EPs (`MPREb_...` / `isAlbum`) recommended from listened artists
+     * and Home shelves, filtering out playlists (`VL...` / Apple Music) and deduplicating Clean vs. Explicit.
+     */
+    suspend fun recommendedAlbumsForArtists(
+        artistBrowseIds: List<String> = emptyList(),
+        homeShelves: List<HomeShelf> = emptyList(),
+        excludeBrowseIds: Set<String> = emptySet(),
+        targetCount: Int = 24,
+    ): Result<List<ShelfItem>> = call("home:recommendedAlbums") {
+        val rawAlbums = mutableListOf<ShelfItem>()
+
+        val prioritizedShelves = homeShelves.sortedByDescending { shelf ->
+            val t = shelf.title.lowercase(Locale.ROOT)
+            when {
+                t.contains("recommended") || t.contains("recomendad") -> 4
+                (t.contains("album") || t.contains("álbum")) && !isNewReleasesTitle(t) -> 3
+                t.contains("for you") || t.contains("para ti") -> 2
+                else -> 1
+            }
+        }
+        prioritizedShelves.forEach { shelf ->
+            shelf.items.filter { it.isRealAlbumItem() && isValidRemoteArtwork(it.thumbnailUrl) }
+                .filterNot { it.browseId in excludeBrowseIds }
+                .forEach(rawAlbums::add)
+        }
+
+        val targetArtists = artistBrowseIds
+            .filter { it.startsWith("UC") }
+            .distinct()
+            .take(6)
+
+        if (targetArtists.isNotEmpty()) {
+            val gate = Semaphore(3)
+            val perArtistAlbums = coroutineScope {
+                targetArtists.map { artistId ->
+                    async {
+                        gate.withPermit {
+                            val page = runCatching { artistLanding(artistId) }.getOrNull()?.getOrNull()
+                                ?: return@withPermit emptyList()
+                            page.sections
+                                .filter { section ->
+                                    val t = section.title.lowercase(Locale.ROOT)
+                                    t.contains("album") || t.contains("álbum") || t.contains("single") || t.contains("ep")
+                                }
+                                .flatMap { it.items }
+                                .filter { it.isRealAlbumItem() && isValidRemoteArtwork(it.thumbnailUrl) }
+                                .filterNot { it.browseId in excludeBrowseIds }
+                                .take(3)
+                        }
+                    }
+                }.awaitAll()
+            }
+            val maxPerArtist = perArtistAlbums.maxOfOrNull { it.size } ?: 0
+            for (round in 0 until maxPerArtist) {
+                for (bucket in perArtistAlbums) {
+                    bucket.getOrNull(round)?.let(rawAlbums::add)
+                }
+            }
+        }
+
+        if (rawAlbums.size < 12) {
+            runCatching { shelvesOf("FEmusic_explore") }.getOrNull().orEmpty()
+                .flatMap { it.items }
+                .filter { it.isRealAlbumItem() && isValidRemoteArtwork(it.thumbnailUrl) }
+                .filterNot { it.browseId in excludeBrowseIds }
+                .forEach(rawAlbums::add)
+        }
+
+        rawAlbums
+            .deduplicatePreferExplicit()
+            .distinctBy { it.browseId ?: "${it.title.lowercase(Locale.ROOT)}:${it.subtitle.lowercase(Locale.ROOT)}" }
+            .take(targetCount)
+    }
+
+    /**
+     * Loads exclusively official music videos (`MUSIC_VIDEO_TYPE_OMV` or verified video uploads
+     * with 16:9 thumbnail), NEVER falling back to audio-only tracks (`MUSIC_VIDEO_TYPE_ATV`).
+     */
+    suspend fun latestOfficialMusicVideos(
+        artistBrowseIds: List<String> = emptyList(),
+        artistNames: List<String> = emptyList(),
+        homeShelves: List<HomeShelf> = emptyList(),
+        targetCount: Int = 16,
+    ): Result<List<ShelfItem>> = call("home:latestVideos") {
+        val collected = mutableListOf<ShelfItem>()
+        val seenIds = HashSet<String>()
+        val seenTitles = HashSet<String>()
+
+        fun addIfVideo(item: ShelfItem) {
+            if (collected.size >= targetCount) return
+            if (!item.isOfficialMusicVideoItem()) return
+            if (!isValidRemoteArtwork(item.thumbnailUrl)) return
+            val vid = item.videoId ?: return
+            val normTitle = item.title.trim().lowercase(Locale.ROOT)
+            if (seenIds.add(vid) && seenTitles.add(normTitle)) {
+                collected += item
+            }
+        }
+
+        homeShelves
+            .filter { shelf ->
+                val t = shelf.title.trim().lowercase(Locale.ROOT)
+                !t.contains("shorts") && t != "clips" &&
+                    (shelf.layout == ShelfLayout.VIDEO || t.contains("music video") || t.contains("vídeo") || t.contains("video"))
+            }
+            .flatMap { it.items }
+            .forEach(::addIfVideo)
+
+        val targetArtists = artistBrowseIds
+            .filter { it.startsWith("UC") }
+            .distinct()
+            .take(5)
+
+        if (collected.size < targetCount && targetArtists.isNotEmpty()) {
+            val gate = Semaphore(3)
+            val perArtistVideos = coroutineScope {
+                targetArtists.map { artistId ->
+                    async {
+                        gate.withPermit {
+                            val page = runCatching { artistLanding(artistId) }.getOrNull()?.getOrNull()
+                                ?: return@withPermit emptyList()
+                            page.sections
+                                .filter { section ->
+                                    val t = section.title.trim().lowercase(Locale.ROOT)
+                                    !t.contains("shorts") && t != "clips" &&
+                                        (section.layout == ShelfLayout.VIDEO || t.contains("video") || t.contains("vídeo"))
+                                }
+                                .flatMap { it.items }
+                                .filter { it.isOfficialMusicVideoItem() && isValidRemoteArtwork(it.thumbnailUrl) }
+                                .take(3)
+                        }
+                    }
+                }.awaitAll()
+            }
+            val maxPerArtist = perArtistVideos.maxOfOrNull { it.size } ?: 0
+            for (round in 0 until maxPerArtist) {
+                for (bucket in perArtistVideos) {
+                    bucket.getOrNull(round)?.let(::addIfVideo)
+                }
+            }
+        }
+
+        if (collected.size < 10 && artistNames.isNotEmpty()) {
+            val gate = Semaphore(3)
+            val searchBuckets = coroutineScope {
+                artistNames.distinct().take(4).map { name ->
+                    async {
+                        gate.withPermit {
+                            val results = runCatching { search("$name official music video", SearchFilter.VIDEOS) }
+                                .getOrNull()?.getOrNull().orEmpty()
+                            results.mapNotNull { res ->
+                                when (res) {
+                                    is SearchResult.TopTrack -> res.song
+                                    is SearchResult.Track -> res.song
+                                    is SearchResult.Browse -> null
+                                }
+                            }
+                                .filter { it.isOfficialMusicVideoItem() && isValidRemoteArtwork(it.thumbnailUrl) }
+                                .sortedByDescending { it.isOfficialMusicVideo == true }
+                                .map { it.toMelodicVideoShelfItem() }
+                                .take(3)
+                        }
+                    }
+                }.awaitAll()
+            }
+            val maxPerArtist = searchBuckets.maxOfOrNull { it.size } ?: 0
+            for (round in 0 until maxPerArtist) {
+                for (bucket in searchBuckets) {
+                    bucket.getOrNull(round)?.let(::addIfVideo)
+                }
             }
         }
 

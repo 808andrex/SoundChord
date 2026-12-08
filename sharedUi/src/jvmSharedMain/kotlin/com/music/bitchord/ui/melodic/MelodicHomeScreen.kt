@@ -72,7 +72,9 @@ import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.deduplicatePreferExplicit
+import com.music.bitchord.data.model.isOfficialMusicVideoItem
 import com.music.bitchord.data.model.isOfficialQuickPickSong
+import com.music.bitchord.data.model.isRealAlbumItem
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.artist_label
 import com.music.bitchord.sharedui.resources.melodic_featured_mix_subtitle
@@ -91,6 +93,7 @@ import com.music.bitchord.sharedui.resources.more
 import com.music.bitchord.sharedui.resources.play
 import com.music.bitchord.sharedui.resources.retry
 import com.music.bitchord.sharedui.resources.search
+import com.music.bitchord.sharedui.resources.shelf_essentials
 import com.music.bitchord.sharedui.resources.shelf_listen_again
 import com.music.bitchord.sharedui.resources.shelf_quick_picks
 import com.music.bitchord.sharedui.resources.top_pick_and_similar
@@ -186,6 +189,8 @@ private fun resolveVideoDurationBadge(
     item: ShelfItem,
     durationByVideoId: Map<String, String>,
 ): String? {
+    val fromItem = item.durationText?.takeIf { it.isNotBlank() }
+    if (fromItem != null) return fromItem
     val fromSong = item.videoId?.let { durationByVideoId[it] }?.takeIf { it.isNotBlank() }
     if (fromSong != null) return fromSong
     return MELODIC_DURATION_REGEX.find(item.subtitle)?.value
@@ -201,7 +206,45 @@ private fun Song.toMelodicShelfItem(): ShelfItem = ShelfItem(
     isExplicit = isExplicit == true,
     isOfficialAudio = isOfficialAudio,
     artistId = artistId,
+    isOfficialMusicVideo = isOfficialMusicVideo,
+    durationText = durationText,
 )
+
+private val MELODIC_LIBRARY_EXCLUDED_BROWSE_IDS = setOf("lm", "se", "local:podcasts")
+private val MELODIC_LIBRARY_EXCLUDED_TITLES = setOf(
+    "liked music",
+    "música que me gusta",
+    "musica que me gusta",
+    "tus me gusta",
+    "canciones que me gustan",
+    "canciones que te gustan",
+    "new episodes",
+    "nuevos episodios",
+    "nuevas episodios",
+    "episodios nuevos",
+    "episodes for later",
+    "episodios para más tarde",
+    "episodios para mas tarde",
+    "new podcasts",
+    "nuevos capítulos",
+    "nuevos capitulos",
+    "podcasts",
+    "podcast",
+)
+
+private fun ShelfItem.isExcludedFromMelodicLibrary(): Boolean {
+    val cleanId = browseId?.trim()?.removePrefix("VL")?.removePrefix("vl")?.lowercase(Locale.ROOT)
+    if (cleanId != null) {
+        if (cleanId in MELODIC_LIBRARY_EXCLUDED_BROWSE_IDS) return true
+        if (cleanId.startsWith("mpsp") || cleanId.startsWith("mppod")) return true
+    }
+    val lowerTitle = title.trim().lowercase(Locale.ROOT)
+    if (lowerTitle in MELODIC_LIBRARY_EXCLUDED_TITLES) return true
+    val lowerSubtitle = subtitle.trim().lowercase(Locale.ROOT)
+    return lowerSubtitle.contains("podcast") ||
+        lowerSubtitle.contains("episodio") ||
+        lowerSubtitle.contains("episode")
+}
 
 private fun ShelfItem.matchesSong(song: Song?): Boolean {
     song ?: return false
@@ -281,7 +324,10 @@ fun MelodicHomeScreen(
     onMoodGenreClick: ((MoodGenre) -> Unit)? = null,
     onOpenExploreMoodsGenres: (() -> Unit)? = null,
     recentHistorySongs: List<Song> = emptyList(),
+    trendingItems: List<ShelfItem> = emptyList(),
     quickPicksItems: List<ShelfItem> = emptyList(),
+    recommendedAlbumItems: List<ShelfItem> = emptyList(),
+    latestVideoItems: List<ShelfItem> = emptyList(),
     libraryItems: List<ShelfItem> = emptyList(),
     favoriteSongs: List<Song> = emptyList(),
     onLibraryItemClick: ((ShelfItem) -> Unit)? = null,
@@ -339,52 +385,73 @@ fun MelodicHomeScreen(
             val t = s.title.trim().lowercase(Locale.ROOT)
             if (t.contains("shorts") || t == "clips") return@firstOrNull false
             s.layout == ShelfLayout.VIDEO ||
-                t.contains("music video") || t.contains("vídeo") || t.contains("video") ||
-                s.items.any { it.isVideo }
+                t.contains("music video") || t.contains("vídeo") || t.contains("video")
         }?.let { raw ->
-            val clean = raw.items.filter { isValidMelodicArtwork(it.thumbnailUrl) }
+            val clean = raw.items.filter { it.isOfficialMusicVideoItem() && isValidMelodicArtwork(it.thumbnailUrl) }
             if (clean.isNotEmpty()) raw.copy(items = clean) else null
         }
     }
 
-    val trendingShelf = remember(visibleShelves, listenAgainSource, newReleasesShelf, daypartShelves) {
-        val candidate = visibleShelves.firstOrNull { s ->
+    val trendingSource = remember(visibleShelves, listenAgainSource, newReleasesShelf) {
+        visibleShelves.firstOrNull { s ->
             if (s == listenAgainSource || s == newReleasesShelf || s.layout == ShelfLayout.VIDEO) {
                 return@firstOrNull false
             }
             val t = s.title.trim().lowercase(Locale.ROOT)
             t.contains("trending") || t.contains("tendencia") || t.contains("hits") ||
-                t.contains("charts") || t.contains("top tunes") || t.contains("quick") ||
-                t.contains("selección") || t.contains("daily discovery")
+                t.contains("charts") || t.contains("top tunes")
         }
-        val pool = buildList {
-            candidate?.items?.forEach { if (isValidMelodicArtwork(it.thumbnailUrl) && !it.isVideo) add(it) }
-            visibleShelves.forEach { shelf ->
-                if (shelf.layout != ShelfLayout.VIDEO) {
+    }
+
+    val trendingOfficialPool = remember(
+        trendingItems,
+        trendingSource,
+        visibleShelves,
+        daypartShelves,
+        listenAgainTracks,
+    ) {
+        if (trendingItems.isNotEmpty()) {
+            trendingItems
+                .filter { it.isOfficialQuickPickSong() && isValidMelodicArtwork(it.thumbnailUrl) }
+                .distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
+        } else {
+            val listenAgainIds = listenAgainTracks.mapNotNull { it.videoId }.toSet()
+            val candidatePool = buildList {
+                trendingSource?.items?.forEach { if (isValidMelodicArtwork(it.thumbnailUrl)) add(it) }
+                visibleShelves.forEach { shelf ->
+                    if (shelf.layout != ShelfLayout.VIDEO && shelf != listenAgainSource && shelf != newReleasesShelf) {
+                        shelf.items.forEach { item ->
+                            if (!item.videoId.isNullOrBlank() && isValidMelodicArtwork(item.thumbnailUrl)) {
+                                add(item)
+                            }
+                        }
+                    }
+                }
+                daypartShelves.forEach { shelf ->
                     shelf.items.forEach { item ->
-                        if (!item.isVideo && !item.videoId.isNullOrBlank() && isValidMelodicArtwork(item.thumbnailUrl)) {
+                        if (!item.videoId.isNullOrBlank() && isValidMelodicArtwork(item.thumbnailUrl)) {
                             add(item)
                         }
                     }
                 }
+            }.distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
+            val strict = candidatePool.filter { it.isOfficialQuickPickSong() }
+            val pool = strict.ifEmpty {
+                candidatePool.filter { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) }
             }
-            daypartShelves.forEach { shelf ->
-                shelf.items.forEach { item ->
-                    if (!item.isVideo && !item.videoId.isNullOrBlank() && isValidMelodicArtwork(item.thumbnailUrl)) {
-                        add(item)
-                    }
-                }
-            }
-        }.distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
-        val listenAgainIds = listenAgainTracks.mapNotNull { it.videoId }.toSet()
-        val filtered = pool.filter { it.videoId == null || it.videoId !in listenAgainIds }
-        val items = (if (filtered.size >= 4) filtered else pool).take(16)
+            val withoutListenAgain = pool.filter { it.videoId == null || it.videoId !in listenAgainIds }
+            if (withoutListenAgain.size >= 4) withoutListenAgain else pool
+        }
+    }
+
+    val trendingShelf = remember(trendingOfficialPool, trendingSource) {
+        val items = trendingOfficialPool.take(16)
         if (items.isNotEmpty()) {
             HomeShelf(
-                title = candidate?.title.orEmpty(),
+                title = trendingSource?.title.orEmpty(),
                 items = items,
-                moreBrowseId = candidate?.moreBrowseId,
-                moreParams = candidate?.moreParams,
+                moreBrowseId = trendingSource?.moreBrowseId,
+                moreParams = trendingSource?.moreParams,
                 layout = ShelfLayout.LIST,
             )
         } else {
@@ -432,7 +499,7 @@ fun MelodicHomeScreen(
         quickPicksOfficialPool.take(5)
     }
 
-    val recommendedAlbumsShelf = remember(
+    val essentialsShelf = remember(
         visibleShelves,
         personalizedEssentialsShelf,
         editorialShelves,
@@ -446,7 +513,7 @@ fun MelodicHomeScreen(
                     return@firstOrNull false
                 }
                 val t = s.title.trim().lowercase(Locale.ROOT)
-                (t.contains("album") || t.contains("álbum") || t.contains("essentials") || t.contains("imprescindibles") || t.contains("library") || t.contains("biblioteca")) &&
+                (t.contains("essentials") || t.contains("imprescindibles")) &&
                     s.items.any { !it.isVideo && isValidMelodicArtwork(it.thumbnailUrl) }
             }
             ?: editorialShelves.firstOrNull { it != newReleasesShelf && it.items.any { item -> isValidMelodicArtwork(item.thumbnailUrl) } }
@@ -458,18 +525,40 @@ fun MelodicHomeScreen(
         }
     }
 
+    val realRecommendedAlbums = remember(
+        recommendedAlbumItems,
+        visibleShelves,
+        newReleasesShelf,
+    ) {
+        if (recommendedAlbumItems.isNotEmpty()) {
+            recommendedAlbumItems
+                .filter { it.isRealAlbumItem() && isValidMelodicArtwork(it.thumbnailUrl) }
+                .deduplicatePreferExplicit()
+                .distinctBy { it.browseId ?: "${it.title}:${it.subtitle}" }
+        } else {
+            val newReleaseIds = newReleasesShelf?.items?.mapNotNullTo(HashSet()) { it.browseId }.orEmpty()
+            visibleShelves
+                .filter { it != newReleasesShelf && it.layout != ShelfLayout.VIDEO }
+                .flatMap { it.items }
+                .filter { it.isRealAlbumItem() && isValidMelodicArtwork(it.thumbnailUrl) }
+                .filterNot { it.browseId in newReleaseIds }
+                .deduplicatePreferExplicit()
+                .distinctBy { it.browseId ?: "${it.title}:${it.subtitle}" }
+        }
+    }
+
     val libraryFeedShelf = remember(visibleShelves) {
         visibleShelves.firstOrNull { shelf ->
             if (shelf.layout == ShelfLayout.VIDEO) return@firstOrNull false
             val title = shelf.title.trim().lowercase(Locale.ROOT)
             (title.contains("from your library") || title.contains("de tu biblioteca") ||
                 title.contains("desde tu biblioteca") || title.contains("library") || title.contains("biblioteca")) &&
-                shelf.items.any { !it.isVideo && isValidMelodicArtwork(it.thumbnailUrl) }
+                shelf.items.any { !it.isVideo && !it.isExcludedFromMelodicLibrary() && isValidMelodicArtwork(it.thumbnailUrl) }
         }
     }
     val realLibraryItems = remember(libraryItems) {
         libraryItems
-            .filter { !it.isVideo && isValidMelodicArtwork(it.thumbnailUrl) }
+            .filter { !it.isVideo && !it.isExcludedFromMelodicLibrary() && isValidMelodicArtwork(it.thumbnailUrl) }
             .distinctBy { it.browseId ?: it.videoId ?: "${it.title}:${it.subtitle}" }
             .take(16)
     }
@@ -479,7 +568,7 @@ fun MelodicHomeScreen(
     val fromYourLibraryItems = remember(realLibraryItems, libraryFeedShelf) {
         val fallbackFeed = libraryFeedShelf?.items
             .orEmpty()
-            .filter { !it.isVideo && isValidMelodicArtwork(it.thumbnailUrl) }
+            .filter { !it.isVideo && !it.isExcludedFromMelodicLibrary() && isValidMelodicArtwork(it.thumbnailUrl) }
         (realLibraryItems.ifEmpty { fallbackFeed })
             .distinctBy { it.browseId ?: it.videoId ?: "${it.title}:${it.subtitle}" }
             .take(16)
@@ -517,19 +606,26 @@ fun MelodicHomeScreen(
         }.distinctBy { it.videoId ?: it.browseId ?: "${it.title}:${it.subtitle}" }
             .take(12)
     }
-    val latestVideoItems = remember(visibleShelves, videosShelf) {
-        val fromOtherShelves = visibleShelves
-            .filter { shelf ->
-                val t = shelf.title.trim().lowercase(Locale.ROOT)
-                !t.contains("shorts") && t != "clips"
-            }
-            .flatMap { shelf ->
-                if (shelf.layout == ShelfLayout.VIDEO) shelf.items else shelf.items.filter { it.isVideo }
-            }
-        (videosShelf?.items.orEmpty() + fromOtherShelves)
-            .filter { isValidMelodicArtwork(it.thumbnailUrl) }
-            .distinctBy { it.videoId ?: it.browseId ?: it.title }
-            .take(12)
+    val resolvedLatestVideos = remember(latestVideoItems, visibleShelves, videosShelf) {
+        if (latestVideoItems.isNotEmpty()) {
+            latestVideoItems
+                .filter { it.isOfficialMusicVideoItem() && isValidMelodicArtwork(it.thumbnailUrl) }
+                .distinctBy { it.videoId ?: it.title }
+                .take(16)
+        } else {
+            val fromOtherShelves = visibleShelves
+                .filter { shelf ->
+                    val t = shelf.title.trim().lowercase(Locale.ROOT)
+                    !t.contains("shorts") && t != "clips"
+                }
+                .flatMap { shelf ->
+                    if (shelf.layout == ShelfLayout.VIDEO) shelf.items else shelf.items.filter { it.isOfficialMusicVideoItem() }
+                }
+            (videosShelf?.items.orEmpty() + fromOtherShelves)
+                .filter { it.isOfficialMusicVideoItem() && isValidMelodicArtwork(it.thumbnailUrl) }
+                .distinctBy { it.videoId ?: it.title }
+                .take(16)
+        }
     }
     val videoDurationById = remember(recentHistorySongs, favoriteSongs, currentSong) {
         buildMap {
@@ -580,7 +676,7 @@ fun MelodicHomeScreen(
         topPicks,
         editorialEnabled,
         newReleasesShelf,
-        recommendedAlbumsShelf,
+        essentialsShelf,
         editorialShelves,
         daypartShelves,
     ) {
@@ -600,7 +696,7 @@ fun MelodicHomeScreen(
 
         val fallbackItems = buildList {
             newReleasesShelf?.items?.forEach { if (isValidMelodicArtwork(it.thumbnailUrl)) add(it to newReleasesShelf.title) }
-            recommendedAlbumsShelf?.items?.forEach { if (isValidMelodicArtwork(it.thumbnailUrl)) add(it to recommendedAlbumsShelf.title) }
+            essentialsShelf?.items?.forEach { if (isValidMelodicArtwork(it.thumbnailUrl)) add(it to essentialsShelf.title) }
             editorialShelves.forEach { shelf ->
                 shelf.items.forEach { if (isValidMelodicArtwork(it.thumbnailUrl)) add(it to shelf.title) }
             }
@@ -810,7 +906,17 @@ fun MelodicHomeScreen(
                                 sectionKey = "melodic_trending",
                                 title = sectionTitle,
                                 items = trendingShelf.items,
-                                onMoreClick = onShelfMore?.let { cb -> { cb(trendingShelf) } },
+                                onMoreClick = onShelfMore?.let { cb ->
+                                    {
+                                        cb(
+                                            trendingShelf.copy(
+                                                title = sectionTitle,
+                                                items = trendingOfficialPool,
+                                                layout = ShelfLayout.LIST,
+                                            ),
+                                        )
+                                    }
+                                },
                                 onItemClick = { item -> onItemClick(item, trendingShelf.title.ifBlank { sectionTitle }) },
                                 onItemLongPress = onItemLongPress,
                             )
@@ -908,15 +1014,41 @@ fun MelodicHomeScreen(
                         }
                     }
 
-                    if (recommendedAlbumsShelf != null && recommendedAlbumsShelf.items.isNotEmpty()) {
+                    if (essentialsShelf != null && essentialsShelf.items.isNotEmpty()) {
+                        item(key = "melodic-essentials", contentType = "melodic_square_carousel") {
+                            val sectionTitle = stringResource(Res.string.shelf_essentials)
+                            MelodicSquareCarouselSection(
+                                sectionKey = "melodic_essentials",
+                                title = sectionTitle,
+                                items = essentialsShelf.items,
+                                onMoreClick = onShelfMore?.let { cb ->
+                                    { cb(essentialsShelf.copy(title = sectionTitle)) }
+                                },
+                                onItemClick = { item -> onItemClick(item, essentialsShelf.title.ifBlank { sectionTitle }) },
+                                onItemLongPress = onItemLongPress,
+                            )
+                        }
+                    }
+
+                    if (realRecommendedAlbums.isNotEmpty()) {
                         item(key = "melodic-recommended-albums", contentType = "melodic_square_carousel") {
                             val sectionTitle = stringResource(Res.string.melodic_recommended_albums)
                             MelodicSquareCarouselSection(
                                 sectionKey = "melodic_recommended_albums",
                                 title = sectionTitle,
-                                items = recommendedAlbumsShelf.items,
-                                onMoreClick = onShelfMore?.let { cb -> { cb(recommendedAlbumsShelf) } },
-                                onItemClick = { item -> onItemClick(item, recommendedAlbumsShelf.title) },
+                                items = realRecommendedAlbums.take(12),
+                                onMoreClick = onShelfMore?.let { cb ->
+                                    {
+                                        cb(
+                                            HomeShelf(
+                                                title = sectionTitle,
+                                                items = realRecommendedAlbums,
+                                                layout = ShelfLayout.CARDS,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onItemClick = { item -> onItemClick(item, sectionTitle) },
                                 onItemLongPress = onItemLongPress,
                             )
                         }
@@ -965,17 +1097,31 @@ fun MelodicHomeScreen(
                         }
                     }
 
-                    if (latestVideoItems.isNotEmpty()) {
+                    if (resolvedLatestVideos.isNotEmpty()) {
                         item(key = "melodic-latest-videos", contentType = "melodic_latest_videos") {
                             val sectionTitle = stringResource(Res.string.melodic_latest_videos)
                             MelodicLatestVideosSection(
                                 sectionKey = "melodic_latest_videos",
                                 title = sectionTitle,
-                                items = latestVideoItems,
+                                items = resolvedLatestVideos,
                                 currentSong = currentSong,
                                 isPlaying = isPlaying,
                                 durationByVideoId = videoDurationById,
-                                onMoreClick = videosShelf?.let { shelf -> onShelfMore?.let { cb -> { cb(shelf) } } },
+                                onMoreClick = onShelfMore?.let { cb ->
+                                    {
+                                        cb(
+                                            (videosShelf ?: HomeShelf(
+                                                title = sectionTitle,
+                                                items = resolvedLatestVideos,
+                                                layout = ShelfLayout.VIDEO,
+                                            )).copy(
+                                                title = sectionTitle,
+                                                items = resolvedLatestVideos,
+                                                layout = ShelfLayout.VIDEO,
+                                            ),
+                                        )
+                                    }
+                                },
                                 onItemClick = { item ->
                                     onItemClick(item, videosShelf?.title?.ifBlank { sectionTitle } ?: sectionTitle)
                                 },

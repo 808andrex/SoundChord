@@ -299,6 +299,8 @@ object InnertubeParser {
                             isExplicit = song.isExplicit == true,
                             isOfficialAudio = song.isOfficialAudio,
                             artistId = song.artistId,
+                            isOfficialMusicVideo = song.isOfficialMusicVideo,
+                            durationText = song.durationText,
                         )
                     }
                 // A chart row with nothing to play — "Top artists" lists the
@@ -350,6 +352,8 @@ object InnertubeParser {
                         isExplicit = song.isExplicit == true,
                         isOfficialAudio = song.isOfficialAudio,
                         artistId = song.artistId,
+                        isOfficialMusicVideo = song.isOfficialMusicVideo,
+                        durationText = song.durationText,
                     )
                 }
                 ?: parseArtistRow(item.o("musicResponsiveListItemRenderer"))
@@ -814,6 +818,7 @@ object InnertubeParser {
             // Extract the "Remove from history" feedback token from the row's menu, if present.
             feedbackToken = extractFeedbackToken(renderer),
             isOfficialAudio = renderer.officialAudioFlag(),
+            isOfficialMusicVideo = renderer.officialMusicVideoFlag(),
         )
     }
 
@@ -1339,11 +1344,17 @@ object InnertubeParser {
         return type == MUSIC_VIDEO_TYPE_ATV
     }
 
+    private fun JsonObject.officialMusicVideoFlag(): Boolean? {
+        val type = musicVideoType() ?: findString("musicVideoType") ?: return null
+        return type == MUSIC_VIDEO_TYPE_OMV
+    }
+
     private fun JsonObject.musicVideoType(): String? =
         o("navigationEndpoint").o("watchEndpoint").o("watchEndpointMusicSupportedConfigs")
             .o("watchEndpointMusicConfig").s("musicVideoType")
 
     private const val MUSIC_VIDEO_TYPE_ATV = "MUSIC_VIDEO_TYPE_ATV"
+    private const val MUSIC_VIDEO_TYPE_OMV = "MUSIC_VIDEO_TYPE_OMV"
 
     /**
      * Tracks of a watch queue (`next` response) — the AutoPlay radio mix.
@@ -1412,6 +1423,7 @@ object InnertubeParser {
             isVideo = thumbnails.isNotSquare() || byline.any { run -> run.isVideoViewCountRun() },
             isExplicit = renderer.hasExplicitBadge(),
             isOfficialAudio = renderer.officialAudioFlag(),
+            isOfficialMusicVideo = renderer.officialMusicVideoFlag(),
         )
     }
 
@@ -1747,16 +1759,26 @@ object InnertubeParser {
             return null
         }
         val subtitleCredits = creditsOf(renderer.o("subtitle").a("runs").orEmpty())
+        val isOfficialMusicVideo = renderer.officialMusicVideoFlag()
+        val pageType = endpoint.o("browseEndpoint")
+            .o("browseEndpointContextSupportedConfigs")
+            .o("browseEndpointContextMusicConfig")
+            .s("pageType")
+            .orEmpty()
+        val isAlbum = resolvedBrowseId?.startsWith("MPRE", ignoreCase = true) == true ||
+            pageType.contains("ALBUM", ignoreCase = true)
         return ShelfItem(
             title = title,
             subtitle = subtitle,
             thumbnailUrl = thumbnails.best(),
             videoId = videoId,
             browseId = resolvedBrowseId,
-            isVideo = isVideo,
+            isVideo = isVideo || isOfficialMusicVideo == true,
             isExplicit = renderer.hasExplicitBadge() == true,
             isOfficialAudio = renderer.officialAudioFlag(),
             artistId = subtitleCredits.artistId,
+            isOfficialMusicVideo = isOfficialMusicVideo,
+            isAlbum = isAlbum,
         )
     }
 

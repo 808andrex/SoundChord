@@ -77,7 +77,9 @@ import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.deduplicatePreferExplicit
+import com.music.bitchord.data.model.isOfficialMusicVideoItem
 import com.music.bitchord.data.model.isOfficialQuickPickSong
+import com.music.bitchord.data.model.isRealAlbumItem
 import com.music.bitchord.data.model.withoutRepeatsOf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.LibraryState
@@ -183,6 +185,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val melodicQuickPicks: StateFlow<List<ShelfItem>> = _melodicQuickPicks.asStateFlow()
     private var melodicQuickPicksJob: Job? = null
     private var lastMelodicQuickPicksIdentity: String? = null
+
+    private val _melodicTrendingSongs = MutableStateFlow<List<ShelfItem>>(emptyList())
+    val melodicTrendingSongs: StateFlow<List<ShelfItem>> = _melodicTrendingSongs.asStateFlow()
+    private var melodicTrendingJob: Job? = null
+
+    private val _melodicRecommendedAlbums = MutableStateFlow<List<ShelfItem>>(emptyList())
+    val melodicRecommendedAlbums: StateFlow<List<ShelfItem>> = _melodicRecommendedAlbums.asStateFlow()
+    private var melodicRecommendedAlbumsJob: Job? = null
+
+    private val _melodicLatestVideos = MutableStateFlow<List<ShelfItem>>(emptyList())
+    val melodicLatestVideos: StateFlow<List<ShelfItem>> = _melodicLatestVideos.asStateFlow()
+    private var melodicLatestVideosJob: Job? = null
 
     /**
      * Token for the next page of Home shelves; null once there's nothing
@@ -3218,6 +3232,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (lastMelodicQuickPicksIdentity != identity) {
             lastMelodicQuickPicksIdentity = identity
             _melodicQuickPicks.value = emptyList()
+            _melodicTrendingSongs.value = emptyList()
+            _melodicRecommendedAlbums.value = emptyList()
+            _melodicLatestVideos.value = emptyList()
         }
         val accountKey = DaypartRepository.resolveAccountHash(identity)
         val generation = homeLoadGeneration.incrementAndGet()
@@ -3263,6 +3280,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             .flatMap { it.items }
                             .filter { it.isOfficialQuickPickSong() }
                         refreshMelodicQuickPicks(seedItems = qpSeeds)
+                        val trendingSource = feed.shelves.firstOrNull { shelf ->
+                            val t = shelf.title.trim().lowercase(Locale.ROOT)
+                            shelf.layout != ShelfLayout.VIDEO &&
+                                (t.contains("trending") || t.contains("tendencia") || t.contains("top tunes") || t.contains("charts") || t.contains("hits"))
+                        }
+                        refreshMelodicTrendingSongs(
+                            seedItems = trendingSource?.items.orEmpty().filter { it.isOfficialQuickPickSong() },
+                            moreBrowseId = trendingSource?.moreBrowseId,
+                            moreParams = trendingSource?.moreParams,
+                        )
+                        val newReleaseBrowseIds = feed.shelves
+                            .filter { shelf ->
+                                val t = shelf.title.trim().lowercase(Locale.ROOT)
+                                t.contains("new release") || t.contains("novedades") || t.contains("lanzamientos") ||
+                                    t.contains("albums & singles") || t.contains("álbumes y singles")
+                            }
+                            .flatMap { it.items }
+                            .mapNotNullTo(HashSet()) { it.browseId }
+                        refreshMelodicRecommendedAlbums(
+                            homeShelves = feed.shelves,
+                            excludeBrowseIds = newReleaseBrowseIds,
+                        )
+                        refreshMelodicLatestVideos(homeShelves = feed.shelves)
 
                         // Proactively resolve up to 2 Home continuation pages so "Mixes de canciones"
                         // (4×4) and lower native shelves arrive reliably without manual reload or scrolling.
@@ -3674,6 +3714,144 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun resolveMelodicListenerArtists(homeShelves: List<HomeShelf>): Pair<List<String>, List<String>> {
+        val ids = LinkedHashSet<String>()
+        val names = LinkedHashSet<String>()
+
+        fun addSong(song: Song) {
+            song.artistId?.takeIf { it.startsWith("UC") }?.let(ids::add)
+            song.artists.forEach { ref ->
+                ref.browseId?.takeIf { it.startsWith("UC") }?.let(ids::add)
+                ref.name.trim().takeIf { it.isNotBlank() }?.let(names::add)
+            }
+            song.artist.split(",", "&", " feat.", " ft.", ignoreCase = true)
+                .firstOrNull()?.trim()?.takeIf { it.isNotBlank() && !it.equals("Unknown artist", ignoreCase = true) }
+                ?.let(names::add)
+        }
+
+        (_history.value as? UiState.Success)?.data.orEmpty().forEach(::addSong)
+        val libraryData = (_library.value as? UiState.Success)?.data
+        libraryData?.likedSongs.orEmpty().forEach(::addSong)
+        libraryData?.librarySongs.orEmpty().forEach(::addSong)
+        libraryData?.shelves.orEmpty()
+            .filter { shelf ->
+                shelf.title == YtMusicRepository.ARTISTS_SHELF || shelf.title == YtMusicRepository.SUBSCRIPTIONS_SHELF
+            }
+            .flatMap { it.items }
+            .forEach { item ->
+                item.browseId?.takeIf { it.startsWith("UC") }?.let(ids::add)
+                item.title.trim().takeIf { it.isNotBlank() }?.let(names::add)
+            }
+
+        if (ids.size < 4 && _signedIn.value) {
+            withTimeoutOrNull(5_000L) { YtMusicRepository.recentHistory() }
+                ?.getOrNull().orEmpty()
+                .forEach(::addSong)
+        }
+
+        homeShelves.forEach { shelf ->
+            shelf.items.forEach { item ->
+                if (item.isOfficialQuickPickSong()) {
+                    item.artistId?.takeIf { it.startsWith("UC") }?.let(ids::add)
+                    val primaryName = InnertubeParser.artistFromSubtitle(item.subtitle)
+                        .split(",", "&", " feat.", " ft.", ignoreCase = true)
+                        .firstOrNull()?.trim()
+                    if (!primaryName.isNullOrBlank()) names.add(primaryName)
+                }
+            }
+        }
+
+        return ids.toList() to names.toList()
+    }
+
+    fun refreshMelodicTrendingSongs(
+        seedItems: List<ShelfItem> = emptyList(),
+        moreBrowseId: String? = null,
+        moreParams: String? = null,
+    ) {
+        val identity = listenerKey()
+        melodicTrendingJob?.cancel()
+        melodicTrendingJob = viewModelScope.launch {
+            val expanded = withTimeoutOrNull(15_000L) {
+                YtMusicRepository.expandedOfficialTrendingSongs(
+                    seedItems = seedItems,
+                    moreBrowseId = moreBrowseId,
+                    moreParams = moreParams,
+                    targetCount = 40,
+                )
+            }?.getOrNull().orEmpty()
+            if (identity != listenerKey() || expanded.isEmpty()) return@launch
+            _melodicTrendingSongs.value = expanded
+            val currentShowAll = _expandedShowAllShelf.value
+            if (currentShowAll != null) {
+                val lower = currentShowAll.title.trim().lowercase(Locale.ROOT)
+                val isTrending = lower.contains("trending") || lower.contains("tendencia") ||
+                    lower.contains("top tunes") || lower.contains("hits") || lower.contains("charts")
+                if (isTrending) {
+                    _expandedShowAllShelf.value = currentShowAll.copy(items = expanded, layout = ShelfLayout.LIST)
+                }
+            }
+        }
+    }
+
+    fun refreshMelodicRecommendedAlbums(
+        homeShelves: List<HomeShelf> = emptyList(),
+        excludeBrowseIds: Set<String> = emptySet(),
+    ) {
+        val identity = listenerKey()
+        melodicRecommendedAlbumsJob?.cancel()
+        melodicRecommendedAlbumsJob = viewModelScope.launch {
+            val (artistIds, _) = resolveMelodicListenerArtists(homeShelves)
+            val albums = withTimeoutOrNull(15_000L) {
+                YtMusicRepository.recommendedAlbumsForArtists(
+                    artistBrowseIds = artistIds,
+                    homeShelves = homeShelves,
+                    excludeBrowseIds = excludeBrowseIds,
+                    targetCount = 24,
+                )
+            }?.getOrNull().orEmpty()
+            if (identity != listenerKey() || albums.isEmpty()) return@launch
+            _melodicRecommendedAlbums.value = albums
+            val currentShowAll = _expandedShowAllShelf.value
+            if (currentShowAll != null) {
+                val lower = currentShowAll.title.trim().lowercase(Locale.ROOT)
+                val isAlbums = lower.contains("recommended album") ||
+                    lower.contains("álbumes recomendados") ||
+                    lower.contains("albumes recomendados")
+                if (isAlbums) {
+                    _expandedShowAllShelf.value = currentShowAll.copy(items = albums, layout = ShelfLayout.CARDS)
+                }
+            }
+        }
+    }
+
+    fun refreshMelodicLatestVideos(homeShelves: List<HomeShelf> = emptyList()) {
+        val identity = listenerKey()
+        melodicLatestVideosJob?.cancel()
+        melodicLatestVideosJob = viewModelScope.launch {
+            val (artistIds, artistNames) = resolveMelodicListenerArtists(homeShelves)
+            val videos = withTimeoutOrNull(15_000L) {
+                YtMusicRepository.latestOfficialMusicVideos(
+                    artistBrowseIds = artistIds,
+                    artistNames = artistNames,
+                    homeShelves = homeShelves,
+                    targetCount = 16,
+                )
+            }?.getOrNull().orEmpty()
+            if (identity != listenerKey()) return@launch
+            _melodicLatestVideos.value = videos
+            val currentShowAll = _expandedShowAllShelf.value
+            if (currentShowAll != null && videos.isNotEmpty()) {
+                val lower = currentShowAll.title.trim().lowercase(Locale.ROOT)
+                val isVideos = lower.contains("latest video") || lower.contains("últimos videos") ||
+                    lower.contains("ultimos videos") || lower.contains("music video")
+                if (isVideos) {
+                    _expandedShowAllShelf.value = currentShowAll.copy(items = videos, layout = ShelfLayout.VIDEO)
+                }
+            }
+        }
+    }
+
     fun expandHomeShelfForShowAll(shelf: HomeShelf) {
         expandedShowAllJob?.cancel()
         _expandedShowAllShelf.value = shelf
@@ -3682,9 +3860,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val isNewReleases = lower.contains("new release") || lower.contains("novedades") ||
             lower.contains("lanzamientos") || lower.contains("albums & singles") ||
             lower.contains("álbumes y singles")
+        val isTrending = lower.contains("trending") || lower.contains("tendencia") ||
+            lower.contains("top tunes") || lower.contains("hits") || lower.contains("charts")
         val isQuickPicks = lower.contains("quick") || lower.contains("selección") ||
             lower.contains("seleccion") || lower.contains("para empezar") ||
             lower.contains("song mix")
+        val isRecommendedAlbums = lower.contains("recommended album") ||
+            lower.contains("álbumes recomendados") || lower.contains("albumes recomendados")
+        val isLatestVideos = lower.contains("latest video") || lower.contains("últimos videos") ||
+            lower.contains("ultimos videos") || lower.contains("music video")
 
         if (isNewReleases) {
             val initialDeduped = shelf.items.filter { !it.isVideo }.deduplicatePreferExplicit()
@@ -3704,6 +3888,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }?.getOrNull().orEmpty()
                     if (expanded.isNotEmpty()) {
                         _expandedShowAllShelf.value = shelf.copy(items = expanded)
+                    }
+                } finally {
+                    _expandedShowAllLoading.value = false
+                }
+            }
+        } else if (isTrending) {
+            val identity = listenerKey()
+            val initialTrending = _melodicTrendingSongs.value.ifEmpty {
+                shelf.items.filter { it.isOfficialQuickPickSong() }
+            }
+            if (initialTrending.isNotEmpty()) {
+                _expandedShowAllShelf.value = shelf.copy(items = initialTrending, layout = ShelfLayout.LIST)
+            }
+            expandedShowAllJob = viewModelScope.launch {
+                _expandedShowAllLoading.value = true
+                try {
+                    val expanded = withTimeoutOrNull(15_000L) {
+                        YtMusicRepository.expandedOfficialTrendingSongs(
+                            seedItems = shelf.items,
+                            moreBrowseId = shelf.moreBrowseId,
+                            moreParams = shelf.moreParams,
+                            targetCount = 40,
+                        )
+                    }?.getOrNull().orEmpty()
+                    if (expanded.isNotEmpty() && identity == listenerKey()) {
+                        _melodicTrendingSongs.value = expanded
+                        _expandedShowAllShelf.value = shelf.copy(items = expanded, layout = ShelfLayout.LIST)
                     }
                 } finally {
                     _expandedShowAllLoading.value = false
@@ -3729,6 +3940,63 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     if (expanded.isNotEmpty() && identity == listenerKey()) {
                         _melodicQuickPicks.value = expanded
                         _expandedShowAllShelf.value = shelf.copy(items = expanded, layout = ShelfLayout.LIST)
+                    }
+                } finally {
+                    _expandedShowAllLoading.value = false
+                }
+            }
+        } else if (isRecommendedAlbums) {
+            val identity = listenerKey()
+            val initialAlbums = _melodicRecommendedAlbums.value.ifEmpty {
+                shelf.items.filter { it.isRealAlbumItem() }.deduplicatePreferExplicit()
+            }
+            if (initialAlbums.isNotEmpty()) {
+                _expandedShowAllShelf.value = shelf.copy(items = initialAlbums, layout = ShelfLayout.CARDS)
+            }
+            expandedShowAllJob = viewModelScope.launch {
+                _expandedShowAllLoading.value = true
+                try {
+                    val currentHome = (_home.value as? UiState.Success)?.data.orEmpty()
+                    val (artistIds, _) = resolveMelodicListenerArtists(currentHome)
+                    val albums = withTimeoutOrNull(15_000L) {
+                        YtMusicRepository.recommendedAlbumsForArtists(
+                            artistBrowseIds = artistIds,
+                            homeShelves = currentHome,
+                            targetCount = 30,
+                        )
+                    }?.getOrNull().orEmpty()
+                    if (albums.isNotEmpty() && identity == listenerKey()) {
+                        _melodicRecommendedAlbums.value = albums
+                        _expandedShowAllShelf.value = shelf.copy(items = albums, layout = ShelfLayout.CARDS)
+                    }
+                } finally {
+                    _expandedShowAllLoading.value = false
+                }
+            }
+        } else if (isLatestVideos) {
+            val identity = listenerKey()
+            val initialVideos = _melodicLatestVideos.value.ifEmpty {
+                shelf.items.filter { it.isOfficialMusicVideoItem() }
+            }
+            if (initialVideos.isNotEmpty()) {
+                _expandedShowAllShelf.value = shelf.copy(items = initialVideos, layout = ShelfLayout.VIDEO)
+            }
+            expandedShowAllJob = viewModelScope.launch {
+                _expandedShowAllLoading.value = true
+                try {
+                    val currentHome = (_home.value as? UiState.Success)?.data.orEmpty()
+                    val (artistIds, artistNames) = resolveMelodicListenerArtists(currentHome)
+                    val videos = withTimeoutOrNull(15_000L) {
+                        YtMusicRepository.latestOfficialMusicVideos(
+                            artistBrowseIds = artistIds,
+                            artistNames = artistNames,
+                            homeShelves = currentHome,
+                            targetCount = 24,
+                        )
+                    }?.getOrNull().orEmpty()
+                    if (videos.isNotEmpty() && identity == listenerKey()) {
+                        _melodicLatestVideos.value = videos
+                        _expandedShowAllShelf.value = shelf.copy(items = videos, layout = ShelfLayout.VIDEO)
                     }
                 } finally {
                     _expandedShowAllLoading.value = false

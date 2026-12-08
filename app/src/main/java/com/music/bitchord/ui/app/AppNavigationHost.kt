@@ -1976,6 +1976,9 @@ internal fun AppNavigationHost(
                     }
                     val isMelodicDark = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK
                     val melodicQuickPicks by viewModel.melodicQuickPicks.collectAsStateWithLifecycle()
+                    val melodicTrendingSongs by viewModel.melodicTrendingSongs.collectAsStateWithLifecycle()
+                    val melodicRecommendedAlbums by viewModel.melodicRecommendedAlbums.collectAsStateWithLifecycle()
+                    val melodicLatestVideos by viewModel.melodicLatestVideos.collectAsStateWithLifecycle()
                     val melodicMoodGenres = remember(states.exploreState) {
                         (states.exploreState as? UiState.Success)?.data?.flatMap { it.items }.orEmpty()
                     }
@@ -1987,6 +1990,7 @@ internal fun AppNavigationHost(
                         val replayItems = rememberSavedReplayPlaylistItems(states.signedIn)
                         remember(states.libraryState, deviceItems, replayItems) {
                             val remoteShelves = (states.libraryState as? UiState.Success)?.data?.shelves.orEmpty()
+                                .filterNot { it.title == YtMusicRepository.PODCASTS_SHELF }
                             (remoteShelves.flatMap { it.items } + replayItems + deviceItems)
                                 .distinctBy { it.browseId ?: it.videoId ?: "${it.title}:${it.subtitle}" }
                         }
@@ -2055,7 +2059,10 @@ internal fun AppNavigationHost(
                         onMoodGenreClick = viewModel::openMoodGenre,
                         onOpenExploreMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
                         recentHistorySongs = melodicHistorySongs,
+                        trendingItems = if (isMelodicDark) melodicTrendingSongs else emptyList(),
                         quickPicksItems = if (isMelodicDark) melodicQuickPicks else emptyList(),
+                        recommendedAlbumItems = if (isMelodicDark) melodicRecommendedAlbums else emptyList(),
+                        latestVideoItems = if (isMelodicDark) melodicLatestVideos else emptyList(),
                         libraryItems = melodicLibraryItems,
                         favoriteSongs = melodicFavoriteSongs,
                         onLibraryItemClick = onLibraryShelfClick,

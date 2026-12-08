@@ -152,6 +152,8 @@ data class Song(
     val isLiveRadioStream: Boolean = false,
     /** Whether Innertube explicitly classified this row as `MUSIC_VIDEO_TYPE_ATV` (official audio track). */
     val isOfficialAudio: Boolean? = null,
+    /** Whether Innertube explicitly classified this row as `MUSIC_VIDEO_TYPE_OMV` (official music video). */
+    val isOfficialMusicVideo: Boolean? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -483,6 +485,9 @@ data class ShelfItem(
     val isExplicit: Boolean = false,
     val isOfficialAudio: Boolean? = null,
     val artistId: String? = null,
+    val isOfficialMusicVideo: Boolean? = null,
+    val isAlbum: Boolean = false,
+    val durationText: String? = null,
 )
 
 private val EXPLICIT_VERSION_REGEX = Regex("""(\(|\[|\b)(explicit|explicit version)(\)|\]|\b)""", RegexOption.IGNORE_CASE)
@@ -509,7 +514,14 @@ private val QUICK_PICK_UNOFFICIAL_MARKERS = listOf(
     "music video", "lyric video", "lyrics", "letra", "karaoke", "sing king",
     "8d audio", "sped up", "slowed", "reverb", "nightcore", "bass boosted",
     "tribute", "fan made", "fan-made", "cover by", "amateur", "bootleg",
-    "mashup", "dj mix", "unofficial",
+    "mashup", "dj mix", "unofficial", "remix by", "type beat", "tiktok", "edit audio",
+)
+private val QUICK_PICK_SOFT_UNOFFICIAL_MARKERS = listOf(
+    "ost", "soundtrack", "prod.", "instrumental",
+)
+private val NON_VIDEO_JUNK_MARKERS = listOf(
+    "karaoke", "sing king", "lyric video", "lyrics", "letra",
+    "8d audio", "sped up", "slowed", "nightcore", "bass boosted",
 )
 
 private fun foldLatinDiacritics(input: String): String = buildString(input.length) {
@@ -609,18 +621,21 @@ fun List<ShelfItem>.deduplicatePreferExplicit(): List<ShelfItem> {
     return out
 }
 
-private fun hasUnofficialQuickPickMarkers(title: String, subtitle: String): Boolean {
+private fun hasUnofficialQuickPickMarkers(title: String, subtitle: String, isOfficialAudio: Boolean?): Boolean {
     val t = title.lowercase()
     val s = subtitle.lowercase()
     if (QUICK_PICK_VIEW_MARKERS.any { s.contains(it) }) return true
     if (QUICK_PICK_UNOFFICIAL_MARKERS.any { t.contains(it) || s.contains(it) }) return true
+    if (isOfficialAudio != true && QUICK_PICK_SOFT_UNOFFICIAL_MARKERS.any { t.contains(it) || s.contains(it) }) {
+        return true
+    }
     return false
 }
 
 /**
- * Strict filter for Quick Picks: keeps only official YouTube Music catalogue songs
- * (`MUSIC_VIDEO_TYPE_ATV` or verified official artist / Topic channel), excluding
- * unofficial uploads, amateur remixes, lyric videos, and third-party channels.
+ * Strict filter for Quick Picks and Trending Songs: keeps only official YouTube Music
+ * catalogue songs (`MUSIC_VIDEO_TYPE_ATV` or verified official artist / Topic channel),
+ * excluding unofficial uploads, amateur remixes, lyric videos, and third-party channels.
  */
 fun ShelfItem.isOfficialQuickPickSong(allowUnclassifiedFallback: Boolean = false): Boolean {
     if (videoId.isNullOrBlank() || title.isBlank() || isVideo) return false
@@ -628,8 +643,8 @@ fun ShelfItem.isOfficialQuickPickSong(allowUnclassifiedFallback: Boolean = false
     if (bId != null && (bId.startsWith("vl") || bId.startsWith("rd") || bId.startsWith("mp") || bId.startsWith("uc"))) {
         return false
     }
-    if (isOfficialAudio == false) return false
-    if (hasUnofficialQuickPickMarkers(title, subtitle)) return false
+    if (isOfficialAudio == false || isOfficialMusicVideo == true) return false
+    if (hasUnofficialQuickPickMarkers(title, subtitle, isOfficialAudio)) return false
     val hasOfficialChannel = (!artistId.isNullOrBlank() && artistId.startsWith("UC")) ||
         subtitle.contains(" - Topic", ignoreCase = true) ||
         subtitle.endsWith("Topic", ignoreCase = true)
@@ -642,8 +657,8 @@ fun ShelfItem.isOfficialQuickPickSong(allowUnclassifiedFallback: Boolean = false
 
 fun Song.isOfficialQuickPickSong(allowUnclassifiedFallback: Boolean = false): Boolean {
     if (videoId.isBlank() || title.isBlank() || isVideo) return false
-    if (isOfficialAudio == false) return false
-    if (hasUnofficialQuickPickMarkers(title, artist)) return false
+    if (isOfficialAudio == false || isOfficialMusicVideo == true) return false
+    if (hasUnofficialQuickPickMarkers(title, artist, isOfficialAudio)) return false
     val hasOfficialChannel = (!artistId.isNullOrBlank() && artistId.startsWith("UC")) ||
         artists.any { !it.browseId.isNullOrBlank() && it.browseId.startsWith("UC") } ||
         artist.contains(" - Topic", ignoreCase = true) ||
@@ -653,6 +668,58 @@ fun Song.isOfficialQuickPickSong(allowUnclassifiedFallback: Boolean = false): Bo
     } else {
         isOfficialAudio == true || hasOfficialChannel || (isOfficialAudio == null && artist.isNotBlank())
     }
+}
+
+/**
+ * Strict filter for real albums/EPs (`MPREb_...` or explicit album browse pages),
+ * excluding playlists (`VL...`, `PL...`, Apple Music playlists) and videos.
+ */
+fun ShelfItem.isRealAlbumItem(): Boolean {
+    if (isVideo || title.isBlank()) return false
+    val bId = browseId?.trim().orEmpty()
+    if (bId.isBlank()) return false
+    val lowerId = bId.lowercase()
+    if (lowerId.startsWith("vl") || lowerId.startsWith("pl") || lowerId.startsWith("rd") ||
+        lowerId.startsWith("uc") || lowerId.startsWith("apple:") || lowerId.startsWith("spotify:") ||
+        lowerId.startsWith("local:") || lowerId.startsWith("mpsp") || lowerId.startsWith("mppod")
+    ) {
+        return false
+    }
+    if (subtitle.contains("playlist", ignoreCase = true) ||
+        subtitle.contains("essentials", ignoreCase = true) ||
+        title.contains("essentials", ignoreCase = true)
+    ) {
+        return false
+    }
+    return lowerId.startsWith("mpre") || isAlbum
+}
+
+/**
+ * Strict filter for official music videos (`MUSIC_VIDEO_TYPE_OMV` or verified video upload),
+ * strictly rejecting audio-only catalogue tracks (`MUSIC_VIDEO_TYPE_ATV`) and `#shorts`.
+ */
+fun ShelfItem.isOfficialMusicVideoItem(): Boolean {
+    if (videoId.isNullOrBlank() || title.isBlank()) return false
+    if (isOfficialAudio == true) return false
+    if (isOfficialMusicVideo != true && !isVideo) return false
+    val lowerTitle = title.lowercase()
+    if (lowerTitle.contains("#shorts") || lowerTitle.contains("shorts")) return false
+    if (isOfficialMusicVideo != true && NON_VIDEO_JUNK_MARKERS.any { lowerTitle.contains(it) }) {
+        return false
+    }
+    return true
+}
+
+fun Song.isOfficialMusicVideoItem(): Boolean {
+    if (videoId.isBlank() || title.isBlank()) return false
+    if (isOfficialAudio == true) return false
+    if (isOfficialMusicVideo != true && !isVideo) return false
+    val lowerTitle = title.lowercase()
+    if (lowerTitle.contains("#shorts") || lowerTitle.contains("shorts")) return false
+    if (isOfficialMusicVideo != true && NON_VIDEO_JUNK_MARKERS.any { lowerTitle.contains(it) }) {
+        return false
+    }
+    return true
 }
 
 /** A personalized YouTube Music mix, with its canonical English name for grouping. */
