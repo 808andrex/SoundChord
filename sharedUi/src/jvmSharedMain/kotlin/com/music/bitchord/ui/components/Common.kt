@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.SwipeToDismissBoxState
@@ -826,6 +827,7 @@ fun PullToRefresh(
     onRefresh: () -> Unit,
     state: PullToRefreshState,
     modifier: Modifier = Modifier,
+    showIndicator: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!LocalPullToRefreshEnabled.current) {
@@ -837,7 +839,15 @@ fun PullToRefresh(
         onRefresh = onRefresh,
         state = state,
         modifier = modifier.fillMaxSize(),
-        indicator = {},
+        indicator = {
+            if (showIndicator) {
+                PullToRefreshDefaults.Indicator(
+                    state = state,
+                    isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            }
+        },
     ) {
         content()
     }

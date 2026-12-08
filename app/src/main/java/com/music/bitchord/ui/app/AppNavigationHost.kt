@@ -1377,6 +1377,7 @@ internal fun AppNavigationHost(
                         },
                         pullState = lists.libraryPull,
                         contentPadding = states.listPadding,
+                        melodicMediaShelfLayout = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK,
                     )
                 }
             } else if (pageRoute == AppRoute.Moods) {
@@ -2015,6 +2016,7 @@ internal fun AppNavigationHost(
                     }
                     val melodicQuickPicks by viewModel.melodicQuickPicks.collectAsStateWithLifecycle()
                     val melodicTrendingSongs by viewModel.melodicTrendingSongs.collectAsStateWithLifecycle()
+                    val melodicTrendingLoading by viewModel.melodicTrendingLoading.collectAsStateWithLifecycle()
                     val melodicRecommendedAlbums by viewModel.melodicRecommendedAlbums.collectAsStateWithLifecycle()
                     val melodicLatestVideos by viewModel.melodicLatestVideos.collectAsStateWithLifecycle()
                     val melodicFeaturedPlaylists by viewModel.melodicFeaturedPlaylists.collectAsStateWithLifecycle()
@@ -2103,6 +2105,7 @@ internal fun AppNavigationHost(
                         onOpenExploreMoodsGenres = { navigator.push(AppRoute.ExploreMoodsGenres) },
                         recentHistorySongs = melodicHistorySongs,
                         trendingItems = if (isMelodicDark) melodicTrendingSongs else emptyList(),
+                        trendingLoading = isMelodicDark && melodicTrendingLoading,
                         quickPicksItems = if (isMelodicDark) melodicQuickPicks else emptyList(),
                         recommendedAlbumItems = if (isMelodicDark) melodicRecommendedAlbums else emptyList(),
                         latestVideoItems = if (isMelodicDark) melodicLatestVideos else emptyList(),

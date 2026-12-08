@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
+import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.LibrarySort
@@ -465,6 +466,7 @@ fun LibraryGridPage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onNewPlaylist: (() -> Unit)? = null,
+    melodicMediaShelfLayout: Boolean = false,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
@@ -502,8 +504,13 @@ fun LibraryGridPage(
         } else {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+                val normalizedShelfTitle = sortedShelf.title.trim().lowercase()
+                val useSingleColumn = melodicMediaShelfLayout && (
+                    sortedShelf.layout == ShelfLayout.VIDEO ||
+                        normalizedShelfTitle.contains("trending") || normalizedShelfTitle.contains("tendencia")
+                    )
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(grid.columns),
+                    columns = GridCells.Fixed(if (useSingleColumn) 1 else grid.columns),
                     state = gridState,
                     contentPadding = contentPadding,
                     horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
@@ -528,13 +535,23 @@ fun LibraryGridPage(
                     ) { _, item ->
                         val onCardClick = remember(item) { { latestOnItemClick(item) } }
                         val onCardLongPress = remember(item) { { latestOnItemLongPress(item) } }
-                        ShelfCard(
-                            item = item,
-                            onClick = onCardClick,
-                            onLongPress = onCardLongPress,
-                            modifier = Modifier.fillMaxWidth(),
-                            isPinned = item.browseId != null && item.browseId in pinnedSet,
-                        )
+                        if (melodicMediaShelfLayout && sortedShelf.layout == ShelfLayout.VIDEO) {
+                            VideoShelfCard(
+                                item = item,
+                                onClick = onCardClick,
+                                onLongPress = onCardLongPress,
+                                modifier = Modifier.fillMaxWidth(),
+                                forceLandscape = true,
+                            )
+                        } else {
+                            ShelfCard(
+                                item = item,
+                                onClick = onCardClick,
+                                onLongPress = onCardLongPress,
+                                modifier = Modifier.fillMaxWidth(),
+                                isPinned = item.browseId != null && item.browseId in pinnedSet,
+                            )
+                        }
                     }
                 }
             }

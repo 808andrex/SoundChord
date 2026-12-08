@@ -194,7 +194,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _melodicTrendingSongs = MutableStateFlow<List<ShelfItem>>(emptyList())
     val melodicTrendingSongs: StateFlow<List<ShelfItem>> = _melodicTrendingSongs.asStateFlow()
+    private val _melodicTrendingLoading = MutableStateFlow(false)
+    val melodicTrendingLoading: StateFlow<Boolean> = _melodicTrendingLoading.asStateFlow()
     private var melodicTrendingJob: Job? = null
+    private var melodicTrendingGeneration = 0
 
     private val _melodicRecommendedAlbums = MutableStateFlow<List<ShelfItem>>(emptyList())
     val melodicRecommendedAlbums: StateFlow<List<ShelfItem>> = _melodicRecommendedAlbums.asStateFlow()
@@ -3116,6 +3119,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             when (feed) {
                 Feed.HOME -> {
+                    refreshMelodicTrendingSongs()
                     launch(Dispatchers.IO) {
                         if (!AppSettings.hideHomeEditorial.value) {
                             runCatching { AppleMusicEditorialRepository.syncNetworkCountryAndTop100(forceProbe = true) }
@@ -3288,13 +3292,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (lastMelodicQuickPicksIdentity != identity) {
             lastMelodicQuickPicksIdentity = identity
             _melodicQuickPicks.value = emptyList()
-            _melodicTrendingSongs.value = emptyList()
             _melodicRecommendedAlbums.value = emptyList()
             _melodicLatestVideos.value = emptyList()
             _melodicFeaturedPlaylists.value = emptyList()
             _melodicCommunityPlaylists.value = emptyList()
             _melodicSavedOverrides.value = emptyMap()
         }
+        refreshMelodicTrendingSongs()
         val accountKey = DaypartRepository.resolveAccountHash(identity)
         val generation = homeLoadGeneration.incrementAndGet()
         homeContinuation = null
@@ -3339,16 +3343,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             .flatMap { it.items }
                             .filter { it.isOfficialQuickPickSong() }
                         refreshMelodicQuickPicks(seedItems = qpSeeds)
-                        val trendingSource = feed.shelves.firstOrNull { shelf ->
-                            val t = shelf.title.trim().lowercase(Locale.ROOT)
-                            shelf.layout != ShelfLayout.VIDEO &&
-                                (t.contains("trending") || t.contains("tendencia") || t.contains("top tunes") || t.contains("charts") || t.contains("hits"))
-                        }
-                        refreshMelodicTrendingSongs(
-                            seedItems = trendingSource?.items.orEmpty().filter { it.isOfficialQuickPickSong() },
-                            moreBrowseId = trendingSource?.moreBrowseId,
-                            moreParams = trendingSource?.moreParams,
-                        )
                         val newReleaseBrowseIds = feed.shelves
                             .filter { shelf ->
                                 val t = shelf.title.trim().lowercase(Locale.ROOT)
@@ -3825,32 +3819,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return ids.toList() to names.toList()
     }
 
-    fun refreshMelodicTrendingSongs(
-        seedItems: List<ShelfItem> = emptyList(),
-        moreBrowseId: String? = null,
-        moreParams: String? = null,
-    ) {
+    fun refreshMelodicTrendingSongs() {
         val identity = listenerKey()
+        val generation = ++melodicTrendingGeneration
         melodicTrendingJob?.cancel()
+        _melodicTrendingLoading.value = true
         melodicTrendingJob = viewModelScope.launch {
-            val expanded = withTimeoutOrNull(15_000L) {
-                YtMusicRepository.expandedOfficialTrendingSongs(
-                    seedItems = seedItems,
-                    moreBrowseId = moreBrowseId,
-                    moreParams = moreParams,
-                    targetCount = 40,
-                )
-            }?.getOrNull().orEmpty()
-            if (identity != listenerKey() || expanded.isEmpty()) return@launch
-            _melodicTrendingSongs.value = expanded
-            val currentShowAll = _expandedShowAllShelf.value
-            if (currentShowAll != null) {
-                val lower = currentShowAll.title.trim().lowercase(Locale.ROOT)
-                val isTrending = lower.contains("trending") || lower.contains("tendencia") ||
-                    lower.contains("top tunes") || lower.contains("hits") || lower.contains("charts")
-                if (isTrending) {
-                    _expandedShowAllShelf.value = currentShowAll.copy(items = expanded, layout = ShelfLayout.LIST)
+            try {
+                val expanded = withTimeoutOrNull(15_000L) {
+                    YtMusicRepository.expandedOfficialTrendingSongs(targetCount = 40)
+                }?.getOrNull().orEmpty()
+                if (generation != melodicTrendingGeneration || identity != listenerKey() || expanded.isEmpty()) return@launch
+                _melodicTrendingSongs.value = expanded
+                val currentShowAll = _expandedShowAllShelf.value
+                if (currentShowAll != null) {
+                    val lower = currentShowAll.title.trim().lowercase(Locale.ROOT)
+                    val isTrending = lower.contains("trending") || lower.contains("tendencia") ||
+                        lower.contains("top tunes") || lower.contains("hits") || lower.contains("charts")
+                    if (isTrending) {
+                        _expandedShowAllShelf.value = currentShowAll.copy(items = expanded, layout = ShelfLayout.LIST)
+                    }
                 }
+            } finally {
+                if (generation == melodicTrendingGeneration) _melodicTrendingLoading.value = false
             }
         }
     }
@@ -4692,9 +4683,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val expanded = withTimeoutOrNull(15_000L) {
                         YtMusicRepository.expandedOfficialTrendingSongs(
-                            seedItems = shelf.items,
-                            moreBrowseId = shelf.moreBrowseId,
-                            moreParams = shelf.moreParams,
                             targetCount = 40,
                         )
                     }?.getOrNull().orEmpty()

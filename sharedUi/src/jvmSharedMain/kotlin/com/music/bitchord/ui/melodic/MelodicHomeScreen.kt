@@ -339,6 +339,7 @@ fun MelodicHomeScreen(
     onOpenExploreMoodsGenres: (() -> Unit)? = null,
     recentHistorySongs: List<Song> = emptyList(),
     trendingItems: List<ShelfItem> = emptyList(),
+    trendingLoading: Boolean = false,
     quickPicksItems: List<ShelfItem> = emptyList(),
     recommendedAlbumItems: List<ShelfItem> = emptyList(),
     latestVideoItems: List<ShelfItem> = emptyList(),
@@ -411,71 +412,10 @@ fun MelodicHomeScreen(
         }
     }
 
-    val trendingSource = remember(visibleShelves, listenAgainSource, newReleasesShelf) {
-        visibleShelves.firstOrNull { s ->
-            if (s == listenAgainSource || s == newReleasesShelf || s.layout == ShelfLayout.VIDEO) {
-                return@firstOrNull false
-            }
-            val t = s.title.trim().lowercase(Locale.ROOT)
-            t.contains("trending") || t.contains("tendencia") || t.contains("hits") ||
-                t.contains("charts") || t.contains("top tunes")
-        }
-    }
-
-    val trendingOfficialPool = remember(
-        trendingItems,
-        trendingSource,
-        visibleShelves,
-        daypartShelves,
-        listenAgainTracks,
-    ) {
-        if (trendingItems.isNotEmpty()) {
-            trendingItems
-                .filter { it.isOfficialQuickPickSong() && isValidMelodicArtwork(it.thumbnailUrl) }
-                .distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
-        } else {
-            val listenAgainIds = listenAgainTracks.mapNotNull { it.videoId }.toSet()
-            val candidatePool = buildList {
-                trendingSource?.items?.forEach { if (isValidMelodicArtwork(it.thumbnailUrl)) add(it) }
-                visibleShelves.forEach { shelf ->
-                    if (shelf.layout != ShelfLayout.VIDEO && shelf != listenAgainSource && shelf != newReleasesShelf) {
-                        shelf.items.forEach { item ->
-                            if (!item.videoId.isNullOrBlank() && isValidMelodicArtwork(item.thumbnailUrl)) {
-                                add(item)
-                            }
-                        }
-                    }
-                }
-                daypartShelves.forEach { shelf ->
-                    shelf.items.forEach { item ->
-                        if (!item.videoId.isNullOrBlank() && isValidMelodicArtwork(item.thumbnailUrl)) {
-                            add(item)
-                        }
-                    }
-                }
-            }.distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
-            val strict = candidatePool.filter { it.isOfficialQuickPickSong() }
-            val pool = strict.ifEmpty {
-                candidatePool.filter { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) }
-            }
-            val withoutListenAgain = pool.filter { it.videoId == null || it.videoId !in listenAgainIds }
-            if (withoutListenAgain.size >= 4) withoutListenAgain else pool
-        }
-    }
-
-    val trendingShelf = remember(trendingOfficialPool, trendingSource) {
-        val items = trendingOfficialPool.take(16)
-        if (items.isNotEmpty()) {
-            HomeShelf(
-                title = trendingSource?.title.orEmpty(),
-                items = items,
-                moreBrowseId = trendingSource?.moreBrowseId,
-                moreParams = trendingSource?.moreParams,
-                layout = ShelfLayout.LIST,
-            )
-        } else {
-            null
-        }
+    val trendingOfficialPool = remember(trendingItems) {
+        trendingItems
+            .filter { it.isOfficialQuickPickSong() && !it.videoId.isNullOrBlank() && isValidMelodicArtwork(it.thumbnailUrl) }
+            .distinctBy { it.videoId }
     }
 
     val quickPicksSource = remember(visibleShelves, listenAgainSource, newReleasesShelf) {
@@ -516,6 +456,14 @@ fun MelodicHomeScreen(
 
     val quickPicksTracks = remember(quickPicksOfficialPool) {
         quickPicksOfficialPool.take(5)
+    }
+
+    val trendingDisjointPool = remember(trendingOfficialPool, quickPicksTracks, listenAgainTracks) {
+        val excludedIds = buildSet<String> {
+            quickPicksTracks.mapNotNullTo(this) { it.videoId }
+            listenAgainTracks.mapNotNullTo(this) { it.videoId }
+        }
+        trendingOfficialPool.filterNot { item -> item.videoId?.let(excludedIds::contains) == true }
     }
 
     val essentialsShelf = remember(
@@ -704,6 +652,7 @@ fun MelodicHomeScreen(
         refreshing = refreshing,
         onRefresh = onRefresh,
         state = pullState,
+        showIndicator = true,
         modifier = modifier
             .fillMaxSize()
             .background(MelodicBackground),
@@ -794,37 +743,35 @@ fun MelodicHomeScreen(
                         }
                     }
 
-                    if (trendingShelf != null && trendingShelf.items.isNotEmpty()) {
-                        item(key = "melodic-trending", contentType = "melodic_two_row_grid") {
-                            val sectionTitle = stringResource(Res.string.melodic_trending_songs)
-                            MelodicTwoRowGridSection(
-                                sectionKey = "melodic_trending",
-                                title = sectionTitle,
-                                items = trendingShelf.items,
-                                onMoreClick = onShelfMore?.let { cb ->
-                                    {
-                                        cb(
-                                            trendingShelf.copy(
-                                                title = sectionTitle,
-                                                items = trendingOfficialPool,
-                                                layout = ShelfLayout.LIST,
-                                            ),
-                                        )
-                                    }
-                                },
-                                onItemClick = { item -> onItemClick(item, trendingShelf.title.ifBlank { sectionTitle }) },
-                                onItemLongPress = onItemLongPress,
-                            )
-                        }
+                    item(key = "melodic-trending", contentType = "melodic_trending_list") {
+                        val sectionTitle = stringResource(Res.string.melodic_trending_songs)
+                        MelodicTrendingSongsSection(
+                            title = sectionTitle,
+                            items = trendingDisjointPool.take(40),
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                            loading = trendingLoading,
+                            onMoreClick = onShelfMore?.let { cb ->
+                                {
+                                    cb(
+                                        HomeShelf(
+                                            title = sectionTitle,
+                                            items = trendingDisjointPool,
+                                            layout = ShelfLayout.LIST,
+                                        ),
+                                    )
+                                }
+                            },
+                            onItemClick = { item -> onItemClick(item, sectionTitle) },
+                            onItemLongPress = onItemLongPress,
+                        )
                     }
 
                     if (resolvedFeaturedPlaylists.isNotEmpty()) {
                         item(key = "melodic-featured-cards", contentType = "melodic_featured_carousel") {
                             val rowState = rememberHomePersistentRowState("melodic_featured_cards")
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                if (trendingShelf != null && trendingShelf.items.isNotEmpty()) {
-                                    Spacer(Modifier.height(26.dp))
-                                }
+                                Spacer(Modifier.height(26.dp))
                                 LazyRow(
                                     state = rowState,
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -1286,11 +1233,14 @@ private fun MelodicCompactTrackRow(
     isPlaying: Boolean,
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
+    artSize: Dp = 56.dp,
+    modifier: Modifier = Modifier,
 ) {
     val artShape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(modifier)
             .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
                 onClick = onClick,
@@ -1300,13 +1250,13 @@ private fun MelodicCompactTrackRow(
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(artSize)
                 .clip(artShape)
                 .background(MelodicSurface),
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
-                model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                model = item.thumbnailUrl.artworkAt(if (artSize > 56.dp) CARD_ART_PX else ROW_ART_PX),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -1680,80 +1630,77 @@ private fun MelodicLatestVideosSection(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MelodicTwoRowGridSection(
-    sectionKey: String,
+private fun MelodicTrendingSongsSection(
     title: String,
     items: List<ShelfItem>,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    loading: Boolean,
     onMoreClick: (() -> Unit)?,
     onItemClick: (ShelfItem) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
 ) {
-    val rowState = rememberHomePersistentRowState(sectionKey)
-    val columns = remember(items) { items.chunked(2) }
-    val cardShape = RoundedCornerShape(12.dp)
     Column(modifier = Modifier.fillMaxWidth()) {
         MelodicSectionHeader(title = title, onMoreClick = onMoreClick)
-        LazyRow(
-            state = rowState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(
-                items = columns,
-                key = { col -> "${sectionKey}:${col.first().videoId ?: col.first().title}" },
-            ) { pair ->
+        items.firstOrNull()?.let { featured ->
+            val current = featured.matchesSong(currentSong)
+            MelodicCompactTrackRow(
+                item = featured,
+                isCurrent = current,
+                isPlaying = current && isPlaying,
+                onClick = { onItemClick(featured) },
+                onLongPress = onItemLongPress?.let { cb -> { cb(featured) } },
+                artSize = 168.dp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        if (items.isEmpty() && loading) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(168.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.09f)),
+                )
                 Column(
-                    modifier = Modifier.width(132.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    pair.forEach { item ->
-                        Column(
+                    repeat(2) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .combinedClickable(
-                                    onClick = { onItemClick(item) },
-                                    onLongClick = onItemLongPress?.let { cb -> { cb(item) } },
-                                ),
-                        ) {
-                            AsyncImage(
-                                model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
-                                contentDescription = item.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(132.dp)
-                                    .clip(cardShape)
-                                    .background(MelodicSurface),
-                            )
-                            Spacer(Modifier.height(7.dp))
-                            Text(
-                                text = item.title,
-                                style = melodicTextStyle(
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    lineHeight = 20.sp,
-                                ),
-                                color = MelodicTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 2.dp),
-                            )
-                            if (item.subtitle.isNotBlank()) {
-                                Text(
-                                    text = item.subtitle,
-                                    style = melodicTextStyle(
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        lineHeight = 18.sp,
-                                    ),
-                                    color = MelodicTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
-                                )
-                            }
-                        }
+                                .fillMaxWidth(if (it == 0) 0.82f else 0.58f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color.White.copy(alpha = 0.09f)),
+                        )
                     }
+                }
+            }
+        }
+        if (items.size > 1) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items.drop(1).forEach { item ->
+                    val current = item.matchesSong(currentSong)
+                    MelodicCompactTrackRow(
+                        item = item,
+                        isCurrent = current,
+                        isPlaying = current && isPlaying,
+                        onClick = { onItemClick(item) },
+                        onLongPress = onItemLongPress?.let { cb -> { cb(item) } },
+                        artSize = 72.dp,
+                    )
                 }
             }
         }

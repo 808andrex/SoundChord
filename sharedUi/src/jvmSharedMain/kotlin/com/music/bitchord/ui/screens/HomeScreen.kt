@@ -359,6 +359,7 @@ fun HomeScreen(
     onOpenExploreMoodsGenres: (() -> Unit)? = null,
     recentHistorySongs: List<Song> = emptyList(),
     trendingItems: List<ShelfItem> = emptyList(),
+    trendingLoading: Boolean = false,
     quickPicksItems: List<ShelfItem> = emptyList(),
     recommendedAlbumItems: List<ShelfItem> = emptyList(),
     latestVideoItems: List<ShelfItem> = emptyList(),
@@ -407,6 +408,7 @@ fun HomeScreen(
             onOpenExploreMoodsGenres = onOpenExploreMoodsGenres,
             recentHistorySongs = recentHistorySongs,
             trendingItems = trendingItems,
+            trendingLoading = trendingLoading,
             quickPicksItems = quickPicksItems,
             recommendedAlbumItems = recommendedAlbumItems,
             latestVideoItems = latestVideoItems,
@@ -1927,6 +1929,7 @@ fun VideoShelfCard(
     modifier: Modifier = Modifier.width(VIDEO_CARD_WIDTH),
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    forceLandscape: Boolean = false,
     titleColor: Color = MaterialTheme.colorScheme.onBackground,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     placeholderColor: Color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1951,7 +1954,7 @@ fun VideoShelfCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(VIDEO_ASPECT)
+                .aspectRatio(if (forceLandscape) 16f / 9f else VIDEO_ASPECT)
                 .clip(RoundedCornerShape(18.dp))
                 .coverSharedElement(item.browseId ?: item.videoId, RoundedCornerShape(18.dp), cardToken)
                 .thumbnailBorder(RoundedCornerShape(18.dp))

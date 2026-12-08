@@ -543,9 +543,6 @@ object YtMusicRepository {
      * excluding third-party user uploads, amateur remixes, and slowed edits.
      */
     suspend fun expandedOfficialTrendingSongs(
-        seedItems: List<ShelfItem> = emptyList(),
-        moreBrowseId: String? = null,
-        moreParams: String? = null,
         targetCount: Int = 40,
     ): Result<List<ShelfItem>> = call("home:expandedTrending") {
         val collected = mutableListOf<ShelfItem>()
@@ -563,92 +560,51 @@ object YtMusicRepository {
             }
         }
 
-        seedItems.forEach(::addIfOfficial)
-
-        if (collected.size < targetCount && !moreBrowseId.isNullOrBlank()) {
-            val response = runCatching { Innertube.browse(moreBrowseId, moreParams) }.getOrNull()
-            if (response != null) {
-                InnertubeParser.parseHome(response)
-                    .filter { it.layout != ShelfLayout.VIDEO }
-                    .flatMap { it.items }
-                    .forEach(::addIfOfficial)
-                InnertubeParser.collectSongsDeep(response)
-                    .filter { it.isOfficialQuickPickSong() }
-                    .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
-            }
+        val chartShelves = mutableListOf<HomeShelf>()
+        runCatching { Innertube.charts(null) }.getOrNull()?.let { chartsRaw ->
+            InnertubeParser.collectSongsDeep(chartsRaw)
+                .filter { it.isOfficialQuickPickSong() }
+                .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
+            // Charts often expose ranked playlists as video carousels rather than song rows.
+            // Keep those playlist links so they can be expanded to their official audio pairs.
+            chartShelves += InnertubeParser.parseHome(chartsRaw)
         }
 
-        if (collected.size < targetCount) {
-            val chartsRaw = runCatching { Innertube.charts(null) }.getOrNull()
-            if (chartsRaw != null) {
-                val chartShelves = InnertubeParser.parseHome(chartsRaw)
-                chartShelves
-                    .filter { it.layout != ShelfLayout.VIDEO }
-                    .flatMap { it.items }
-                    .forEach(::addIfOfficial)
+        // The Explore page contains the public trending/top-hit shelves even when the
+        // Charts page only returns artist and video charts (or hides Top Songs).
+        val exploreShelves = runCatching { shelvesOf("FEmusic_explore") }.getOrDefault(emptyList())
+        val trendShelves = (chartShelves + exploreShelves).filter { shelf ->
+            val title = shelf.title.trim().lowercase(Locale.ROOT)
+            !title.contains("artist") && !title.contains("artista") &&
+                !title.contains("album") && !title.contains("álbum") &&
+                !title.contains("history") && !title.contains("historial") &&
+                !title.contains("quick pick") && !title.contains("selección rápida") &&
+                (title.contains("trend") || title.contains("tendenc") || title.contains("chart") ||
+                    title.contains("top") || title.contains("hit") || title.contains("popular"))
+        }
+        trendShelves.flatMap { it.items }.forEach(::addIfOfficial)
 
-                val playlistIds = chartShelves
-                    .filter { shelf ->
-                        val t = shelf.title.lowercase(Locale.ROOT)
-                        !t.contains("video") && !t.contains("vídeo") && !t.contains("artist") && !t.contains("artista")
-                    }
-                    .flatMap { shelf ->
-                        listOfNotNull(shelf.moreBrowseId) + shelf.items.mapNotNull { it.browseId }
-                    }
-                    .filter { id -> id.startsWith("VL") || id.startsWith("PL") || id.startsWith("RD") }
-                    .distinct()
-                    .take(2)
+        val playlistIds = (chartShelves + trendShelves)
+            .flatMap { shelf -> listOfNotNull(shelf.moreBrowseId) + shelf.items.mapNotNull { it.browseId } }
+            .filter { id -> id.startsWith("VL") || id.startsWith("PL") }
+            .distinct()
+            .take(8)
 
-                for (browseId in playlistIds) {
-                    if (collected.size >= targetCount) break
+        val playlistSongs = coroutineScope {
+            playlistIds.map { browseId ->
+                async {
                     val rawPlaylistId = browseId.removePrefix("VL")
-                    val audioSongs = runCatching { playlistAsAudio(rawPlaylistId) }
+                    runCatching { playlistAsAudio(rawPlaylistId) }
                         .getOrNull()?.getOrNull().orEmpty()
                         .ifEmpty {
                             runCatching { browseSongs(browseId) }.getOrNull()?.getOrNull()?.songs.orEmpty()
                         }
-                    audioSongs.filter { it.isOfficialQuickPickSong() }
-                        .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
                 }
-            }
+            }.awaitAll()
         }
-
-        if (collected.size < targetCount) {
-            runCatching { shelvesOf("FEmusic_explore") }.getOrNull().orEmpty()
-                .filter { it.layout != ShelfLayout.VIDEO }
-                .flatMap { it.items }
-                .forEach(::addIfOfficial)
-        }
-
-        if (collected.size < targetCount) {
-            val homeShelves = runCatching { InnertubeParser.parseHome(Innertube.browse("FEmusic_home")) }.getOrNull().orEmpty()
-            homeShelves
-                .filter { shelf ->
-                    val t = shelf.title.lowercase(Locale.ROOT)
-                    shelf.layout != ShelfLayout.VIDEO && !t.contains("recent") && !t.contains("history")
-                }
-                .sortedByDescending { shelf ->
-                    val t = shelf.title.lowercase(Locale.ROOT)
-                    when {
-                        t.contains("trending") || t.contains("tendencia") || t.contains("top") || t.contains("charts") || t.contains("hits") -> 3
-                        t.contains("quick") || t.contains("selección") || t.contains("mix") -> 2
-                        else -> 1
-                    }
-                }
-                .flatMap { it.items }
-                .forEach(::addIfOfficial)
-        }
-
-        if (collected.size < targetCount) {
-            val seeds = collected.mapNotNull { it.videoId }.distinct().take(3)
-            for (seedId in seeds) {
-                if (collected.size >= targetCount) break
-                val radioSongs = runCatching { radio(seedId, preferVideo = false) }
-                    .getOrNull()?.getOrNull().orEmpty()
-                radioSongs.filter { it.isOfficialQuickPickSong() }
-                    .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
-            }
-        }
+        playlistSongs.flatten()
+            .filter { it.isOfficialQuickPickSong() }
+            .forEach { addIfOfficial(it.toMelodicAudioShelfItem()) }
 
         collected.take(targetCount)
     }
