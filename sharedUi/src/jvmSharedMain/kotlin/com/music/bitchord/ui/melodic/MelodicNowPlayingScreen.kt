@@ -288,6 +288,7 @@ internal fun MelodicNowPlayingScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberArtworkPalette(artworkUrl, dark = true, artPx = ART_PX)
+    val fullScreenArtwork by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val tintedDark by animateColorAsState(
         targetValue = lerp(Color(0xFF120E0E), palette.background, 0.56f),
         animationSpec = tween(420, easing = FastOutSlowInEasing),
@@ -353,24 +354,32 @@ internal fun MelodicNowPlayingScreen(
         },
     )
 
-    Box(modifier.fillMaxSize().background(deepBottom)) {
+    val spotifyArtworkMode = !fullScreenArtwork && !isVideoMode
+
+    Box(modifier.fillMaxSize().background(Color(0xFF121212))) {
         // Persistent ambient dark gradient derived from the track artwork for Lyrics & Queue.
         Box(
             Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to ambientTop,
-                        0.48f to tintedDark,
-                        1f to deepBottom,
-                    ),
-                ),
+                if (spotifyArtworkMode) {
+                    Brush.verticalGradient(
+                        colors = listOf(palette.background, Color(0xFF121212)),
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to ambientTop,
+                            0.48f to tintedDark,
+                            1f to deepBottom,
+                        ),
+                    )
+                },
             ),
         )
 
         // Top-half artwork (~50% height) with deep vertical fade into the dark tinted lower half.
         if (artworkAlpha > 0.005f || scrimAlpha > 0.005f) {
             Box(Modifier.fillMaxSize()) {
-                if (artworkAlpha > 0.005f) {
+                if (!spotifyArtworkMode && artworkAlpha > 0.005f) {
                     AsyncImage(
                         model = artworkUrl,
                         contentDescription = null,
@@ -382,7 +391,7 @@ internal fun MelodicNowPlayingScreen(
                             .graphicsLayer { alpha = artworkAlpha },
                     )
                 }
-                if (scrimAlpha > 0.005f) {
+                if (!spotifyArtworkMode && scrimAlpha > 0.005f) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -582,6 +591,24 @@ internal fun MelodicNowPlayingScreen(
                                             )
                                         }
                                     }
+                                }
+                            } else if (spotifyArtworkMode) {
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(top = 18.dp, bottom = 22.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AsyncImage(
+                                        model = artworkUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(14.dp)),
+                                    )
                                 }
                             } else {
                                 Spacer(Modifier.weight(1f))
