@@ -372,6 +372,7 @@ fun HomeScreen(
     favoriteSongs: List<Song> = emptyList(),
     onLibraryItemClick: ((ShelfItem) -> Unit)? = null,
     onOpenLibrary: (() -> Unit)? = null,
+    onPlayAll: ((List<ShelfItem>, String) -> Unit)? = null,
 ) {
     if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
         MelodicHomeScreen(
@@ -421,6 +422,7 @@ fun HomeScreen(
             favoriteSongs = favoriteSongs,
             onLibraryItemClick = onLibraryItemClick,
             onOpenLibrary = onOpenLibrary,
+            onPlayAll = onPlayAll,
             editorialShelves = editorialShelves,
             daypartShelves = daypartShelves,
             personalizedEssentialsShelf = personalizedEssentialsShelf,

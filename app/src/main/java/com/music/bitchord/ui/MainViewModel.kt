@@ -3335,15 +3335,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (!isCurrentHomeLoad(identity, generation)) return@onSuccess
                         homeContinuation = feed.continuation
                         publishHomeShelves(feed.shelves, accountKey = accountKey)
+                        val isListenAgain: (HomeShelf) -> Boolean = { shelf ->
+                            val t = shelf.title.trim().lowercase(Locale.ROOT)
+                            t.contains("listen again") || t.contains("volver a escuchar") || t.contains("vuelve a escuchar")
+                        }
+                        val listenAgainIds = feed.shelves
+                            .filter(isListenAgain)
+                            .flatMap { it.items }
+                            .mapNotNullTo(HashSet()) { it.videoId }
                         val qpSeeds = feed.shelves
                             .filter { shelf ->
                                 val t = shelf.title.trim().lowercase(Locale.ROOT)
                                 shelf.layout != ShelfLayout.VIDEO &&
-                                    (t.contains("quick") || t.contains("selección") || t.contains("seleccion") || t.contains("para empezar"))
+                                    !isListenAgain(shelf) &&
+                                    (t.contains("song mix") || t.contains("mixes de canciones") ||
+                                        t.contains("quick") || t.contains("picks") ||
+                                        t.contains("selección") || t.contains("seleccion") ||
+                                        t.contains("start radio") || t.contains("empezar una radio") ||
+                                        t.contains("para empezar"))
                             }
                             .flatMap { it.items }
-                            .filter { it.isOfficialQuickPickSong() }
-                        refreshMelodicQuickPicks(seedItems = qpSeeds)
+                            .filter { it.isOfficialQuickPickSong() && it.videoId !in listenAgainIds }
+                        refreshMelodicQuickPicks(seedItems = qpSeeds, excludeSongIds = listenAgainIds)
                         val newReleaseBrowseIds = feed.shelves
                             .filter { shelf ->
                                 val t = shelf.title.trim().lowercase(Locale.ROOT)
@@ -3742,14 +3755,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun isCurrentHomeLoad(identity: String?, generation: Long) =
         identity == listenerKey() && generation == homeLoadGeneration.get()
 
-    fun refreshMelodicQuickPicks(seedItems: List<ShelfItem> = emptyList()) {
+    fun refreshMelodicQuickPicks(
+        seedItems: List<ShelfItem> = emptyList(),
+        excludeSongIds: Set<String> = emptySet(),
+    ) {
         val identity = listenerKey()
         melodicQuickPicksJob?.cancel()
         melodicQuickPicksJob = viewModelScope.launch {
             val expanded = withTimeoutOrNull(14_000L) {
                 YtMusicRepository.expandedOfficialQuickPicks(
                     seedItems = seedItems,
-                    targetCount = 40,
+                    excludeSongIds = excludeSongIds,
+                    targetCount = 28,
                 )
             }?.getOrNull().orEmpty()
             if (identity != listenerKey() || expanded.isEmpty()) return@launch

@@ -106,6 +106,7 @@
     <string name="medium_quality">Calidad media</string>
     <string name="mono">Mono</string>
     <string name="more">Más</string>
+    <string name="melodic_play_all">Reproducir todo</string>
     <string name="next_from">A continuación de: %1$s</string>
     <string name="next_in_queue">Siguiente en la cola</string>
     <string name="no_lyrics_for_track">No hay letra para esta canción</string>

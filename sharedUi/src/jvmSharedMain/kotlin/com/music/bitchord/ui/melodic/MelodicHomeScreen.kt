@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -93,6 +94,7 @@ import com.music.bitchord.sharedui.resources.melodic_moods_and_genres
 import com.music.bitchord.sharedui.resources.melodic_more_options
 import com.music.bitchord.sharedui.resources.melodic_new_releases
 import com.music.bitchord.sharedui.resources.melodic_open_profile
+import com.music.bitchord.sharedui.resources.melodic_play_all
 import com.music.bitchord.sharedui.resources.melodic_recommended_albums
 import com.music.bitchord.sharedui.resources.melodic_save_to_library
 import com.music.bitchord.sharedui.resources.melodic_saved_in_library
@@ -105,6 +107,7 @@ import com.music.bitchord.sharedui.resources.shelf_essentials
 import com.music.bitchord.sharedui.resources.shelf_from_the_community
 import com.music.bitchord.sharedui.resources.shelf_listen_again
 import com.music.bitchord.sharedui.resources.shelf_quick_picks
+import com.music.bitchord.sharedui.resources.shelf_song_mixes
 import com.music.bitchord.sharedui.resources.top_pick_and_similar
 import com.music.bitchord.sharedui.resources.top_pick_and_similar_subtitle
 import com.music.bitchord.sharedui.resources.top_pick_discovery_station
@@ -355,6 +358,7 @@ fun MelodicHomeScreen(
     favoriteSongs: List<Song> = emptyList(),
     onLibraryItemClick: ((ShelfItem) -> Unit)? = null,
     onOpenLibrary: (() -> Unit)? = null,
+    onPlayAll: ((List<ShelfItem>, String) -> Unit)? = null,
     editorialShelves: List<HomeShelf> = emptyList(),
     daypartShelves: List<HomeShelf> = emptyList(),
     personalizedEssentialsShelf: HomeShelf? = null,
@@ -427,30 +431,44 @@ fun MelodicHomeScreen(
                 return@firstOrNull false
             }
             val t = s.title.trim().lowercase(Locale.ROOT)
-            (s.layout == ShelfLayout.LIST || t.contains("quick") || t.contains("selección") || t.contains("seleccion") || t.contains("song mix") || t.contains("para empezar")) &&
-                s.items.count { it.isOfficialQuickPickSong() && isValidMelodicArtwork(it.thumbnailUrl) } >= 5
+            (s.layout == ShelfLayout.LIST || t.contains("song mix") || t.contains("mixes de canciones") ||
+                t.contains("quick") || t.contains("picks") || t.contains("selección") ||
+                t.contains("seleccion") || t.contains("start radio") || t.contains("empezar una radio") ||
+                t.contains("para empezar")) &&
+                s.items.count { it.isOfficialQuickPickSong() && isValidMelodicArtwork(it.thumbnailUrl) } >= 4
         }
         strictMatch ?: visibleShelves.firstOrNull { s ->
             if (s == listenAgainSource || s == newReleasesShelf || s.layout == ShelfLayout.VIDEO) {
                 return@firstOrNull false
             }
             val t = s.title.trim().lowercase(Locale.ROOT)
-            (s.layout == ShelfLayout.LIST || t.contains("quick") || t.contains("selección") || t.contains("seleccion") || t.contains("song mix") || t.contains("para empezar")) &&
-                s.items.count { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) && isValidMelodicArtwork(it.thumbnailUrl) } >= 5
+            (s.layout == ShelfLayout.LIST || t.contains("song mix") || t.contains("mixes de canciones") ||
+                t.contains("quick") || t.contains("picks") || t.contains("selección") ||
+                t.contains("seleccion") || t.contains("start radio") || t.contains("empezar una radio") ||
+                t.contains("para empezar")) &&
+                s.items.count { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) && isValidMelodicArtwork(it.thumbnailUrl) } >= 4
         }
     }
 
     val quickPicksOfficialPool = remember(quickPicksItems, quickPicksSource, listenAgainTracks) {
+        val listenAgainIds = listenAgainTracks.mapNotNullTo(HashSet()) { it.videoId }
+        val listenAgainKeys = listenAgainTracks.map { it.videoId ?: "${it.title}:${it.subtitle}" }.toSet()
         if (quickPicksItems.isNotEmpty()) {
             quickPicksItems
                 .filter { isValidMelodicArtwork(it.thumbnailUrl) }
+                .filter { item ->
+                    item.videoId !in listenAgainIds &&
+                        (item.videoId ?: "${item.title}:${item.subtitle}") !in listenAgainKeys
+                }
                 .distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
         } else {
-            val listenAgainKeys = listenAgainTracks.map { it.videoId ?: "${it.title}:${it.subtitle}" }.toSet()
             val base = quickPicksSource?.items
                 .orEmpty()
                 .filter { isValidMelodicArtwork(it.thumbnailUrl) }
-                .filter { (it.videoId ?: "${it.title}:${it.subtitle}") !in listenAgainKeys }
+                .filter { item ->
+                    item.videoId !in listenAgainIds &&
+                        (item.videoId ?: "${item.title}:${item.subtitle}") !in listenAgainKeys
+                }
                 .distinctBy { it.videoId ?: "${it.title}:${it.subtitle}" }
             val strict = base.filter { it.isOfficialQuickPickSong() }
             strict.ifEmpty { base.filter { it.isOfficialQuickPickSong(allowUnclassifiedFallback = true) } }
@@ -458,7 +476,7 @@ fun MelodicHomeScreen(
     }
 
     val quickPicksTracks = remember(quickPicksOfficialPool) {
-        quickPicksOfficialPool.take(5)
+        quickPicksOfficialPool.take(28)
     }
 
     val trendingDisjointPool = remember(trendingOfficialPool, quickPicksTracks, listenAgainTracks) {
@@ -820,28 +838,21 @@ fun MelodicHomeScreen(
                     }
 
                     if (quickPicksTracks.isNotEmpty()) {
-                        item(key = "melodic-quick-picks", contentType = "melodic_track_list") {
-                            val sectionTitle = stringResource(Res.string.shelf_quick_picks)
-                            MelodicTrackListSection(
+                        item(key = "melodic-song-mixes", contentType = "melodic_song_mixes_grid") {
+                            val sectionTitle = stringResource(Res.string.shelf_song_mixes)
+                            val playAllLabel = stringResource(Res.string.melodic_play_all)
+                            MelodicSongMixesSection(
                                 title = sectionTitle,
+                                actionLabel = playAllLabel,
                                 tracks = quickPicksTracks,
                                 currentSong = currentSong,
                                 isPlaying = isPlaying,
-                                onMoreClick = if (onShelfMore != null && quickPicksOfficialPool.isNotEmpty()) {
-                                    {
-                                        val targetShelf = (quickPicksSource ?: HomeShelf(
-                                            title = sectionTitle,
-                                            items = quickPicksOfficialPool,
-                                            layout = ShelfLayout.LIST,
-                                        )).copy(
-                                            title = sectionTitle,
-                                            items = quickPicksOfficialPool,
-                                            layout = ShelfLayout.LIST,
-                                        )
-                                        onShelfMore(targetShelf)
+                                onPlayAllClick = {
+                                    if (onPlayAll != null) {
+                                        onPlayAll(quickPicksTracks, sectionTitle)
+                                    } else {
+                                        onItemClick(quickPicksTracks.first(), sectionTitle)
                                     }
-                                } else {
-                                    null
                                 },
                                 onTrackClick = { item -> onItemClick(item, quickPicksSource?.title ?: sectionTitle) },
                                 onTrackLongPress = onItemLongPress,
@@ -1147,6 +1158,7 @@ private fun MelodicTopHeader(
 private fun MelodicSectionHeader(
     title: String,
     onMoreClick: (() -> Unit)? = null,
+    actionLabel: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1180,7 +1192,7 @@ private fun MelodicSectionHeader(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(Res.string.more),
+                    text = actionLabel ?: stringResource(Res.string.more),
                     style = melodicTextStyle(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -1222,6 +1234,147 @@ private fun MelodicTrackListSection(
                     isPlaying = isCurrent && isPlaying,
                     onClick = { onTrackClick(item) },
                     onLongPress = onTrackLongPress?.let { cb -> { cb(item) } },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MelodicSongMixesSection(
+    title: String,
+    actionLabel: String,
+    tracks: List<ShelfItem>,
+    currentSong: Song?,
+    isPlaying: Boolean,
+    onPlayAllClick: () -> Unit,
+    onTrackClick: (ShelfItem) -> Unit,
+    onTrackLongPress: ((ShelfItem) -> Unit)?,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        MelodicSectionHeader(
+            title = title,
+            onMoreClick = onPlayAllClick,
+            actionLabel = actionLabel,
+        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val columnWidth = (maxWidth * 0.88f).coerceAtLeast(240.dp)
+            LazyHorizontalGrid(
+                rows = GridCells.Fixed(4),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(250.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(
+                    items = tracks,
+                    key = { it.videoId ?: "${it.title}:${it.subtitle}" },
+                ) { item ->
+                    val isCurrent = item.matchesSong(currentSong)
+                    MelodicSongMixRow(
+                        item = item,
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && isPlaying,
+                        onClick = { onTrackClick(item) },
+                        onLongPress = onTrackLongPress?.let { cb -> { cb(item) } },
+                        modifier = Modifier.width(columnWidth),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MelodicSongMixRow(
+    item: ShelfItem,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .height(54.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MelodicSurface),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (isCurrent && isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SearchPlayingBars()
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp, end = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = melodicTextStyle(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 19.sp,
+                ),
+                color = MelodicTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (item.subtitle.isNotBlank()) {
+                Text(
+                    text = item.subtitle,
+                    style = melodicTextStyle(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = 17.sp,
+                    ),
+                    color = MelodicTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (onLongPress != null) {
+            IconButton(
+                onClick = onLongPress,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(Res.string.melodic_more_options),
+                    tint = MelodicTextSecondary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

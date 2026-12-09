@@ -98,8 +98,11 @@ object YtMusicRepository {
 
     private fun isQuickPicksTitle(title: String): Boolean {
         val t = title.trim().lowercase(Locale.ROOT)
-        return t.contains("quick") || t.contains("selección") ||
-            t.contains("seleccion") || t.contains("para empezar")
+        return t.contains("quick") || t.contains("picks") ||
+            t.contains("selección") || t.contains("seleccion") ||
+            t.contains("song mix") || t.contains("mixes de canciones") ||
+            t.contains("start radio") || t.contains("empezar una radio") ||
+            t.contains("para empezar")
     }
 
     private fun normalizeHomeShelves(shelves: List<HomeShelf>): List<HomeShelf> =

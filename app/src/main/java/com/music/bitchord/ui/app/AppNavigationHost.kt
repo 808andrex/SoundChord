@@ -2126,6 +2126,18 @@ internal fun AppNavigationHost(
                         favoriteSongs = melodicFavoriteSongs,
                         onLibraryItemClick = onLibraryShelfClick,
                         onOpenLibrary = { actions.onSelectTab(TAB_LIBRARY) },
+                        onPlayAll = { items, shelfTitle ->
+                            val songs = items.mapNotNull(::shelfSong)
+                            if (songs.isNotEmpty()) {
+                                actions.onPlayFrom(
+                                    songs,
+                                    0,
+                                    QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                    false,
+                                    null,
+                                )
+                            }
+                        },
                     )
                 }
                 TAB_EXPLORE -> {
