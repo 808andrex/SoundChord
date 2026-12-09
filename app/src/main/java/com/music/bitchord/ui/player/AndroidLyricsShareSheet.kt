@@ -2,6 +2,9 @@ package com.music.bitchord.ui.player
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
@@ -64,6 +67,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -91,6 +96,7 @@ import com.music.bitchord.ui.replay.cacheForSharing
 import com.music.bitchord.ui.replay.saveToGallery
 import com.music.bitchord.ui.replay.sendIntent
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +135,49 @@ internal fun AndroidLyricsShareSheet(
     var story by remember(request) { mutableStateOf(true) }
     // Remembered across shares: someone who takes the mark off wants it off.
     val showLogo by AppSettings.lyricsCardLogo.collectAsStateWithLifecycle()
+    val visualTheme = LocalSoundChordVisualConfig.current.visualTheme
+    val melodicDark = visualTheme == AppVisualTheme.MELODIC_DARK
+    val palette = rememberArtworkPalette(imageUrl = request.artworkUrl, dark = true)
+    val shareGradientColors = remember(palette.wash, palette.background, palette.accent) {
+        val baseWash = if (palette.wash.luminance() > 0.35f) Color(0xFF2B211E) else palette.wash
+        val baseBg = if (palette.background.luminance() > 0.30f) Color(0xFF171314) else palette.background
+        val accentTint = if (palette.accent.luminance() > 0.65f) lerp(palette.accent, baseWash, 0.5f) else palette.accent
+        listOf(
+            lerp(baseWash, accentTint, 0.22f).copy(alpha = 0.84f),
+            lerp(baseBg, baseWash, 0.35f).copy(alpha = 0.90f),
+            lerp(baseBg, Color(0xFF0E0C0F), 0.55f).copy(alpha = 0.95f),
+        )
+    }
+    val cardRequest = remember(request, palette.wash, palette.background, palette.accent, melodicDark) {
+        if (!melodicDark) {
+            request
+        } else {
+            val width = 512
+            val height = 1024
+            val gradientBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val gradient = LinearGradient(
+                0f,
+                0f,
+                0f,
+                height.toFloat(),
+                intArrayOf(
+                    shareGradientColors[0].toArgb(),
+                    shareGradientColors[1].toArgb(),
+                    shareGradientColors[2].toArgb(),
+                ),
+                floatArrayOf(0f, 0.42f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            android.graphics.Canvas(gradientBitmap).drawRect(
+                0f,
+                0f,
+                width.toFloat(),
+                height.toFloat(),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = gradient },
+            )
+            request.copy(backdrop = gradientBitmap.asImageBitmap())
+        }
+    }
 
     // The song's animated covers, each offered as a background when it exists.
     // The player's own gradient is the default, and all there is until these
@@ -166,13 +215,13 @@ internal fun AndroidLyricsShareSheet(
     // preview runs it on the song's own clock, so what is shared is what was
     // seen. [image] is the still card, for the frame's shape and for a PNG.
     var painter by remember(request) { mutableStateOf<LyricsCardPainter?>(null) }
-    LaunchedEffect(request, story, showLogo, background, asVideo) {
+    LaunchedEffect(cardRequest, story, showLogo, background, asVideo) {
         image = null
         painter = null
         failed = false
         saved = false
         runCatching {
-            val paint = lyricsCardPainter(context, request, story, showLogo, transparent = clip != null)
+            val paint = lyricsCardPainter(context, cardRequest, story, showLogo, transparent = clip != null)
             image = withContext(Dispatchers.Default) { paint.render(null) }
             painter = paint
         }.onFailure { failed = true }
@@ -188,27 +237,20 @@ internal fun AndroidLyricsShareSheet(
         return try {
             // The export lays its own background — the clip, or the backdrop —
             // so the card it is handed is always the bare one.
-            val overlay = lyricsCardPainter(context, request, story, showLogo, transparent = true)
-            exportLyricsVideo(context, request, clip, overlay, portrait = story)
+            val overlay = lyricsCardPainter(context, cardRequest, story, showLogo, transparent = true)
+            exportLyricsVideo(context, cardRequest, clip, overlay, portrait = story)
                 ?.also { exported = look to it }
         } finally {
             exporting = false
         }
     }
 
-    val palette = rememberArtworkPalette(imageUrl = request.artworkUrl, dark = true)
     val sheetShape = remember { RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) }
-    val ambientBrush = remember(palette.wash, palette.background, palette.accent) {
-        val baseWash = if (palette.wash.luminance() > 0.35f) Color(0xFF2B211E) else palette.wash
-        val baseBg = if (palette.background.luminance() > 0.30f) Color(0xFF171314) else palette.background
-        val accentTint = if (palette.accent.luminance() > 0.65f) lerp(palette.accent, baseWash, 0.5f) else palette.accent
-        val topGlow = lerp(baseWash, accentTint, 0.22f).copy(alpha = 0.84f)
-        val midTone = lerp(baseBg, baseWash, 0.35f).copy(alpha = 0.90f)
-        val bottomTone = lerp(baseBg, Color(0xFF0E0C0F), 0.55f).copy(alpha = 0.95f)
+    val ambientBrush = remember(shareGradientColors) {
         Brush.verticalGradient(
-            0.0f to topGlow,
-            0.42f to midTone,
-            1.0f to bottomTone,
+            0.0f to shareGradientColors[0],
+            0.42f to shareGradientColors[1],
+            1.0f to shareGradientColors[2],
         )
     }
 
@@ -221,7 +263,7 @@ internal fun AndroidLyricsShareSheet(
         // Tall enough that Save and Share are on screen without a scroll.
         maxHeight = (LocalConfiguration.current.screenHeightDp * DRAWER_SCREEN_SHARE).dp,
         shape = sheetShape,
-        ambientBrush = ambientBrush,
+        ambientBrush = if (melodicDark) SolidColor(Color(0xFF18181B)) else ambientBrush,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
