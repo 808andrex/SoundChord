@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
@@ -134,6 +136,7 @@ import com.music.bitchord.sharedui.resources.repeat_one
 import com.music.bitchord.sharedui.resources.share
 import com.music.bitchord.sharedui.resources.shuffle_off
 import com.music.bitchord.sharedui.resources.shuffle_on
+import com.music.bitchord.sharedui.resources.video_quality
 import com.music.bitchord.sharedui.resources.widget_next
 import com.music.bitchord.sharedui.resources.widget_previous
 import com.music.bitchord.ui.haptics.Haptic
@@ -141,6 +144,7 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.player.ART_PX
 import com.music.bitchord.ui.player.ArtistCreditsMarquee
 import com.music.bitchord.ui.player.LyricPlayhead
+import com.music.bitchord.ui.player.MusicVideoSurface
 import com.music.bitchord.ui.player.PlaybackOriginCaption
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.QueueDrag
@@ -148,6 +152,8 @@ import com.music.bitchord.ui.player.QueueSection
 import com.music.bitchord.ui.player.QueueTrack
 import com.music.bitchord.ui.player.RepeatModes
 import com.music.bitchord.ui.player.SweptLyricLine
+import com.music.bitchord.ui.player.VideoCornerControls
+import com.music.bitchord.ui.player.VideoLoadingBackdrop
 import com.music.bitchord.ui.player.activeLyricRows
 import com.music.bitchord.ui.player.artistCredits
 import com.music.bitchord.ui.player.fadingEdges
@@ -196,6 +202,11 @@ internal fun MelodicNowPlayingScreen(
     downloaded: Boolean,
     isPlaying: Boolean,
     isLoading: Boolean,
+    isVideoMode: Boolean,
+    videoRendered: Boolean,
+    onVideoRenderedChanged: (Boolean) -> Unit,
+    onEnterFullscreen: () -> Unit,
+    onOpenVideoQuality: () -> Unit,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     controlsLocked: Boolean,
@@ -275,7 +286,7 @@ internal fun MelodicNowPlayingScreen(
         else -> MelodicPlayerPane.MAIN
     }
     val artworkAlpha by animateFloatAsState(
-        targetValue = if (activePane == MelodicPlayerPane.MAIN) 1f else 0f,
+        targetValue = if (activePane == MelodicPlayerPane.MAIN && !isVideoMode) 1f else 0f,
         animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "melodicTopArtworkAlpha",
     )
@@ -384,7 +395,53 @@ internal fun MelodicNowPlayingScreen(
                                     )
                                 }
 
-                                Spacer(Modifier.weight(1f))
+                                if (isVideoMode) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .aspectRatio(16f / 9f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(Color.Black),
+                                        ) {
+                                            if (!videoRendered) {
+                                                VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                            }
+                                            MusicVideoSurface(
+                                                videoId = song.videoId,
+                                                fit = true,
+                                                onRenderedChanged = onVideoRenderedChanged,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(8.dp)
+                                                    .size(34.dp)
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null,
+                                                        onClick = onEnterFullscreen,
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = MelodicNowPlayingIcons.Fullscreen,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
 
                                 Text(
                                     text = song.title,
@@ -440,11 +497,19 @@ internal fun MelodicNowPlayingScreen(
                                         description = stringResource(Res.string.share),
                                         onClick = onShare,
                                     )
-                                    MelodicRoundAction(
-                                        icon = if (downloaded) Icons.Rounded.Check else MelodicNowPlayingIcons.Download,
-                                        description = stringResource(if (downloaded) Res.string.downloaded else Res.string.queue_download),
-                                        onClick = onDownload,
-                                    )
+                                    if (isVideoMode) {
+                                        MelodicRoundAction(
+                                            icon = MelodicNowPlayingIcons.VideoQualityHd,
+                                            description = stringResource(Res.string.video_quality),
+                                            onClick = onOpenVideoQuality,
+                                        )
+                                    } else {
+                                        MelodicRoundAction(
+                                            icon = if (downloaded) Icons.Rounded.Check else MelodicNowPlayingIcons.Download,
+                                            description = stringResource(if (downloaded) Res.string.downloaded else Res.string.queue_download),
+                                            onClick = onDownload,
+                                        )
+                                    }
                                     Spacer(Modifier.weight(1f))
                                     MelodicRoundAction(
                                         icon = Icons.Rounded.MoreVert,
@@ -486,7 +551,7 @@ internal fun MelodicNowPlayingScreen(
                                         onClick = { haptics.play(Haptic.SkipPrevious); onPrevious() },
                                     )
                                     MelodicTransportButton(
-                                        icon = if (isPlaying) Icons.Rounded.Pause else MelodicNowPlayingIcons.Play,
+                                        icon = if (isPlaying) MelodicNowPlayingIcons.Pause else MelodicNowPlayingIcons.Play,
                                         description = playPauseDescription,
                                         size = 66.dp,
                                         iconSize = 36.dp,
@@ -1721,6 +1786,21 @@ internal object MelodicNowPlayingIcons {
         }.build()
     }
 
+    val Pause: ImageVector by lazy {
+        ImageVector.Builder("melodic_pause", 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(
+                pathData = addPathNodes("M4 7C4 5.58579 4 4.87868 4.43934 4.43934C4.87868 4 5.58579 4 7 4C8.41421 4 9.12132 4 9.56066 4.43934C10 4.87868 10 5.58579 10 7V17C10 18.4142 10 19.1213 9.56066 19.5607C9.12132 20 8.41421 20 7 20C5.58579 20 4.87868 20 4.43934 19.5607C4 19.1213 4 18.4142 4 17V7Z"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Miter,
+            )
+            addPath(
+                pathData = addPathNodes("M14 7C14 5.58579 14 4.87868 14.4393 4.43934C14.8787 4 15.5858 4 17 4C18.4142 4 19.1213 4 19.5607 4.43934C20 4.87868 20 5.58579 20 7V17C20 18.4142 20 19.1213 19.5607 19.5607C19.1213 20 18.4142 20 17 20C15.5858 20 14.8787 20 14.4393 19.5607C14 19.1213 14 18.4142 14 17V7Z"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Miter,
+            )
+        }.build()
+    }
+
     val SkipNext: ImageVector by lazy {
         ImageVector.Builder("melodic_skip_next", 24.dp, 24.dp, 24f, 24f).apply {
             addPath(
@@ -1814,5 +1894,75 @@ internal object MelodicNowPlayingIcons {
             name = "melodic_repeat_one",
             centerPath = "M13 15L13 9.31633C13 9.05613 12.7178 8.90761 12.52 9.06373L11 10.2636",
         )
+    }
+
+    val Fullscreen: ImageVector by lazy {
+        ImageVector.Builder("melodic_fullscreen", 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(
+                pathData = addPathNodes("M15.5 21C16.8956 21 17.5933 21 18.1611 20.8278C19.4395 20.44 20.44 19.4395 20.8278 18.1611C21 17.5933 21 16.8956 21 15.5M21 8.5C21 7.10444 21 6.40666 20.8278 5.83886C20.44 4.56046 19.4395 3.56004 18.1611 3.17224C17.5933 3 16.8956 3 15.5 3M8.5 21C7.10444 21 6.40666 21 5.83886 20.8278C4.56046 20.44 3.56004 19.4395 3.17224 18.1611C3 17.5933 3 16.8956 3 15.5M3 8.5C3 7.10444 3 6.40666 3.17224 5.83886C3.56004 4.56046 4.56046 3.56004 5.83886 3.17224C6.40666 3 7.10444 3 8.5 3"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    val VideoQualityHd: ImageVector by lazy {
+        ImageVector.Builder("melodic_video_quality_hd", 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(
+                pathData = addPathNodes("M2 11C2 8.17157 2 6.75736 2.87868 5.87868C3.75736 5 5.17157 5 8 5H16C18.8284 5 20.2426 5 21.1213 5.87868C22 6.75736 22 8.17157 22 11V13C22 15.8284 22 17.2426 21.1213 18.1213C20.2426 19 18.8284 19 16 19H8C5.17157 19 3.75736 19 2.87868 18.1213C2 17.2426 2 15.8284 2 13V11Z"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Miter,
+            )
+            addPath(
+                pathData = addPathNodes("M10 9V15M6 9V15M6 12H10"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                pathData = addPathNodes("M14 15V9H15C15.9319 9 16.3978 9 16.7654 9.15224C17.2554 9.35523 17.6448 9.74458 17.8478 10.2346C18 10.6022 18 11.0681 18 12C18 12.9319 18 13.3978 17.8478 13.7654C17.6448 14.2554 17.2554 14.6448 16.7654 14.8478C16.3978 15 15.9319 15 15 15H14Z"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
+    val Replay10: ImageVector by lazy {
+        ImageVector.Builder("melodic_replay_10", 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(
+                pathData = addPathNodes("M12 5L10.8961 3.45459C10.4851 2.87911 10.2795 2.59137 10.4093 2.32411C10.5391 2.05684 10.8689 2.04153 11.5286 2.01092C11.6848 2.00367 11.842 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 8.72836 3.57111 5.82368 6 3.99927"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                pathData = addPathNodes("M7.99219 11.004C8.52019 10.584 9.00019 9.89143 9.30019 10.02C9.60019 10.1486 9.50419 10.572 9.50419 11.232C9.50419 11.892 9.50419 14.6847 9.50419 16.008"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Miter,
+            )
+            addPath(
+                pathData = addPathNodes("M16.0022 12.6C16.0022 11.22 16.0682 10.848 15.8042 10.404C15.5402 9.96001 14.8802 9.99841 14.2202 9.99841C13.5602 9.99841 13.0802 9.96001 12.7622 10.32C12.3722 10.74 12.5402 11.52 12.4922 12.6C12.6002 14.04 12.3062 15.18 12.7562 15.66C13.0802 16.056 13.6553 15.996 14.3402 16.008C15.0201 15.9997 15.4322 16.032 15.7682 15.648C16.1402 15.312 15.9602 13.98 16.0022 12.6Z"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Miter,
+            )
+        }.build()
+    }
+
+    val Forward10: ImageVector by lazy {
+        ImageVector.Builder("melodic_forward_10", 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(
+                pathData = addPathNodes("M12 5L13.1039 3.45459C13.5149 2.87911 13.7205 2.59137 13.5907 2.32411C13.4609 2.05684 13.1311 2.04153 12.4714 2.01092C12.3152 2.00367 12.158 2 12 2C6.4772 2 2 6.47715 2 12C2 17.5228 6.4772 22 12 22C17.5229 22 22 17.5228 22 12C22 8.72836 20.4289 5.82368 18 3.99927"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                pathData = addPathNodes("M7.99219 11.004C8.52019 10.584 9.00019 9.89143 9.30019 10.02C9.60019 10.1486 9.50419 10.572 9.50419 11.232C9.50419 11.892 9.50419 14.6847 9.50419 16.008"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Miter,
+            )
+            addPath(
+                pathData = addPathNodes("M16.0022 12.6C16.0022 11.22 16.0682 10.848 15.8042 10.404C15.5402 9.96001 14.8802 9.99841 14.2202 9.99841C13.5602 9.99841 13.0802 9.96001 12.7622 10.32C12.3722 10.74 12.5402 11.52 12.4922 12.6C12.6002 14.04 12.3062 15.18 12.7562 15.66C13.0802 16.056 13.6553 15.996 14.3402 16.008C15.0201 15.9997 15.4322 16.032 15.7682 15.648C16.1402 15.312 15.9602 13.98 16.0022 12.6Z"),
+                fill = null, stroke = stroke, strokeLineWidth = 1.5f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Miter,
+            )
+        }.build()
     }
 }

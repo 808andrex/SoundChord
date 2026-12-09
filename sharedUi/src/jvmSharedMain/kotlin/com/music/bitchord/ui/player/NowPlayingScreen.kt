@@ -2244,7 +2244,7 @@ fun NowPlayingScreen(
             }
         } else if (
             visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-            !landscape && !videoMode && !spotifyCanvasPresentation
+            !landscape && !spotifyCanvasPresentation
         ) {
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
@@ -2258,6 +2258,11 @@ fun NowPlayingScreen(
                 downloaded = downloaded,
                 isPlaying = isPlaying,
                 isLoading = isLoading || audioVersionSwitching,
+                isVideoMode = videoMode,
+                videoRendered = videoRendered,
+                onVideoRenderedChanged = { videoRendered = it },
+                onEnterFullscreen = enterFullscreen,
+                onOpenVideoQuality = { showVideoQuality = true },
                 shuffleEnabled = shuffleEnabled,
                 repeatMode = repeatMode,
                 controlsLocked = controlsLocked,

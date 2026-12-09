@@ -75,7 +75,10 @@ import com.music.bitchord.sharedui.resources.video_quality_auto
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
+import com.music.bitchord.ui.melodic.MelodicNowPlayingIcons
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.HideSystemBars
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
@@ -219,6 +222,7 @@ internal fun FullscreenVideoPlayer(
     modifier: Modifier = Modifier,
 ) {
     HideSystemBars(true)
+    val melodicDark = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK
     val haptics = rememberHaptics()
     var controlsShown by remember { mutableStateOf(true) }
     var touches by remember { mutableIntStateOf(0) }
@@ -283,18 +287,55 @@ internal fun FullscreenVideoPlayer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VideoGlassCircleButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = null,
-                        onClick = onExitFullscreen,
-                        size = 40.dp,
-                        iconSize = 20.dp,
-                    )
+                    if (melodicDark) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onExitFullscreen,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onOpenQuality,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MelodicNowPlayingIcons.VideoQualityHd,
+                                contentDescription = stringResource(Res.string.video_quality),
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    } else {
+                        VideoGlassCircleButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = null,
+                            onClick = onExitFullscreen,
+                            size = 40.dp,
+                            iconSize = 20.dp,
+                        )
 
-                    VideoQualityBox(
-                        onClick = onOpenQuality,
-                        pillStyle = true,
-                    )
+                        VideoQualityBox(
+                            onClick = onOpenQuality,
+                            pillStyle = true,
+                        )
+                    }
                 }
 
                 // 2. Controles centrales estilo Apple Music (-10s, Play/Pause grande, +10s)
@@ -303,14 +344,36 @@ internal fun FullscreenVideoPlayer(
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    VideoGlassCircleButton(
-                        icon = Icons.Rounded.Replay10,
-                        contentDescription = null,
-                        onClick = onSeekBackward10,
-                        size = 52.dp,
-                        iconSize = 26.dp,
-                        enabled = seekEnabled,
-                    )
+                    if (melodicDark) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .graphicsLayer { alpha = if (seekEnabled) 1f else 0.42f }
+                                .clickable(
+                                    enabled = seekEnabled,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onSeekBackward10,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MelodicNowPlayingIcons.Replay10,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    } else {
+                        VideoGlassCircleButton(
+                            icon = Icons.Rounded.Replay10,
+                            contentDescription = null,
+                            onClick = onSeekBackward10,
+                            size = 52.dp,
+                            iconSize = 26.dp,
+                            enabled = seekEnabled,
+                        )
+                    }
 
                     val playInteraction = remember { MutableInteractionSource() }
                     val playPressed by playInteraction.collectIsPressedAsState()
@@ -330,7 +393,7 @@ internal fun FullscreenVideoPlayer(
                                 scaleX = playScale
                                 scaleY = playScale
                             }
-                            .appleMusicVideoGlass(CircleShape)
+                            .then(if (melodicDark) Modifier else Modifier.appleMusicVideoGlass(CircleShape))
                             .clickable(
                                 interactionSource = playInteraction,
                                 indication = null,
@@ -348,22 +411,49 @@ internal fun FullscreenVideoPlayer(
                             )
                         } else {
                             Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                imageVector = when {
+                                    isPlaying && melodicDark -> MelodicNowPlayingIcons.Pause
+                                    isPlaying -> Icons.Rounded.Pause
+                                    melodicDark -> MelodicNowPlayingIcons.Play
+                                    else -> Icons.Rounded.PlayArrow
+                                },
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(if (melodicDark) 38.dp else 36.dp),
                             )
                         }
                     }
 
-                    VideoGlassCircleButton(
-                        icon = Icons.Rounded.Forward10,
-                        contentDescription = null,
-                        onClick = onSeekForward10,
-                        size = 52.dp,
-                        iconSize = 26.dp,
-                        enabled = seekEnabled,
-                    )
+                    if (melodicDark) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .graphicsLayer { alpha = if (seekEnabled) 1f else 0.42f }
+                                .clickable(
+                                    enabled = seekEnabled,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onSeekForward10,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MelodicNowPlayingIcons.Forward10,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                    } else {
+                        VideoGlassCircleButton(
+                            icon = Icons.Rounded.Forward10,
+                            contentDescription = null,
+                            onClick = onSeekForward10,
+                            size = 52.dp,
+                            iconSize = 26.dp,
+                            enabled = seekEnabled,
+                        )
+                    }
                 }
 
                 // 3. Parte inferior: Artista arriba pequeño, Título abajo grande, Scrubber debajo
@@ -423,13 +513,16 @@ internal fun VideoCornerControls(
     onToggleFullscreen: () -> Unit,
     onOpenQuality: () -> Unit,
     modifier: Modifier = Modifier,
+    showQuality: Boolean = true,
 ) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VideoQualityBox(onClick = onOpenQuality, pillStyle = false)
+        if (showQuality) {
+            VideoQualityBox(onClick = onOpenQuality, pillStyle = false)
+        }
         Box(
             modifier = Modifier
                 .size(30.dp)
