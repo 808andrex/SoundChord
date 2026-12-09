@@ -104,6 +104,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -338,8 +340,7 @@ internal fun MelodicNowPlayingScreen(
 
     val p = lyricsProgress.value.coerceIn(0f, 1f)
     val q = queueProgress.coerceIn(0f, 1f)
-    val artworkAlpha = if (isVideoMode) 0f else ((1f - p / 0.15f).coerceIn(0f, 1f) * (1f - q))
-    val scrimAlpha = if (isVideoMode) 0f else ((1f - p * 1.4f).coerceIn(0f, 1f) * (1f - q))
+    val gradientAlpha = if (fullScreenArtwork) (1f - p * 1.4f).coerceIn(0f, 1f) else 0f
 
     val haptics = rememberHaptics()
     val artistCreditItems = remember(song.artist, song.artists, song.artistId, radioTrackTitle) {
@@ -364,6 +365,9 @@ internal fun MelodicNowPlayingScreen(
                     Brush.verticalGradient(
                         colors = listOf(palette.background, Color(0xFF121212)),
                     )
+                } else if (fullScreenArtwork) {
+                    // Match the image's fade endpoint so its lower edge cannot form a seam.
+                    SolidColor(deepBottom)
                 } else {
                     Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -376,44 +380,6 @@ internal fun MelodicNowPlayingScreen(
             ),
         )
 
-        // Top-half artwork (~50% height) with deep vertical fade into the dark tinted lower half.
-        if (artworkAlpha > 0.005f || scrimAlpha > 0.005f) {
-            Box(Modifier.fillMaxSize()) {
-                if (!spotifyArtworkMode && artworkAlpha > 0.005f) {
-                    AsyncImage(
-                        model = artworkUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.50f)
-                            .graphicsLayer { alpha = artworkAlpha },
-                    )
-                }
-                if (!spotifyArtworkMode && scrimAlpha > 0.005f) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = scrimAlpha }
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.00f to Color.Black.copy(alpha = 0.28f),
-                                        0.14f to Color.Transparent,
-                                        0.28f to Color.Transparent,
-                                        0.40f to tintedDark.copy(alpha = 0.65f),
-                                        0.48f to tintedDark.copy(alpha = 0.94f),
-                                        0.52f to tintedDark,
-                                        1.00f to deepBottom,
-                                    ),
-                                ),
-                            ),
-                    )
-                }
-            }
-        }
-
         Column(
             Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
@@ -425,12 +391,29 @@ internal fun MelodicNowPlayingScreen(
                 val dragDistancePx = (containerHeightPx * 0.58f).coerceAtLeast(1f)
                 val queueSlidePx = with(density) { 90.dp.toPx() }
                 val lyricsSlidePx = with(density) { 60.dp.toPx() }
-                val coverBaseDp = 192.dp
-                val coverBasePx = with(density) { coverBaseDp.toPx() }.coerceAtLeast(1f)
                 val coverTargetSizePx = with(density) { 48.dp.toPx() }
+                val coverStartWidthDp = if (fullScreenArtwork) maxWidth else maxWidth - 48.dp
+                val coverStartHeightDp = if (fullScreenArtwork) maxHeight * 0.58f else maxWidth - 48.dp
+                val coverStartXDp = if (fullScreenArtwork) 0.dp else 24.dp
+                val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+                val coverStartWidthPx = with(density) { coverStartWidthDp.toPx() }
+                val coverStartHeightPx = with(density) { coverStartHeightDp.toPx() }
                 val coverTargetXPx = with(density) { 20.dp.toPx() }
                 val coverTargetYPx = with(density) { 8.dp.toPx() }
-                val coverStartHeightPx = containerHeightPx * 0.46f
+                val startCoverXPx = with(density) { coverStartXDp.toPx() }
+                var squareArtworkTopPx by remember { mutableFloatStateOf(with(density) { 60.dp.toPx() }) }
+                val startCoverYPx = if (fullScreenArtwork) {
+                    with(density) { -statusBarHeight.toPx() }
+                } else {
+                    squareArtworkTopPx
+                }
+                val currentCoverXPx = startCoverXPx + (coverTargetXPx - startCoverXPx) * p
+                val currentCoverYPx = startCoverYPx + (coverTargetYPx - startCoverYPx) * p
+                val currentCoverWidthPx = coverStartWidthPx + (coverTargetSizePx - coverStartWidthPx) * p
+                val currentCoverHeightPx = coverStartHeightPx + (coverTargetSizePx - coverStartHeightPx) * p
+                val currentCoverWidthDp = with(density) { currentCoverWidthPx.toDp() }
+                val currentCoverHeightDp = with(density) { currentCoverHeightPx.toDp() }
+                val currentCoverCorner = lerpDp(if (fullScreenArtwork) 0.dp else 14.dp, 10.dp, p)
 
                 fun settleLyricsDrag(velocityNorm: Float) {
                     val projected = lyricsProgress.value + velocityNorm * MelodicReleaseProjectionSec
@@ -459,7 +442,7 @@ internal fun MelodicNowPlayingScreen(
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .zIndex(0f)
+                            .zIndex(if (p < 0.3f) 3f else 0f)
                             .padding(horizontal = 24.dp)
                             .graphicsLayer {
                                 alpha = mainAlpha
@@ -597,19 +580,12 @@ internal fun MelodicNowPlayingScreen(
                                     Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
-                                        .padding(top = 18.dp, bottom = 22.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    AsyncImage(
-                                        model = artworkUrl,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(1f)
-                                            .clip(RoundedCornerShape(14.dp)),
-                                    )
-                                }
+                                        .padding(top = 18.dp, bottom = 22.dp)
+                                        .onGloballyPositioned { coordinates ->
+                                            squareArtworkTopPx = coordinates.positionInParent().y +
+                                                (coordinates.size.height - coverStartHeightPx) / 2f
+                                        },
+                                )
                             } else {
                                 Spacer(Modifier.weight(1f))
                             }
@@ -951,34 +927,41 @@ internal fun MelodicNowPlayingScreen(
                         }
                     }
 
-                    // 3. Morphing cover artwork (pure graphicsLayer with scale-compensated corner radius)
-                    if (p > 0.005f) {
-                        val coverAlpha = (if (isVideoMode) ((p - 0.2f) / 0.5f).coerceIn(0f, 1f) else 1f) * (1f - q)
-                        val startScaleX = containerWidthPx / coverBasePx
-                        val startScaleY = coverStartHeightPx / coverBasePx
-                        val endScale = coverTargetSizePx / coverBasePx
-                        val curScaleX = startScaleX + (endScale - startScaleX) * p
-                        val curScaleY = startScaleY + (endScale - startScaleY) * p
-                        val minScale = minOf(curScaleX, curScaleY).coerceAtLeast(0.01f)
-                        val compensatedCornerDp = ((10f * p) / minScale).dp
-                        AsyncImage(
-                            model = artworkUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
+                    // One image owns both the player artwork and the Lyrics thumbnail.
+                    if (!isVideoMode && q < 0.995f) {
+                        Box(
                             modifier = Modifier
-                                .size(coverBaseDp)
+                                .offset {
+                                    IntOffset(currentCoverXPx.roundToInt(), currentCoverYPx.roundToInt())
+                                }
+                                .size(width = currentCoverWidthDp, height = currentCoverHeightDp)
+                                .clip(RoundedCornerShape(currentCoverCorner))
                                 .zIndex(2f)
-                                .graphicsLayer {
-                                    transformOrigin = TransformOrigin(0f, 0f)
-                                    translationX = coverTargetXPx * p
-                                    translationY = coverTargetYPx * p
-                                    scaleX = curScaleX
-                                    scaleY = curScaleY
-                                    shape = RoundedCornerShape(compensatedCornerDp)
-                                    clip = true
-                                    alpha = coverAlpha
-                                },
-                        )
+                                .graphicsLayer { alpha = 1f - q },
+                        ) {
+                            AsyncImage(
+                                model = artworkUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (fullScreenArtwork && gradientAlpha > 0f) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = gradientAlpha }
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colorStops = arrayOf(
+                                                    0.42f to Color.Transparent,
+                                                    0.90f to deepBottom,
+                                                    1f to deepBottom,
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }
+                        }
                     }
 
                     // 4. Queue layer (smooth slide-up + fade with queueProgress 0f..1f)
