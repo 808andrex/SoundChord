@@ -666,7 +666,6 @@ internal fun MelodicNowPlayingScreen(
                             }
 
                             Spacer(Modifier.height(14.dp))
-                            lyricsPreview?.invoke()
                             scrubber()
                             Spacer(Modifier.height(14.dp))
 
@@ -1042,33 +1041,75 @@ internal fun MelodicNowPlayingScreen(
                     }
             }
 
-            // Fixed 3-option bottom bar across Main Player, Lyrics, and Queue.
+            // Compact player actions across Main Player, Lyrics, and Queue.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MelodicBottomAction(
-                    icon = MelodicNowPlayingIcons.Lyrics,
-                    label = stringResource(Res.string.open_lyrics),
-                    selected = activePane == MelodicPlayerPane.LYRICS,
-                    onClick = onOpenLyrics,
-                    modifier = Modifier.weight(1f),
-                )
                 MelodicBottomAction(
                     icon = MelodicNowPlayingIcons.Connect,
                     label = stringResource(Res.string.connect),
                     selected = false,
                     onClick = onOpenOutput,
                     onLongClick = if (inListenTogetherParty) onOpenPartyMembers else onListenTogether,
-                    modifier = Modifier.weight(1f),
                 )
-                MelodicBottomAction(
-                    icon = MelodicNowPlayingIcons.Queue,
-                    label = stringResource(Res.string.queue),
-                    selected = activePane == MelodicPlayerPane.QUEUE,
-                    onClick = onOpenQueue,
-                    modifier = Modifier.weight(1f),
-                )
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    MelodicBottomAction(
+                        icon = MelodicNowPlayingIcons.Lyrics,
+                        label = stringResource(Res.string.open_lyrics),
+                        selected = activePane == MelodicPlayerPane.LYRICS,
+                        onClick = onOpenLyrics,
+                    )
+                    MelodicBottomAction(
+                        icon = MelodicNowPlayingIcons.Queue,
+                        label = stringResource(Res.string.queue),
+                        selected = activePane == MelodicPlayerPane.QUEUE,
+                        onClick = onOpenQueue,
+                    )
+                }
+            }
+
+            if (p <= 0.5f && q <= 0.5f) {
+                lyricsPreview?.let { preview ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 14.dp, bottomEnd = 14.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = 0.10f),
+                                RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 14.dp, bottomEnd = 14.dp),
+                            )
+                            .clickable(role = Role.Button, onClick = onOpenLyrics)
+                            .pointerInput(onOpenLyrics) {
+                                var dragDistance = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragDistance = 0f },
+                                    onVerticalDrag = { change, amount ->
+                                        dragDistance += amount
+                                        if (amount < 0f) change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (dragDistance < -32f) onOpenLyrics()
+                                    },
+                                )
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        val lyricCardStyle = MaterialTheme.typography.copy(
+                            titleMedium = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        )
+                        MaterialTheme(typography = lyricCardStyle) {
+                            preview()
+                        }
+                    }
+                }
             }
         }
     }
@@ -2040,11 +2081,11 @@ private fun MelodicBottomAction(
     modifier: Modifier = Modifier,
 ) {
     val contentTint by animateColorAsState(
-        targetValue = MelodicInk.copy(alpha = if (selected) 1f else 0.56f),
+        targetValue = MelodicInk.copy(alpha = if (selected) 1f else 0.72f),
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "melodicBottomTabTint",
     )
-    Column(
+    Box(
         modifier = (if (onLongClick == null) {
             modifier.clickable(role = Role.Button, onClick = onClick)
         } else {
@@ -2054,18 +2095,10 @@ private fun MelodicBottomAction(
                 onLongClickLabel = stringResource(Res.string.listen_together_open),
                 onLongClick = onLongClick,
             )
-        }).padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        }).size(40.dp).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = contentTint, modifier = Modifier.size(24.dp))
-        Text(
-            text = label,
-            color = contentTint,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-        )
+        Icon(icon, contentDescription = null, tint = contentTint, modifier = Modifier.size(21.dp))
     }
 }
 
