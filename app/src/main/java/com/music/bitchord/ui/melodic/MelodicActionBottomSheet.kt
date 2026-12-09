@@ -1,47 +1,78 @@
 package com.music.bitchord.ui.melodic
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import android.view.WindowManager
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private val SheetBackground = Color(0xFF121214)
 private val ActionCardBackground = Color(0xFF1C1C1F)
+private val MenuEasing = CubicBezierEasing(0.57f, 0.53f, 0f, 1f)
+private const val MenuAnimMillis = 440
+private const val InitialDetentFraction = 0.67f
+private const val FlingThresholdDp = 1000f
+private const val FastDismissThresholdDp = 1800f
+private const val DismissDragPastRestDp = 48f
 
 /** Modal action sheet used only by the Melodic Dark visual style. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MelodicActionBottomSheet(
     title: String,
@@ -54,68 +85,255 @@ fun MelodicActionBottomSheet(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        modifier = modifier,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = SheetBackground,
-        dragHandle = {
-            Box(
-                Modifier.padding(top = 12.dp, bottom = 12.dp).size(width = 40.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.25f)),
-            )
-        },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
-                )
-                Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-                    Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(subtitle, color = Color(0xFF9E9EA4), fontSize = 13.5.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val view = LocalView.current
+            androidx.compose.runtime.SideEffect {
+                val window = (view.parent as? DialogWindowProvider)?.window
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window?.setDimAmount(0f)
+            }
+            val density = LocalDensity.current
+            val scope = rememberCoroutineScope()
+            val fullHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+            val restingOffsetPx = remember(fullHeightPx) {
+                (fullHeightPx - fullHeightPx * InitialDetentFraction).coerceIn(0f, fullHeightPx)
+            }
+            val flingThresholdPx = with(density) { FlingThresholdDp.dp.toPx() }
+            val fastDismissThresholdPx = with(density) { FastDismissThresholdDp.dp.toPx() }
+            val dismissDragPastRestPx = with(density) { DismissDragPastRestDp.dp.toPx() }
+
+            val offsetAnim = remember { Animatable(fullHeightPx) }
+            var dragVelocityY by remember { mutableFloatStateOf(0f) }
+
+            fun settleWithVelocity(velocityY: Float) {
+                val current = offsetAnim.value
+                val target = when {
+                    velocityY > flingThresholdPx ->
+                        if (current > restingOffsetPx + dismissDragPastRestPx ||
+                            (velocityY > fastDismissThresholdPx && current >= restingOffsetPx * 0.9f)
+                        ) {
+                            fullHeightPx
+                        } else {
+                            restingOffsetPx
+                        }
+                    velocityY < -flingThresholdPx -> 0f
+                    else -> listOf(0f, restingOffsetPx, fullHeightPx).minBy { abs(it - current) }
                 }
-                androidx.compose.material3.IconButton(onClick = onToggleLike) {
-                    Text(if (liked) "♥" else "♡", color = if (liked) Color.Red else Color.White, fontSize = 28.sp)
+                val isDismiss = target >= fullHeightPx - 1f
+                val duration = if (isDismiss) {
+                    (((fullHeightPx - current).coerceAtLeast(0f) / fullHeightPx) * MenuAnimMillis)
+                        .toInt().coerceIn(80, 260)
+                } else {
+                    MenuAnimMillis
+                }
+                scope.launch {
+                    offsetAnim.animateTo(
+                        targetValue = target,
+                        animationSpec = tween(duration, easing = MenuEasing),
+                    )
+                    if (isDismiss) {
+                        onDismiss()
+                    }
                 }
             }
-            if (featuredActions.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    featuredActions.chunked(2).forEach { rowActions ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            rowActions.forEach { action ->
-                                Column(
-                                    Modifier.weight(1f).height(94.dp).clip(RoundedCornerShape(18.dp))
-                                        .background(ActionCardBackground)
-                                        .clickable(onClick = action.onClick),
-                                    verticalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Icon(action.icon, null, tint = Color.White, modifier = Modifier.padding(start = 24.dp, top = 22.dp).size(24.dp))
-                                    Text(action.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(start = 16.dp, end = 12.dp, bottom = 16.dp))
-                                }
+
+            fun animateDismiss() {
+                val current = offsetAnim.value
+                val duration = (((fullHeightPx - current).coerceAtLeast(0f) / fullHeightPx) * MenuAnimMillis)
+                    .toInt().coerceIn(80, 260)
+                scope.launch {
+                    offsetAnim.animateTo(
+                        targetValue = fullHeightPx,
+                        animationSpec = tween(duration, easing = MenuEasing),
+                    )
+                    onDismiss()
+                }
+            }
+
+            LaunchedEffect(restingOffsetPx) {
+                offsetAnim.animateTo(
+                    targetValue = restingOffsetPx,
+                    animationSpec = tween(MenuAnimMillis, easing = MenuEasing),
+                )
+            }
+
+            BackHandler { animateDismiss() }
+
+            val nestedScrollConnection = remember(fullHeightPx, restingOffsetPx) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (available.y < 0f && offsetAnim.value > 0f) {
+                            val take = (-available.y).coerceAtMost(offsetAnim.value)
+                            scope.launch { offsetAnim.snapTo((offsetAnim.value - take).coerceAtLeast(0f)) }
+                            return Offset(0f, -take)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource,
+                    ): Offset {
+                        if (available.y > 0f) {
+                            scope.launch {
+                                offsetAnim.snapTo((offsetAnim.value + available.y).coerceAtMost(fullHeightPx))
                             }
-                            if (rowActions.size == 1) {
-                                Box(Modifier.weight(1f))
+                            return available
+                        }
+                        return Offset.Zero
+                    }
+
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        if (offsetAnim.value > 0f) {
+                            settleWithVelocity(available.y)
+                            return available
+                        }
+                        return Velocity.Zero
+                    }
+                }
+            }
+
+            val scrimAlpha = (1f - (offsetAnim.value / fullHeightPx)).coerceIn(0f, 1f) * 0.56f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = ::animateDismiss,
+                    ),
+            )
+
+            Column(
+                modifier = modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxSize()
+                    .graphicsLayer { translationY = offsetAnim.value }
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(SheetBackground)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .nestedScroll(nestedScrollConnection)
+                    .navigationBarsPadding(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(fullHeightPx, restingOffsetPx) {
+                            detectVerticalDragGestures(
+                                onDragStart = { dragVelocityY = 0f },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    dragVelocityY = dragAmount * 60f
+                                    scope.launch {
+                                        offsetAnim.snapTo((offsetAnim.value + dragAmount).coerceIn(0f, fullHeightPx))
+                                    }
+                                },
+                                onDragEnd = { settleWithVelocity(dragVelocityY) },
+                                onDragCancel = { settleWithVelocity(0f) },
+                            )
+                        }
+                        .padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 12.dp)
+                            .size(width = 40.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.25f)),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(
+                            model = artworkUrl,
+                            contentDescription = null,
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
+                        )
+                        Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
+                            Text(
+                                title,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                subtitle,
+                                color = Color(0xFF9E9EA4),
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        androidx.compose.material3.IconButton(onClick = onToggleLike) {
+                            Text(if (liked) "♥" else "♡", color = if (liked) Color.Red else Color.White, fontSize = 28.sp)
+                        }
+                    }
+                    if (featuredActions.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            featuredActions.chunked(2).forEach { rowActions ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    rowActions.forEach { action ->
+                                        Column(
+                                            Modifier.weight(1f).height(94.dp).clip(RoundedCornerShape(18.dp))
+                                                .background(ActionCardBackground)
+                                                .clickable(onClick = action.onClick),
+                                            verticalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Icon(
+                                                action.icon,
+                                                null,
+                                                tint = Color.White,
+                                                modifier = Modifier.padding(start = 24.dp, top = 22.dp).size(24.dp),
+                                            )
+                                            Text(
+                                                action.label,
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 16.dp, end = 12.dp, bottom = 16.dp),
+                                            )
+                                        }
+                                    }
+                                    if (rowActions.size == 1) {
+                                        Box(Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 14.dp, bottom = 24.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content,
+                )
             }
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = content,
-            )
         }
     }
 }

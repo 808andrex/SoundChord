@@ -2,9 +2,12 @@ package com.music.bitchord.ui.melodic
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,11 +17,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -64,8 +71,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -87,8 +96,13 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -103,8 +117,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.lyrics.LyricAlignment
@@ -169,6 +186,7 @@ import com.music.bitchord.ui.player.voiceStyle
 import com.music.bitchord.ui.player.withoutBracketPunctuation
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -178,6 +196,17 @@ private val MelodicActionFill = Color.White.copy(alpha = 0.08f)
 private val MelodicControlFill = Color.White.copy(alpha = 0.10f)
 private val MelodicMiniActionFill = Color.White.copy(alpha = 0.10f)
 private val MelodicCollapseFill = Color.White.copy(alpha = 0.22f)
+
+private val MelodicLyricsOpenSpring =
+    spring<Float>(dampingRatio = 0.92f, stiffness = 260f, visibilityThreshold = 0.0005f)
+private val MelodicLyricsCloseSpring =
+    spring<Float>(dampingRatio = 0.92f, stiffness = 260f, visibilityThreshold = 0.0005f)
+private val MelodicQueueSpring =
+    spring<Float>(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.0005f)
+private const val MelodicFlingDecides = 1.4f
+private const val MelodicReleaseProjectionSec = 0.14f
+private const val MelodicOpenThreshold = 0.38f
+private const val MelodicMaxCarriedVelocity = 4.5f
 
 private enum class MelodicPlayerPane { MAIN, LYRICS, QUEUE }
 
@@ -285,11 +314,31 @@ internal fun MelodicNowPlayingScreen(
         queueOpen -> MelodicPlayerPane.QUEUE
         else -> MelodicPlayerPane.MAIN
     }
-    val artworkAlpha by animateFloatAsState(
-        targetValue = if (activePane == MelodicPlayerPane.MAIN && !isVideoMode) 1f else 0f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
-        label = "melodicTopArtworkAlpha",
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val lyricsProgress = remember { Animatable(if (lyricsOpen && !queueOpen) 1f else 0f) }
+    val queueProgress by animateFloatAsState(
+        targetValue = if (queueOpen) 1f else 0f,
+        animationSpec = MelodicQueueSpring,
+        label = "melodicQueueProgress",
     )
+    var isDraggingLyrics by remember { mutableStateOf(false) }
+
+    LaunchedEffect(lyricsOpen, queueOpen) {
+        if (isDraggingLyrics) return@LaunchedEffect
+        val target = if (lyricsOpen && !queueOpen) 1f else 0f
+        if (abs(lyricsProgress.value - target) > 0.001f) {
+            lyricsProgress.animateTo(
+                targetValue = target,
+                animationSpec = if (target > 0.5f) MelodicLyricsOpenSpring else MelodicLyricsCloseSpring,
+            )
+        }
+    }
+
+    val p = lyricsProgress.value.coerceIn(0f, 1f)
+    val q = queueProgress.coerceIn(0f, 1f)
+    val artworkAlpha = if (isVideoMode) 0f else ((1f - p / 0.15f).coerceIn(0f, 1f) * (1f - q))
+    val scrimAlpha = if (isVideoMode) 0f else ((1f - p * 1.4f).coerceIn(0f, 1f) * (1f - q))
 
     val haptics = rememberHaptics()
     val artistCreditItems = remember(song.artist, song.artists, song.artistId, radioTrackTitle) {
@@ -319,31 +368,40 @@ internal fun MelodicNowPlayingScreen(
         )
 
         // Top-half artwork (~50% height) with deep vertical fade into the dark tinted lower half.
-        if (artworkAlpha > 0.005f) {
-            Box(
-                Modifier.fillMaxSize().graphicsLayer { alpha = artworkAlpha },
-            ) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.50f),
-                )
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.00f to Color.Black.copy(alpha = 0.28f),
-                                0.14f to Color.Transparent,
-                                0.28f to Color.Transparent,
-                                0.40f to tintedDark.copy(alpha = 0.65f),
-                                0.48f to tintedDark.copy(alpha = 0.94f),
-                                0.52f to tintedDark,
-                                1.00f to deepBottom,
+        if (artworkAlpha > 0.005f || scrimAlpha > 0.005f) {
+            Box(Modifier.fillMaxSize()) {
+                if (artworkAlpha > 0.005f) {
+                    AsyncImage(
+                        model = artworkUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.50f)
+                            .graphicsLayer { alpha = artworkAlpha },
+                    )
+                }
+                if (scrimAlpha > 0.005f) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = scrimAlpha }
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.00f to Color.Black.copy(alpha = 0.28f),
+                                        0.14f to Color.Transparent,
+                                        0.28f to Color.Transparent,
+                                        0.40f to tintedDark.copy(alpha = 0.65f),
+                                        0.48f to tintedDark.copy(alpha = 0.94f),
+                                        0.52f to tintedDark,
+                                        1.00f to deepBottom,
+                                    ),
+                                ),
                             ),
-                        ),
-                    ),
-                )
+                    )
+                }
             }
         }
 
@@ -352,347 +410,626 @@ internal fun MelodicNowPlayingScreen(
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding(),
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                AnimatedContent(
-                    targetState = activePane,
-                    transitionSpec = {
-                        fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(160, easing = FastOutSlowInEasing))
-                    },
-                    label = "melodicPlayerPane",
-                ) { pane ->
-                    when (pane) {
-                        MelodicPlayerPane.MAIN -> {
-                            Column(
-                                Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                                horizontalAlignment = Alignment.Start,
-                            ) {
-                                Box(
-                                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                                ) {
-                                    val minimizeDescription = stringResource(Res.string.minimize_player)
-                                    Box(
-                                        Modifier.align(Alignment.CenterStart)
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.28f))
-                                            .clickable(role = Role.Button, onClick = onDismiss)
-                                            .semantics { contentDescription = minimizeDescription },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = null,
-                                            tint = MelodicInk,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                    Box(
-                                        Modifier.align(Alignment.Center)
-                                            .size(width = 36.dp, height = 4.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(Color.White.copy(alpha = 0.34f)),
-                                    )
-                                }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val containerHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+                val dragDistancePx = (containerHeightPx * 0.58f).coerceAtLeast(1f)
+                val queueSlidePx = with(density) { 90.dp.toPx() }
+                val lyricsSlidePx = with(density) { 60.dp.toPx() }
+                val coverBaseDp = 192.dp
+                val coverBasePx = with(density) { coverBaseDp.toPx() }.coerceAtLeast(1f)
+                val coverTargetSizePx = with(density) { 48.dp.toPx() }
+                val coverTargetXPx = with(density) { 20.dp.toPx() }
+                val coverTargetYPx = with(density) { 8.dp.toPx() }
+                val coverStartHeightPx = containerHeightPx * 0.46f
 
-                                if (isVideoMode) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .padding(vertical = 12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .aspectRatio(16f / 9f)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(Color.Black),
-                                        ) {
-                                            if (!videoRendered) {
-                                                VideoLoadingBackdrop(Modifier.fillMaxSize())
+                fun settleLyricsDrag(velocityNorm: Float) {
+                    val projected = lyricsProgress.value + velocityNorm * MelodicReleaseProjectionSec
+                    val shouldOpen = if (abs(velocityNorm) > MelodicFlingDecides) {
+                        velocityNorm > 0f
+                    } else {
+                        projected > MelodicOpenThreshold
+                    }
+                    isDraggingLyrics = false
+                    if (shouldOpen != lyricsOpen) {
+                        if (shouldOpen) onOpenLyrics() else onCloseSubView()
+                    }
+                    scope.launch {
+                        lyricsProgress.animateTo(
+                            targetValue = if (shouldOpen) 1f else 0f,
+                            animationSpec = if (shouldOpen) MelodicLyricsOpenSpring else MelodicLyricsCloseSpring,
+                            initialVelocity = velocityNorm.coerceIn(-MelodicMaxCarriedVelocity, MelodicMaxCarriedVelocity),
+                        )
+                    }
+                }
+
+                // 1. Main Player layer (fades out for Lyrics; contracts & fades for Queue)
+                if (p < 0.995f && q < 0.995f) {
+                    val mainAlpha = (1f - p / 0.45f).coerceIn(0f, 1f) * (1f - q)
+                    val mainScale = 1f - 0.06f * q
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(0f)
+                            .padding(horizontal = 24.dp)
+                            .graphicsLayer {
+                                alpha = mainAlpha
+                                scaleX = mainScale
+                                scaleY = mainScale
+                                translationY = -p * 48f
+                            }
+                            .pointerInput(dragDistancePx, queueOpen, lyricsOpen) {
+                                if (queueOpen) return@pointerInput
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var totalDx = 0f
+                                    var totalDy = 0f
+                                    var draggingLyrics = false
+                                    val tracker = VelocityTracker()
+                                    tracker.addPointerInputChange(down)
+
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            if (draggingLyrics) {
+                                                val vy = tracker.calculateVelocity().y
+                                                settleLyricsDrag(-vy / dragDistancePx)
                                             }
-                                            MusicVideoSurface(
-                                                videoId = song.videoId,
-                                                fit = true,
-                                                onRenderedChanged = onVideoRenderedChanged,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(8.dp)
-                                                    .size(34.dp)
-                                                    .clickable(
-                                                        interactionSource = remember { MutableInteractionSource() },
-                                                        indication = null,
-                                                        onClick = onEnterFullscreen,
-                                                    ),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(
-                                                    imageVector = MelodicNowPlayingIcons.Fullscreen,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(22.dp),
+                                            break
+                                        }
+                                        val delta = change.positionChange()
+                                        totalDx += delta.x
+                                        totalDy += delta.y
+
+                                        if (!draggingLyrics) {
+                                            if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
+                                                break
+                                            }
+                                            if (abs(totalDy) > touchSlop) {
+                                                // Swipe down while on main player: never consume, let PlayerSheetContainer minimize
+                                                if (totalDy > 0f && lyricsProgress.value <= 0.02f && !lyricsOpen) {
+                                                    break
+                                                }
+                                                draggingLyrics = true
+                                                isDraggingLyrics = true
+                                            }
+                                        }
+
+                                        if (draggingLyrics) {
+                                            change.consume()
+                                            tracker.addPointerInputChange(change)
+                                            scope.launch {
+                                                lyricsProgress.snapTo(
+                                                    (lyricsProgress.value - delta.y / dragDistancePx).coerceIn(0f, 1f),
                                                 )
                                             }
                                         }
                                     }
-                                } else {
-                                    Spacer(Modifier.weight(1f))
                                 }
+                            },
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 6.dp),
+                            ) {
+                                val minimizeDescription = stringResource(Res.string.minimize_player)
+                                Box(
+                                    Modifier.align(Alignment.CenterStart)
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.28f))
+                                        .clickable(role = Role.Button, onClick = onDismiss)
+                                        .semantics { contentDescription = minimizeDescription },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MelodicInk,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                Box(
+                                    Modifier.align(Alignment.Center)
+                                        .size(width = 36.dp, height = 4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(Color.White.copy(alpha = 0.34f)),
+                                )
+                            }
 
+                            if (isVideoMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .aspectRatio(16f / 9f)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Color.Black),
+                                    ) {
+                                        if (!videoRendered) {
+                                            VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                        }
+                                        MusicVideoSurface(
+                                            videoId = song.videoId,
+                                            fit = true,
+                                            onRenderedChanged = onVideoRenderedChanged,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp)
+                                                .size(34.dp)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onEnterFullscreen,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = MelodicNowPlayingIcons.Fullscreen,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+
+                            Text(
+                                text = song.title,
+                                color = MelodicInk,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
+                            )
+                            ArtistCreditsMarquee(
+                                text = artistName,
+                                credits = artistCreditItems,
+                                style = TextStyle(fontSize = 15.sp),
+                                color = Color.White.copy(alpha = 0.72f),
+                                onOpenArtist = onOpenArtist,
+                                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                            )
+                            originText?.let { origin ->
+                                PlaybackOriginCaption(
+                                    text = origin,
+                                    onClick = onOpenPlaybackSource,
+                                    textAlign = TextAlign.Start,
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MelodicRoundAction(
+                                    icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    description = stringResource(Res.string.like),
+                                    tint = if (likeStatus == LikeStatus.LIKE) Color(0xFFFF453A) else MelodicInk,
+                                    onClick = {
+                                        haptics.play(if (likeStatus == LikeStatus.LIKE) Haptic.ToggleOff else Haptic.ToggleOn)
+                                        onToggleLike()
+                                    },
+                                )
+                                MelodicRoundAction(
+                                    icon = MelodicNowPlayingIcons.AddToPlaylist,
+                                    description = stringResource(Res.string.melodic_save_to_library),
+                                    onClick = {
+                                        haptics.play(Haptic.Tap)
+                                        onSaveToLibrary()
+                                    },
+                                )
+                                MelodicRoundAction(
+                                    icon = MelodicNowPlayingIcons.Share,
+                                    description = stringResource(Res.string.share),
+                                    onClick = onShare,
+                                )
+                                if (isVideoMode) {
+                                    MelodicRoundAction(
+                                        icon = MelodicNowPlayingIcons.VideoQualityHd,
+                                        description = stringResource(Res.string.video_quality),
+                                        onClick = onOpenVideoQuality,
+                                    )
+                                } else {
+                                    MelodicRoundAction(
+                                        icon = if (downloaded) Icons.Rounded.Check else MelodicNowPlayingIcons.Download,
+                                        description = stringResource(if (downloaded) Res.string.downloaded else Res.string.queue_download),
+                                        onClick = onDownload,
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                MelodicRoundAction(
+                                    icon = Icons.Rounded.MoreVert,
+                                    description = stringResource(Res.string.melodic_more_options),
+                                    onClick = onOpenMenu,
+                                )
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+                            lyricsPreview?.invoke()
+                            scrubber()
+                            Spacer(Modifier.height(14.dp))
+
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MelodicModeButton(
+                                    icon = MelodicNowPlayingIcons.Shuffle,
+                                    description = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
+                                    active = shuffleEnabled,
+                                    onClick = {
+                                        if (controlsLocked) onBlockedControl()
+                                        else {
+                                            haptics.play(if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn)
+                                            onToggleShuffle()
+                                        }
+                                    },
+                                )
+                                MelodicTransportButton(
+                                    icon = MelodicNowPlayingIcons.SkipPrevious,
+                                    description = stringResource(Res.string.widget_previous),
+                                    size = 52.dp,
+                                    iconSize = 28.dp,
+                                    enabled = previousEnabled,
+                                    blocked = controlsLocked,
+                                    onBlockedControl = onBlockedControl,
+                                    onClick = { haptics.play(Haptic.SkipPrevious); onPrevious() },
+                                )
+                                MelodicTransportButton(
+                                    icon = if (isPlaying) MelodicNowPlayingIcons.Pause else MelodicNowPlayingIcons.Play,
+                                    description = playPauseDescription,
+                                    size = 66.dp,
+                                    iconSize = 36.dp,
+                                    enabled = !isLoading,
+                                    blocked = controlsLocked,
+                                    onBlockedControl = onBlockedControl,
+                                    onClick = { haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume); onPlayPause() },
+                                    loading = isLoading,
+                                )
+                                MelodicTransportButton(
+                                    icon = MelodicNowPlayingIcons.SkipNext,
+                                    description = stringResource(Res.string.widget_next),
+                                    size = 52.dp,
+                                    iconSize = 28.dp,
+                                    enabled = nextEnabled,
+                                    blocked = controlsLocked,
+                                    onBlockedControl = onBlockedControl,
+                                    onClick = { haptics.play(Haptic.SkipNext); onNext() },
+                                )
+                                MelodicModeButton(
+                                    icon = when (repeatMode) {
+                                        RepeatModes.ONE -> MelodicNowPlayingIcons.RepeatOne
+                                        RepeatModes.ALL -> MelodicNowPlayingIcons.RepeatAll
+                                        else -> MelodicNowPlayingIcons.RepeatOff
+                                    },
+                                    description = repeatDescription,
+                                    active = repeatMode != RepeatModes.OFF,
+                                    onClick = {
+                                        if (controlsLocked) onBlockedControl()
+                                        else {
+                                            haptics.play(Haptic.Select)
+                                            onCycleRepeat()
+                                        }
+                                    },
+                                )
+                            }
+
+                            volume?.let {
+                                Spacer(Modifier.height(14.dp))
+                                it()
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
+
+                    // 2. Lyrics layer (always pre-composed at activeLineIndex; pure graphicsLayer)
+                    val lyricsNestedScroll = remember(dragDistancePx) {
+                        object : NestedScrollConnection {
+                            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                                if (available.y < 0f && lyricsProgress.value < 1f && !queueOpen) {
+                                    val next = (lyricsProgress.value - available.y / dragDistancePx).coerceIn(0f, 1f)
+                                    scope.launch { lyricsProgress.snapTo(next) }
+                                    return available
+                                }
+                                return Offset.Zero
+                            }
+
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                if (available.y > 0f && source == NestedScrollSource.UserInput && !queueOpen && lyricsProgress.value > 0f) {
+                                    isDraggingLyrics = true
+                                    val next = (lyricsProgress.value - available.y / dragDistancePx).coerceIn(0f, 1f)
+                                    scope.launch { lyricsProgress.snapTo(next) }
+                                    return available
+                                }
+                                return Offset.Zero
+                            }
+
+                            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                                if (isDraggingLyrics && !queueOpen) {
+                                    settleLyricsDrag(-available.y / dragDistancePx)
+                                    return available
+                                }
+                                return Velocity.Zero
+                            }
+                        }
+                    }
+
+                    val lyricsLayerVisible = p > 0.005f || lyricsOpen
+                    val lyricsContentAlpha = ((p - 0.15f) / 0.85f).coerceIn(0f, 1f) * (1f - q)
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(if (lyricsLayerVisible) 1f else -1f)
+                            .graphicsLayer {
+                                alpha = if (lyricsLayerVisible) 1f else 0f
+                            }
+                            .then(if (lyricsLayerVisible) Modifier.nestedScroll(lyricsNestedScroll) else Modifier),
+                    ) {
+                        // Morphing Header: 48dp thumbnail slot + title/artist + collapse button
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                                .then(
+                                    if (p > 0.5f && !queueOpen) {
+                                        Modifier.pointerInput(dragDistancePx) {
+                                            val tracker = VelocityTracker()
+                                            detectVerticalDragGestures(
+                                                onDragStart = {
+                                                    tracker.resetTracking()
+                                                    isDraggingLyrics = true
+                                                },
+                                                onVerticalDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    tracker.addPointerInputChange(change)
+                                                    scope.launch {
+                                                        lyricsProgress.snapTo(
+                                                            (lyricsProgress.value - dragAmount / dragDistancePx).coerceIn(0f, 1f),
+                                                        )
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    val vy = tracker.calculateVelocity().y
+                                                    settleLyricsDrag(-vy / dragDistancePx)
+                                                },
+                                                onDragCancel = { settleLyricsDrag(0f) },
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Spacer(Modifier.size(48.dp))
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 12.dp)
+                                    .graphicsLayer {
+                                        alpha = lyricsContentAlpha
+                                        translationY = (1f - p) * 20f
+                                    },
+                            ) {
                                 Text(
                                     text = song.title,
                                     color = MelodicInk,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.opensPage(song.albumId, onOpenAlbum),
                                 )
-                                ArtistCreditsMarquee(
+                                Text(
                                     text = artistName,
-                                    credits = artistCreditItems,
-                                    style = TextStyle(fontSize = 15.sp),
                                     color = Color.White.copy(alpha = 0.72f),
-                                    onOpenArtist = onOpenArtist,
-                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                originText?.let { origin ->
-                                    PlaybackOriginCaption(
-                                        text = origin,
-                                        onClick = onOpenPlaybackSource,
-                                        textAlign = TextAlign.Start,
-                                        contentPadding = PaddingValues(0.dp),
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                }
-
-                                Row(
-                                    Modifier.fillMaxWidth().padding(top = 18.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    MelodicRoundAction(
-                                        icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        description = stringResource(Res.string.like),
-                                        tint = if (likeStatus == LikeStatus.LIKE) Color(0xFFFF453A) else MelodicInk,
-                                        onClick = {
-                                            haptics.play(if (likeStatus == LikeStatus.LIKE) Haptic.ToggleOff else Haptic.ToggleOn)
-                                            onToggleLike()
-                                        },
-                                    )
-                                    MelodicRoundAction(
-                                        icon = MelodicNowPlayingIcons.AddToPlaylist,
-                                        description = stringResource(Res.string.melodic_save_to_library),
-                                        onClick = {
-                                            haptics.play(Haptic.Tap)
-                                            onSaveToLibrary()
-                                        },
-                                    )
-                                    MelodicRoundAction(
-                                        icon = MelodicNowPlayingIcons.Share,
-                                        description = stringResource(Res.string.share),
-                                        onClick = onShare,
-                                    )
-                                    if (isVideoMode) {
-                                        MelodicRoundAction(
-                                            icon = MelodicNowPlayingIcons.VideoQualityHd,
-                                            description = stringResource(Res.string.video_quality),
-                                            onClick = onOpenVideoQuality,
-                                        )
-                                    } else {
-                                        MelodicRoundAction(
-                                            icon = if (downloaded) Icons.Rounded.Check else MelodicNowPlayingIcons.Download,
-                                            description = stringResource(if (downloaded) Res.string.downloaded else Res.string.queue_download),
-                                            onClick = onDownload,
-                                        )
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    MelodicRoundAction(
-                                        icon = Icons.Rounded.MoreVert,
-                                        description = stringResource(Res.string.melodic_more_options),
-                                        onClick = onOpenMenu,
-                                    )
-                                }
-
-                                Spacer(Modifier.height(14.dp))
-                                lyricsPreview?.invoke()
-                                scrubber()
-                                Spacer(Modifier.height(14.dp))
-
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    MelodicModeButton(
-                                        icon = MelodicNowPlayingIcons.Shuffle,
-                                        description = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
-                                        active = shuffleEnabled,
-                                        onClick = {
-                                            if (controlsLocked) onBlockedControl()
-                                            else {
-                                                haptics.play(if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn)
-                                                onToggleShuffle()
-                                            }
-                                        },
-                                    )
-                                    MelodicTransportButton(
-                                        icon = MelodicNowPlayingIcons.SkipPrevious,
-                                        description = stringResource(Res.string.widget_previous),
-                                        size = 52.dp,
-                                        iconSize = 28.dp,
-                                        enabled = previousEnabled,
-                                        blocked = controlsLocked,
-                                        onBlockedControl = onBlockedControl,
-                                        onClick = { haptics.play(Haptic.SkipPrevious); onPrevious() },
-                                    )
-                                    MelodicTransportButton(
-                                        icon = if (isPlaying) MelodicNowPlayingIcons.Pause else MelodicNowPlayingIcons.Play,
-                                        description = playPauseDescription,
-                                        size = 66.dp,
-                                        iconSize = 36.dp,
-                                        enabled = !isLoading,
-                                        blocked = controlsLocked,
-                                        onBlockedControl = onBlockedControl,
-                                        onClick = { haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume); onPlayPause() },
-                                        loading = isLoading,
-                                    )
-                                    MelodicTransportButton(
-                                        icon = MelodicNowPlayingIcons.SkipNext,
-                                        description = stringResource(Res.string.widget_next),
-                                        size = 52.dp,
-                                        iconSize = 28.dp,
-                                        enabled = nextEnabled,
-                                        blocked = controlsLocked,
-                                        onBlockedControl = onBlockedControl,
-                                        onClick = { haptics.play(Haptic.SkipNext); onNext() },
-                                    )
-                                    MelodicModeButton(
-                                        icon = when (repeatMode) {
-                                            RepeatModes.ONE -> MelodicNowPlayingIcons.RepeatOne
-                                            RepeatModes.ALL -> MelodicNowPlayingIcons.RepeatAll
-                                            else -> MelodicNowPlayingIcons.RepeatOff
-                                        },
-                                        description = repeatDescription,
-                                        active = repeatMode != RepeatModes.OFF,
-                                        onClick = {
-                                            if (controlsLocked) onBlockedControl()
-                                            else {
-                                                haptics.play(Haptic.Select)
-                                                onCycleRepeat()
-                                            }
-                                        },
-                                    )
-                                }
-
-                                volume?.let {
-                                    Spacer(Modifier.height(14.dp))
-                                    it()
-                                }
-                                Spacer(Modifier.height(10.dp))
                             }
-                        }
-
-                        MelodicPlayerPane.LYRICS -> {
-                            Column(Modifier.fillMaxSize()) {
-                                MelodicSubViewTopBar(
-                                    onBack = onCloseSubView,
-                                    backDescription = stringResource(Res.string.close_lyrics),
-                                    showMore = false,
-                                    onMore = onOpenMenu,
-                                )
-                                MelodicLyricsBody(
-                                    trackKey = song.videoId,
-                                    lyrics = lyrics,
-                                    subLines = subLines,
-                                    playhead = lyricsPlayhead,
-                                    isPlaying = isPlaying && position.advancing,
-                                    lyricsUnavailable = lyricsUnavailable,
-                                    loadingText = lyricsLoadingText,
-                                    onSeekToLine = onSeekToLyric,
-                                    onScrollingChange = onLyricsScrollingChange,
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                )
-                                MelodicSubViewMiniPlayer(
-                                    song = song,
-                                    artworkUrl = artworkUrl,
-                                    artistName = artistName,
-                                    likeStatus = likeStatus,
-                                    downloaded = downloaded,
-                                    isPlaying = isPlaying,
-                                    isLoading = isLoading,
-                                    controlsLocked = controlsLocked,
-                                    nextEnabled = nextEnabled,
-                                    playbackPosition = position,
-                                    durationMs = durationMs,
-                                    cardColor = miniCardBg,
-                                    showQuickActions = true,
-                                    onToggleLike = onToggleLike,
-                                    onSaveToLibrary = onSaveToLibrary,
-                                    onShare = onShare,
-                                    onDownload = onDownload,
-                                    onOpenMenu = onOpenMenu,
-                                    onPlayPause = onPlayPause,
-                                    onNext = onNext,
-                                    onBlockedControl = onBlockedControl,
-                                    onExpandPlayer = onCloseSubView,
+                            val backDesc = stringResource(Res.string.close_lyrics)
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .graphicsLayer { alpha = lyricsContentAlpha }
+                                    .clip(CircleShape)
+                                    .background(MelodicCollapseFill)
+                                    .clickable(enabled = p > 0.5f && !queueOpen, role = Role.Button, onClick = onCloseSubView)
+                                    .semantics { contentDescription = backDesc },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MelodicInk,
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
                         }
 
-                        MelodicPlayerPane.QUEUE -> {
-                            Column(Modifier.fillMaxSize()) {
+                        MelodicLyricsBody(
+                            trackKey = song.videoId,
+                            lyrics = lyrics,
+                            subLines = subLines,
+                            playhead = lyricsPlayhead,
+                            isPlaying = isPlaying && position.advancing,
+                            lyricsUnavailable = lyricsUnavailable,
+                            loadingText = lyricsLoadingText,
+                            onSeekToLine = onSeekToLyric,
+                            onScrollingChange = onLyricsScrollingChange,
+                            lyricsVisible = lyricsLayerVisible,
+                            scrollSettled = p >= 0.95f && !isDraggingLyrics,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    alpha = lyricsContentAlpha
+                                    translationY = (1f - p) * lyricsSlidePx
+                                },
+                        )
+
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                alpha = ((p - 0.25f) / 0.55f).coerceIn(0f, 1f) * (1f - q)
+                                translationY = (1f - p) * 40f
+                            },
+                        ) {
+                            MelodicSubViewMiniPlayer(
+                                song = song,
+                                artworkUrl = artworkUrl,
+                                artistName = artistName,
+                                likeStatus = likeStatus,
+                                downloaded = downloaded,
+                                isPlaying = isPlaying,
+                                isLoading = isLoading,
+                                controlsLocked = controlsLocked,
+                                nextEnabled = nextEnabled,
+                                playbackPosition = position,
+                                durationMs = durationMs,
+                                cardColor = miniCardBg,
+                                showQuickActions = true,
+                                onToggleLike = onToggleLike,
+                                onSaveToLibrary = onSaveToLibrary,
+                                onShare = onShare,
+                                onDownload = onDownload,
+                                onOpenMenu = onOpenMenu,
+                                onPlayPause = onPlayPause,
+                                onNext = onNext,
+                                onBlockedControl = onBlockedControl,
+                                onExpandPlayer = onCloseSubView,
+                            )
+                        }
+                    }
+
+                    // 3. Morphing cover artwork (pure graphicsLayer with scale-compensated corner radius)
+                    if (p > 0.005f) {
+                        val coverAlpha = (if (isVideoMode) ((p - 0.2f) / 0.5f).coerceIn(0f, 1f) else 1f) * (1f - q)
+                        val startScaleX = containerWidthPx / coverBasePx
+                        val startScaleY = coverStartHeightPx / coverBasePx
+                        val endScale = coverTargetSizePx / coverBasePx
+                        val curScaleX = startScaleX + (endScale - startScaleX) * p
+                        val curScaleY = startScaleY + (endScale - startScaleY) * p
+                        val minScale = minOf(curScaleX, curScaleY).coerceAtLeast(0.01f)
+                        val compensatedCornerDp = ((10f * p) / minScale).dp
+                        AsyncImage(
+                            model = artworkUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(coverBaseDp)
+                                .zIndex(2f)
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                    translationX = coverTargetXPx * p
+                                    translationY = coverTargetYPx * p
+                                    scaleX = curScaleX
+                                    scaleY = curScaleY
+                                    shape = RoundedCornerShape(compensatedCornerDp)
+                                    clip = true
+                                    alpha = coverAlpha
+                                },
+                        )
+                    }
+
+                    // 4. Queue layer (smooth slide-up + fade with queueProgress 0f..1f)
+                    if (q > 0.005f) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(3f)
+                                .graphicsLayer {
+                                    alpha = q
+                                    translationY = (1f - q) * queueSlidePx
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(Unit) {
+                                        var dragTotal = 0f
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dragTotal = 0f },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                if (dragAmount > 0f) {
+                                                    change.consume()
+                                                    dragTotal += dragAmount
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                if (dragTotal > 64f) onCloseSubView()
+                                            },
+                                        )
+                                    },
+                            ) {
                                 MelodicSubViewTopBar(
                                     onBack = onCloseSubView,
                                     backDescription = stringResource(Res.string.minimize_player),
                                     showMore = true,
                                     onMore = onOpenMenu,
                                 )
-                                MelodicQueueBody(
-                                    queue = queue,
-                                    queueIndex = queueIndex,
-                                    downloadedVideoIds = downloadedVideoIds,
-                                    controlsLocked = controlsLocked,
-                                    onJumpTo = onJumpTo,
-                                    onMoveInQueue = onMoveInQueue,
-                                    onDragActiveChange = onQueueDragActiveChange,
-                                    onSongMenu = onQueueSongMenu,
-                                    onBlockedControl = onBlockedControl,
-                                    onScrollingChange = onQueueScrollingChange,
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                )
-                                MelodicSubViewMiniPlayer(
-                                    song = song,
-                                    artworkUrl = artworkUrl,
-                                    artistName = artistName,
-                                    likeStatus = likeStatus,
-                                    downloaded = downloaded,
-                                    isPlaying = isPlaying,
-                                    isLoading = isLoading,
-                                    controlsLocked = controlsLocked,
-                                    nextEnabled = nextEnabled,
-                                    playbackPosition = position,
-                                    durationMs = durationMs,
-                                    cardColor = miniCardBg,
-                                    showQuickActions = false,
-                                    onToggleLike = onToggleLike,
-                                    onSaveToLibrary = onSaveToLibrary,
-                                    onShare = onShare,
-                                    onDownload = onDownload,
-                                    onOpenMenu = onOpenMenu,
-                                    onPlayPause = onPlayPause,
-                                    onNext = onNext,
-                                    onBlockedControl = onBlockedControl,
-                                    onExpandPlayer = onCloseSubView,
-                                )
                             }
+                            MelodicQueueBody(
+                                queue = queue,
+                                queueIndex = queueIndex,
+                                downloadedVideoIds = downloadedVideoIds,
+                                controlsLocked = controlsLocked,
+                                onJumpTo = onJumpTo,
+                                onMoveInQueue = onMoveInQueue,
+                                onDragActiveChange = onQueueDragActiveChange,
+                                onSongMenu = onQueueSongMenu,
+                                onBlockedControl = onBlockedControl,
+                                onScrollingChange = onQueueScrollingChange,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                            MelodicSubViewMiniPlayer(
+                                song = song,
+                                artworkUrl = artworkUrl,
+                                artistName = artistName,
+                                likeStatus = likeStatus,
+                                downloaded = downloaded,
+                                isPlaying = isPlaying,
+                                isLoading = isLoading,
+                                controlsLocked = controlsLocked,
+                                nextEnabled = nextEnabled,
+                                playbackPosition = position,
+                                durationMs = durationMs,
+                                cardColor = miniCardBg,
+                                showQuickActions = false,
+                                onToggleLike = onToggleLike,
+                                onSaveToLibrary = onSaveToLibrary,
+                                onShare = onShare,
+                                onDownload = onDownload,
+                                onOpenMenu = onOpenMenu,
+                                onPlayPause = onPlayPause,
+                                onNext = onNext,
+                                onBlockedControl = onBlockedControl,
+                                onExpandPlayer = onCloseSubView,
+                            )
                         }
                     }
-                }
             }
 
             // Fixed 3-option bottom bar across Main Player, Lyrics, and Queue.
@@ -778,6 +1115,8 @@ private fun MelodicLyricsBody(
     loadingText: String,
     onSeekToLine: (Long) -> Unit,
     onScrollingChange: (Boolean) -> Unit,
+    lyricsVisible: Boolean = true,
+    scrollSettled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val entries = remember(lyrics, subLines) {
@@ -836,11 +1175,23 @@ private fun MelodicLyricsBody(
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val blurEnabled = isSynced && lyricsBlur && !reduceDynamicBlur && renderEffectBlurSupported
 
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = scrollLine.coerceAtLeast(0),
+    )
     val keepScroll = remember(listState) { keepScrollInList(listState) }
     val haptics = rememberHaptics()
     val density = LocalDensity.current
     var browsing by remember(trackKey) { mutableStateOf(false) }
+    var needsInstantJump by remember(trackKey) { mutableStateOf(true) }
+
+    LaunchedEffect(lyricsVisible) {
+        if (lyricsVisible) {
+            browsing = false
+            needsInstantJump = true
+        } else {
+            needsInstantJump = true
+        }
+    }
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
@@ -861,11 +1212,19 @@ private fun MelodicLyricsBody(
         }
     }
 
-    LaunchedEffect(trackKey, scrollLine, browsing) {
+    LaunchedEffect(trackKey, scrollLine, browsing, scrollSettled, lyricsVisible) {
         if (!isSynced || scrollLine < 0 || browsing) return@LaunchedEffect
         val viewportHeight = listState.layoutInfo.viewportSize.height
         val anchorOffset = if (viewportHeight > 0) -(viewportHeight / 4) else with(density) { -96.dp.roundToPx() }
-        listState.animateScrollToItem(scrollLine, scrollOffset = anchorOffset)
+        if (!lyricsVisible) {
+            listState.scrollToItem(scrollLine, scrollOffset = anchorOffset)
+            needsInstantJump = false
+        } else if (needsInstantJump) {
+            listState.scrollToItem(scrollLine, scrollOffset = anchorOffset)
+            needsInstantJump = false
+        } else if (scrollSettled) {
+            listState.animateScrollToItem(scrollLine, scrollOffset = anchorOffset)
+        }
     }
 
     val leadBaseStyle = MaterialTheme.typography.headlineLarge.copy(
