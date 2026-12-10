@@ -7,10 +7,13 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,18 +27,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +52,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -56,6 +65,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.flow.collect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.ui.haptics.Haptic
@@ -69,6 +81,7 @@ import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 private val ConnectSheetBackground = Color(0xFF121214)
+private val PipelineSheetBackground = Color(0xFF161618)
 private val ConnectCardBackground = Color(0xFF1C1C1F)
 private val ConnectSectionHeaderColor = Color(0xFF9E9EA4)
 private val ConnectSubtitleColor = Color(0xFF9E9EA4)
@@ -83,6 +96,7 @@ fun MelodicConnectBottomSheet(
     isPlaying: Boolean,
     onDismiss: () -> Unit,
     onOpenPipeline: () -> Unit = {},
+    stackProgress: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val outputs = rememberAudioOutputs()
@@ -126,10 +140,16 @@ fun MelodicConnectBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = modifier,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = modifier.graphicsLayer {
+            val scale = lerp(0.93f, 1f, 1f - stackProgress)
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0.5f, 1f)
+        },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = ConnectSheetBackground,
+        scrimColor = Color.Black.copy(alpha = lerp(0.32f, 0.38f, stackProgress.coerceIn(0f, 1f))),
         dragHandle = {
             Box(
                 Modifier.padding(top = 12.dp, bottom = 10.dp)
@@ -323,35 +343,56 @@ fun MelodicConnectBottomSheet(
 @Composable
 fun MelodicAudioPipelineBottomSheet(
     onDismiss: () -> Unit,
+    onProgressChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val stats by NerdStats.current.collectAsStateWithLifecycle()
     val outputFormat by PlayerPlatform.host.outputFormat.collectAsStateWithLifecycle()
     val outputs = rememberAudioOutputs()
     val activeDevice = outputs.firstOrNull { it.isActive }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    var viewportHeightPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val frontProgress = if (viewportHeightPx > 0f) {
+        runCatching { ((viewportHeightPx - sheetState.requireOffset()) / (viewportHeightPx * 0.5f)).coerceIn(0f, 1f) }
+            .getOrDefault(0f)
+    } else 0f
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = ConnectSheetBackground,
+        containerColor = PipelineSheetBackground,
+        scrimColor = Color.Black.copy(alpha = 0.38f * frontProgress),
         dragHandle = {
-            Box(
-                Modifier.padding(top = 12.dp, bottom = 10.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.35f)),
+            Icon(
+                Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Cerrar flujo de procesamiento de audio",
+                tint = Color.White.copy(alpha = 0.72f),
+                modifier = Modifier.padding(top = 8.dp).size(28.dp),
             )
         },
     ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-        ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight()) {
+            val heightPx = with(density) { maxHeight.toPx() }
+            SideEffect { viewportHeightPx = heightPx }
+            LaunchedEffect(sheetState, heightPx) {
+                snapshotFlow {
+                    val offset = runCatching { sheetState.requireOffset() }.getOrNull()
+                    val partialAnchor = heightPx * 0.5f
+                    val travel = (heightPx - partialAnchor).coerceAtLeast(1f)
+                    if (offset == null || !offset.isFinite() || !heightPx.isFinite()) 0f
+                    else if (sheetState.currentValue == SheetValue.Hidden && sheetState.targetValue == SheetValue.Hidden) 0f
+                    else ((heightPx - offset) / travel).coerceIn(0f, 1f)
+                }.collect(onProgressChange)
+            }
+            Column(
+                Modifier.fillMaxSize().background(PipelineSheetBackground)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+            ) {
             Text(
                 text = stringResource(Res.string.audio_pipeline),
                 color = Color.White,
@@ -413,6 +454,8 @@ fun MelodicAudioPipelineBottomSheet(
                     stringResource(Res.string.audio_track) to outputFormat.summary,
                 ),
             )
+            Spacer(Modifier.navigationBarsPadding())
+            }
         }
     }
 }

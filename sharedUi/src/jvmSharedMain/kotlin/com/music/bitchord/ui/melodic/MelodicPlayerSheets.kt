@@ -173,14 +173,14 @@ private fun ShareChoiceCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MelodicSongDetailsSheet(
+fun MelodicSongDetailsSheet(
     song: Song,
     artworkUrl: String?,
     artistName: String,
     artistId: String?,
+    openAboutInitially: Boolean = false,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenStreamInfo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val info by produceState<SongInfo?>(null, song.videoId) { value = SongInfoRepository.load(song) }
@@ -201,14 +201,15 @@ internal fun MelodicSongDetailsSheet(
     val resolvedArtistName by produceState(validArtistFallback.orEmpty(), artistId, validArtistFallback) {
         value = SongAboutRepository.artistName(artistId, validArtistFallback) ?: validArtistFallback.orEmpty()
     }
-    var showSongAbout by remember { mutableStateOf(false) }
+    var showSongAbout by remember(song.videoId) { mutableStateOf(openAboutInitially) }
+    var showPipeline by remember(song.videoId) { mutableStateOf(false) }
     var frontProgress by remember { mutableFloatStateOf(0f) }
     val contextScrollState = rememberScrollState()
     val detailsSheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { !showSongAbout },
+        confirmValueChange = { !showSongAbout && !showPipeline },
     )
-    val detailsScale = lerp(0.94f, 1f, 1f - frontProgress)
+    val detailsScale = lerp(0.93f, 1f, 1f - frontProgress)
     val detailsScrimAlpha = 0.38f * frontProgress
     val albumName = info?.album ?: song.albumName ?: "álbum"
     val description = extendedMetadata?.description ?: albumDescription
@@ -222,8 +223,8 @@ internal fun MelodicSongDetailsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier
-            .pointerInput(showSongAbout) {
-                if (showSongAbout) {
+            .pointerInput(showSongAbout, showPipeline) {
+                if (showSongAbout || showPipeline) {
                     awaitPointerEventScope {
                         while (true) {
                             awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
@@ -285,14 +286,14 @@ internal fun MelodicSongDetailsSheet(
                 )
             }
             DetailActionRow(stringResource(Res.string.about_the_song), icon = { DetailIcon(MelodicDetailIcons.AboutSong) }, onClick = { showSongAbout = true })
-            DetailActionRow(stringResource(Res.string.stream_info), icon = { DetailIcon(MelodicDetailIcons.AudioPipeline) }, onClick = onOpenStreamInfo)
+            DetailActionRow(stringResource(Res.string.stream_info), icon = { DetailIcon(MelodicDetailIcons.AudioPipeline) }, onClick = { showPipeline = true })
             Box(
                 Modifier.fillMaxWidth().height(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.24f)).clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) { Text(stringResource(Res.string.done), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.navigationBarsPadding())
         }
-            if (showSongAbout) {
+            if (showSongAbout || showPipeline) {
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = detailsScrimAlpha)))
             }
         }
@@ -317,6 +318,15 @@ internal fun MelodicSongDetailsSheet(
             },
             onDismiss = {
                 showSongAbout = false
+                frontProgress = 0f
+            },
+        )
+    }
+    if (showPipeline) {
+        MelodicAudioPipelineBottomSheet(
+            onProgressChange = { progress -> frontProgress = progress },
+            onDismiss = {
+                showPipeline = false
                 frontProgress = 0f
             },
         )

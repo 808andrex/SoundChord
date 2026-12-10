@@ -154,6 +154,7 @@ import com.music.bitchord.ui.melodic.MelodicActionBottomSheet
 import com.music.bitchord.ui.melodic.MelodicFeaturedAction
 import com.music.bitchord.ui.melodic.MelodicMenuIcons
 import com.music.bitchord.ui.melodic.MelodicShareMusicSheet
+import com.music.bitchord.ui.melodic.MelodicSongDetailsSheet
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Shuffle
 import com.music.bitchord.ui.player.MixViewRequest
@@ -289,6 +290,7 @@ internal fun SongMenuContent(
     controller: MediaController?,
     viewModel: MainViewModel,
     melodicSheet: Boolean = false,
+    onSongInfo: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -492,6 +494,7 @@ internal fun SongMenuContent(
         },
         melodicLikeStatus = state.likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT,
         melodicSheet = melodicSheet,
+        onSongInfo = onSongInfo,
         onToggleDislike = {
             val previousStatus = viewModel.toggleDislike(song.videoId)
             if (previousStatus != null && shouldSkipAfterDislike(previousStatus, song.videoId, controller?.currentMediaItem?.mediaId)) {
@@ -1060,6 +1063,7 @@ internal fun GlobalSheetsHost(
     val scope = rememberCoroutineScope()
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
     var melodicShareSong by remember { mutableStateOf<Song?>(null) }
+    var melodicAboutSong by remember { mutableStateOf<Song?>(null) }
     val melodicLinkCopiedMessage = org.jetbrains.compose.resources.stringResource(SharedRes.string.share_link_copied)
     val melodicDark = LocalSoundChordVisualConfig.current.visualTheme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
     Isolated {
@@ -1168,6 +1172,7 @@ internal fun GlobalSheetsHost(
                     melodicShareSong = song
                 } else null,
             ),
+            stacked = melodicAboutSong != null,
             onDismiss = actions.onDismissSongActions,
         ) { CompositionLocalProvider(LocalActionRowStyle provides ActionRowStyle.MelodicSheet) {
             SongMenuContent(
@@ -1177,6 +1182,7 @@ internal fun GlobalSheetsHost(
                 controller,
                 viewModel,
                 melodicSheet = true,
+                onSongInfo = { melodicAboutSong = song },
             )
         } }
     } else Isolated {
@@ -1232,6 +1238,24 @@ internal fun GlobalSheetsHost(
                 Toast.makeText(context, melodicLinkCopiedMessage, Toast.LENGTH_SHORT).show()
             },
             onDismiss = { melodicShareSong = null },
+        )
+    }
+    melodicAboutSong?.let { song ->
+        MelodicSongDetailsSheet(
+            song = song,
+            artworkUrl = song.thumbnailUrl,
+            artistName = song.artist,
+            artistId = song.artistId,
+            openAboutInitially = true,
+            onOpenAlbum = { id ->
+                melodicAboutSong = null
+                viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+            },
+            onOpenArtist = { name ->
+                melodicAboutSong = null
+                viewModel.openDetail(song.artistId ?: name, name, context.getString(R.string.artist), null, BrowseType.ARTIST)
+            },
+            onDismiss = { melodicAboutSong = null },
         )
     }
 

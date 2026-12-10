@@ -193,11 +193,12 @@ fun SongActionsMenu(
     compactPlayerMenu: Boolean = false,
     melodicLikeStatus: LikeStatus? = null,
     melodicSheet: Boolean = false,
+    onSongInfo: (() -> Unit)? = null,
 ) {
     var showingSongInfo by remember(song.videoId) { mutableStateOf(false) }
     var pickingSleepTimer by remember { mutableStateOf(false) }
     // A menu has no pages to swap, so Song Info opens as a dialog.
-    if (showingSongInfo) SongInfoDialog(song) { showingSongInfo = false }
+    if (showingSongInfo && onSongInfo == null) SongInfoDialog(song) { showingSongInfo = false }
     // Neutral rather than the sleeve's colours: the panel floats over the page
     // or the player, and an accent pitched against the artwork's tint is not
     // guaranteed to read against the panel.
@@ -383,7 +384,7 @@ fun SongActionsMenu(
             ) { onOpenArtist(id) }
         }
         ActionRow(if (isMelodic) MelodicMenuIcons.Info else SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
-            showingSongInfo = true
+            if (onSongInfo != null) onSongInfo() else showingSongInfo = true
         }
 
         // The player's own: about the track playing right now rather than
@@ -456,7 +457,7 @@ fun SongActionsMenu(
                     IosMenuSeparator()
                 }
                 ActionRow(if (melodicSheet) MelodicMenuIcons.Info else SfIcons.Info, stringResource(R.string.song_info), accent = palette.accent) {
-                    showingSongInfo = true
+                    if (onSongInfo != null) onSongInfo() else showingSongInfo = true
                 }
                 onCopyLog?.let {
                     IosMenuSeparator()

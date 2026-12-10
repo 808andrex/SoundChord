@@ -93,16 +93,18 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -264,7 +266,6 @@ internal fun MelodicNowPlayingScreen(
     videoRendered: Boolean,
     onVideoRenderedChanged: (Boolean) -> Unit,
     onEnterFullscreen: () -> Unit,
-    onOpenStreamInfo: () -> Unit,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     controlsLocked: Boolean,
@@ -1149,11 +1150,32 @@ internal fun MelodicNowPlayingScreen(
                             .padding(top = 4.dp)
                             .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp))
                             .background(Color.White.copy(alpha = 0.08f))
-                            .border(
-                                1.dp,
-                                Color.White.copy(alpha = 0.10f),
-                                RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
-                            )
+                            .drawBehind {
+                                val strokeWidth = 1.dp.toPx()
+                                val inset = strokeWidth / 2f
+                                val radius = 18.dp.toPx()
+                                val bounds = Rect(inset, inset, size.width - inset, size.height - inset)
+                                val path = Path().apply {
+                                    moveTo(bounds.left + radius, bounds.top)
+                                    arcTo(
+                                        Rect(bounds.left, bounds.top, bounds.left + radius * 2f, bounds.top + radius * 2f),
+                                        -90f,
+                                        -90f,
+                                        false,
+                                    )
+                                    lineTo(bounds.left, bounds.bottom)
+                                    moveTo(bounds.right, bounds.bottom)
+                                    lineTo(bounds.right, bounds.top + radius)
+                                    arcTo(
+                                        Rect(bounds.right - radius * 2f, bounds.top, bounds.right, bounds.top + radius * 2f),
+                                        0f,
+                                        -90f,
+                                        false,
+                                    )
+                                    lineTo(bounds.left + radius, bounds.top)
+                                }
+                                drawPath(path, Color.White.copy(alpha = 0.10f), style = Stroke(width = strokeWidth))
+                            }
                             .clickable(role = Role.Button, onClick = onOpenLyrics)
                             .pointerInput(onOpenLyrics) {
                                 var dragDistance = 0f
@@ -1223,10 +1245,6 @@ internal fun MelodicNowPlayingScreen(
                         selected?.first ?: validArtistRefs.firstOrNull { it.browseId != null }?.browseId ?: song.artistId,
                         resolvedName,
                     )
-                },
-                onOpenStreamInfo = {
-                    showSongDetails = false
-                    onOpenStreamInfo()
                 },
                 onDismiss = { showSongDetails = false },
             )

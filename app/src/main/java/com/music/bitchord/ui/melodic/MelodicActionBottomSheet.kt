@@ -83,6 +83,7 @@ fun MelodicActionBottomSheet(
     featuredActions: List<MelodicFeaturedAction>,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    stacked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(
@@ -222,6 +223,12 @@ fun MelodicActionBottomSheet(
                     .align(Alignment.BottomCenter)
                     .fillMaxSize()
                     .graphicsLayer { translationY = offsetAnim.value }
+                    .graphicsLayer {
+                        val scale = if (stacked) 0.93f else 1f
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    }
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(SheetBackground)
                     .clickable(
@@ -332,6 +339,17 @@ fun MelodicActionBottomSheet(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     content = content,
+                )
+            }
+            if (stacked) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.38f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
                 )
             }
         }

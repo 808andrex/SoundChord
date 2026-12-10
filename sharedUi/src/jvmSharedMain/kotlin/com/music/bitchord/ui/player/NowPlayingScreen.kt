@@ -961,6 +961,7 @@ fun NowPlayingScreen(
     val playerHaze = remember { HazeState() }
     val queueHaze = remember { HazeState() }
     var showAudioPipeline by remember { mutableStateOf(false) }
+    var audioPipelineStackProgress by remember { mutableFloatStateOf(0f) }
     var showCast by remember { mutableStateOf(false) }
     var showAudioOutput by remember { mutableStateOf(false) }
     var showVideoQuality by remember { mutableStateOf(false) }
@@ -1908,6 +1909,7 @@ fun NowPlayingScreen(
                     isPlaying = isPlaying,
                     onDismiss = { showAudioOutput = false },
                     onOpenPipeline = { showAudioPipeline = true },
+                    stackProgress = audioPipelineStackProgress,
                 )
             } else {
                 PlayerPlatform.host.AudioOutputOverlay(
@@ -1935,6 +1937,7 @@ fun NowPlayingScreen(
             if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
                 MelodicAudioPipelineBottomSheet(
                     onDismiss = { showAudioPipeline = false },
+                    onProgressChange = { audioPipelineStackProgress = it },
                 )
             } else {
                 AudioPipelineDialog(
@@ -2262,7 +2265,6 @@ fun NowPlayingScreen(
                 videoRendered = videoRendered,
                 onVideoRenderedChanged = { videoRendered = it },
                 onEnterFullscreen = enterFullscreen,
-                onOpenStreamInfo = { showAudioPipeline = true },
                 shuffleEnabled = shuffleEnabled,
                 repeatMode = repeatMode,
                 controlsLocked = controlsLocked,
