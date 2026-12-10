@@ -98,6 +98,8 @@ import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.QualityUpgrade
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.QueueSource
+import com.music.bitchord.sharedui.resources.Res as SharedRes
+import com.music.bitchord.sharedui.resources.share_link_copied
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.data.backup.BackupFrequency
 import com.music.bitchord.data.backup.DriveBackup
@@ -151,6 +153,7 @@ import com.music.bitchord.ui.components.LocalActionRowStyle
 import com.music.bitchord.ui.melodic.MelodicActionBottomSheet
 import com.music.bitchord.ui.melodic.MelodicFeaturedAction
 import com.music.bitchord.ui.melodic.MelodicMenuIcons
+import com.music.bitchord.ui.melodic.MelodicShareMusicSheet
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Shuffle
 import com.music.bitchord.ui.player.MixViewRequest
@@ -1056,6 +1059,8 @@ internal fun GlobalSheetsHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
+    var melodicShareSong by remember { mutableStateOf<Song?>(null) }
+    val melodicLinkCopiedMessage = org.jetbrains.compose.resources.stringResource(SharedRes.string.share_link_copied)
     val melodicDark = LocalSoundChordVisualConfig.current.visualTheme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
     Isolated {
         val visualConfig = LocalSoundChordVisualConfig.current
@@ -1160,12 +1165,7 @@ internal fun GlobalSheetsHost(
                 } else null,
                 if (song.localUri == null) MelodicFeaturedAction(MelodicMenuIcons.Share, stringResource(R.string.share)) {
                     actions.onSongMenuActions.onDismissActions()
-                    val url = "https://music.youtube.com/watch?v=${song.videoId}"
-                    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_TEXT, url)
-                    }
-                    context.startActivity(android.content.Intent.createChooser(sendIntent, null))
+                    melodicShareSong = song
                 } else null,
             ),
             onDismiss = actions.onDismissSongActions,
@@ -1214,6 +1214,25 @@ internal fun GlobalSheetsHost(
         ) { song ->
             SongMenuContent(song, state.songMenuState, actions.onSongMenuActions, controller, viewModel)
         }
+    }
+
+    melodicShareSong?.let { song ->
+        MelodicShareMusicSheet(
+            song = song,
+            onShareApp = {
+                melodicShareSong = null
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                }
+                context.startActivity(Intent.createChooser(sendIntent, song.title))
+            },
+            onCopyLink = {
+                melodicShareSong = null
+                Toast.makeText(context, melodicLinkCopiedMessage, Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { melodicShareSong = null },
+        )
     }
 
     if (state.playlistTarget != null || state.creatingPlaylist) {

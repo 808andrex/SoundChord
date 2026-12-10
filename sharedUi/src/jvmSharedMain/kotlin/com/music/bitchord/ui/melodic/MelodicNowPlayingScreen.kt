@@ -170,11 +170,12 @@ import com.music.bitchord.sharedui.resources.open_lyrics
 import com.music.bitchord.sharedui.resources.pause
 import com.music.bitchord.sharedui.resources.play
 import com.music.bitchord.sharedui.resources.queue
-import com.music.bitchord.sharedui.resources.queue_download
 import com.music.bitchord.sharedui.resources.repeat_all
 import com.music.bitchord.sharedui.resources.repeat_off
 import com.music.bitchord.sharedui.resources.repeat_one
 import com.music.bitchord.sharedui.resources.share
+import com.music.bitchord.sharedui.resources.share_link_copied
+import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.sharedui.resources.shuffle_off
 import com.music.bitchord.sharedui.resources.shuffle_on
 import com.music.bitchord.sharedui.resources.video_quality
@@ -263,7 +264,6 @@ internal fun MelodicNowPlayingScreen(
     videoRendered: Boolean,
     onVideoRenderedChanged: (Boolean) -> Unit,
     onEnterFullscreen: () -> Unit,
-    onOpenVideoQuality: () -> Unit,
     onOpenStreamInfo: () -> Unit,
     shuffleEnabled: Boolean,
     repeatMode: Int,
@@ -308,7 +308,6 @@ internal fun MelodicNowPlayingScreen(
     onToggleLike: () -> Unit,
     onSaveToLibrary: () -> Unit,
     onShare: () -> Unit,
-    onDownload: () -> Unit,
     onOpenMenu: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
@@ -587,7 +586,6 @@ internal fun MelodicNowPlayingScreen(
                                     )
                                 }
                                 if (originText != null) {
-                                    val prefix = "Reproduciendo desde "
                                     val origin = originText
                                     val captionAlpha = (1f - p).coerceIn(0f, 1f)
                                     Row(
@@ -598,12 +596,7 @@ internal fun MelodicNowPlayingScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
                                     ) {
-                                        if (origin.startsWith(prefix)) {
-                                            Text(prefix, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1)
-                                            Text(origin.removePrefix(prefix), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        } else {
-                                            Text(origin, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
+                                        Text(origin, color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -712,24 +705,6 @@ internal fun MelodicNowPlayingScreen(
                                         onSaveToLibrary()
                                     },
                                 )
-                                MelodicRoundAction(
-                                    icon = MelodicNowPlayingIcons.Share,
-                                    description = stringResource(Res.string.share),
-                                    onClick = { showShareMusic = true },
-                                )
-                                if (isVideoMode) {
-                                    MelodicRoundAction(
-                                        icon = MelodicNowPlayingIcons.VideoQualityHd,
-                                        description = stringResource(Res.string.video_quality),
-                                        onClick = onOpenVideoQuality,
-                                    )
-                                } else {
-                                    MelodicRoundAction(
-                                        icon = if (downloaded) Icons.Rounded.Check else MelodicNowPlayingIcons.Download,
-                                        description = stringResource(if (downloaded) Res.string.downloaded else Res.string.queue_download),
-                                        onClick = onDownload,
-                                    )
-                                }
                                 Spacer(Modifier.weight(1f))
                                 MelodicRoundAction(
                                     icon = Icons.Rounded.MoreVert,
@@ -1009,7 +984,6 @@ internal fun MelodicNowPlayingScreen(
                                 onToggleLike = onToggleLike,
                                 onSaveToLibrary = onSaveToLibrary,
                                 onShare = onShare,
-                                onDownload = onDownload,
                                 onOpenMenu = onOpenMenu,
                                 onPlayPause = onPlayPause,
                                 onNext = onNext,
@@ -1127,7 +1101,6 @@ internal fun MelodicNowPlayingScreen(
                                 onToggleLike = onToggleLike,
                                 onSaveToLibrary = onSaveToLibrary,
                                 onShare = onShare,
-                                onDownload = onDownload,
                                 onOpenMenu = onOpenMenu,
                                 onPlayPause = onPlayPause,
                                 onNext = onNext,
@@ -1153,10 +1126,10 @@ internal fun MelodicNowPlayingScreen(
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     MelodicBottomAction(
-                        icon = MelodicNowPlayingIcons.Lyrics,
-                        label = stringResource(Res.string.open_lyrics),
-                        selected = activePane == MelodicPlayerPane.LYRICS,
-                        onClick = onOpenLyrics,
+                        icon = MelodicNowPlayingIcons.Share,
+                        label = stringResource(Res.string.share),
+                        selected = false,
+                        onClick = { showShareMusic = true },
                     )
                     MelodicBottomAction(
                         icon = MelodicNowPlayingIcons.Queue,
@@ -1219,17 +1192,16 @@ internal fun MelodicNowPlayingScreen(
             )
         }
         if (showShareMusic) {
+            val linkCopiedMessage = stringResource(Res.string.share_link_copied)
             MelodicShareMusicSheet(
                 song = song,
-                artworkUrl = artworkUrl,
-                lyrics = lyrics,
-                onShareSong = {
+                onShareApp = {
                     showShareMusic = false
                     onShare()
                 },
-                onShareLyrics = {
+                onCopyLink = {
                     showShareMusic = false
-                    onStartLyricShare()
+                    PlayerPlatform.host.showMessage(linkCopiedMessage)
                 },
                 onDismiss = { showShareMusic = false },
             )
@@ -1957,7 +1929,6 @@ private fun MelodicSubViewMiniPlayer(
     onToggleLike: () -> Unit,
     onSaveToLibrary: () -> Unit,
     onShare: () -> Unit,
-    onDownload: () -> Unit,
     onOpenMenu: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,

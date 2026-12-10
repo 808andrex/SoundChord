@@ -24,11 +24,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -64,7 +63,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +85,7 @@ import com.music.bitchord.data.TrackExtendedMetadata
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.sharedui.resources.Res
+import com.music.bitchord.sharedui.resources.*
 import com.music.bitchord.sharedui.resources.apple_music_icon
 import com.music.bitchord.sharedui.resources.spotify_icon
 import com.music.bitchord.sharedui.resources.tidal_icon
@@ -94,22 +100,13 @@ private val MochyMuted = Color(0xFF9A9A9A)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MelodicShareMusicSheet(
+fun MelodicShareMusicSheet(
     song: Song,
-    artworkUrl: String?,
-    lyrics: List<LyricLine>,
-    onShareSong: () -> Unit,
-    onShareLyrics: () -> Unit,
+    onShareApp: () -> Unit,
+    onCopyLink: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
-    var copied by remember(song.videoId) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1800)
-            copied = false
-        }
-    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -121,48 +118,29 @@ internal fun MelodicShareMusicSheet(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Compartir música", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.share_music_title), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             ShareChoiceCard(
-                title = "Solo música",
-                subtitle = "La canción en una tarjeta",
-                onClick = onShareSong,
-            ) {
-                ShareArtworkPreview(artworkUrl, song.title, SongAboutRepository.validArtistName(song.artist).orEmpty())
-            }
-            ShareChoiceCard(
-                title = "Letras",
-                subtitle = "Fluyen junto con la canción",
-                enabled = lyrics.isNotEmpty(),
-                onClick = onShareLyrics,
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF3A373A)).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    lyrics.asSequence().filter { it.text.isNotBlank() }.take(3).forEach { line ->
-                        Text(line.text, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (lyrics.none { it.text.isNotBlank() }) Text("Aún no hay letras", color = MochyMuted, fontSize = 10.sp)
-                }
-            }
-            ShareChoiceCard(
-                title = "Copiar enlace",
-                subtitle = if (copied) "Enlace copiado" else "El enlace de YouTube Music",
+                title = stringResource(Res.string.share_copy_link),
+                subtitle = stringResource(Res.string.share_youtube_music_link),
                 onClick = {
                     clipboard.setText(AnnotatedString("https://music.youtube.com/watch?v=${song.videoId}"))
-                    copied = true
+                    onCopyLink()
                 },
-            ) {
-                Icon(Icons.Rounded.Link, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(40.dp))
-            }
+                icon = { Icon(Icons.Rounded.Link, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(26.dp)) },
+            )
+            ShareChoiceCard(
+                title = stringResource(Res.string.share_to_app),
+                subtitle = stringResource(Res.string.share_to_app_hint),
+                onClick = onShareApp,
+                icon = { Icon(Icons.Rounded.Share, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(26.dp)) },
+            )
             Box(
                 Modifier.fillMaxWidth().height(48.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.24f))
                     .clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("No, volver", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(Res.string.share_no_go_back), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -172,41 +150,23 @@ internal fun MelodicShareMusicSheet(
 private fun ShareChoiceCard(
     title: String,
     subtitle: String,
-    enabled: Boolean = true,
     onClick: () -> Unit,
-    preview: @Composable () -> Unit,
+    icon: @Composable () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(136.dp).clip(RoundedCornerShape(24.dp))
-            .background(MochyCard).clickable(enabled = enabled, onClick = onClick)
-            .padding(start = 18.dp, top = 18.dp, bottom = 0.dp, end = 16.dp),
+        Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(16.dp))
+            .background(MochyCard).clickable(onClick = onClick)
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(118.dp).height(118.dp).clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)), contentAlignment = Alignment.Center) {
-            preview()
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            icon()
         }
-        Spacer(Modifier.width(22.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White.copy(alpha = if (enabled) 1f else 0.45f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
-            Text(subtitle, color = MochyMuted.copy(alpha = if (enabled) 1f else 0.55f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun ShareArtworkPreview(artworkUrl: String?, title: String, artist: String) {
-    Box(Modifier.fillMaxWidth().height(118.dp).background(Color(0xFF403B3E)), contentAlignment = Alignment.Center) {
-        if (artworkUrl != null) {
-            AsyncImage(artworkUrl, null, Modifier.fillMaxWidth().height(118.dp), contentScale = ContentScale.Crop)
-        }
-        Column(
-            Modifier.fillMaxWidth(0.76f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF282528)).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            AsyncImage(artworkUrl, null, Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(7.dp)), contentScale = ContentScale.Crop)
-            Text(title, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(artist, color = Color.White.copy(alpha = 0.65f), fontSize = 7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = MochyMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -302,11 +262,11 @@ internal fun MelodicSongDetailsSheet(
             if (!description.isNullOrBlank()) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MochyCard).padding(16.dp)) {
                     Text(description.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp)
-                    Text("provided by ${descriptionProvider.orEmpty()}", color = MochyMuted, fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 10.dp))
+                    Text(stringResource(Res.string.provided_by, descriptionProvider.orEmpty()), color = MochyMuted, fontSize = 12.sp, modifier = Modifier.align(Alignment.End).padding(top = 10.dp))
                 }
             }
             DetailActionRow(
-                title = "Ver $resolvedArtistName",
+                title = stringResource(Res.string.view_item, resolvedArtistName),
                 icon = {
                     Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
                         if (artistImage != null) AsyncImage(artistImage, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
@@ -317,19 +277,19 @@ internal fun MelodicSongDetailsSheet(
             )
             if (!song.albumId.isNullOrBlank()) {
                 DetailActionRow(
-                    title = "Ver $albumName",
+                    title = stringResource(Res.string.view_item, albumName),
                     icon = {
                         AsyncImage(artworkUrl ?: song.thumbnailUrl, null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
                     },
                     onClick = { song.albumId?.let(onOpenAlbum) },
                 )
             }
-            DetailActionRow("Acerca de la canción", icon = { DetailIcon(Icons.Rounded.Info) }, onClick = { showSongAbout = true })
-            DetailActionRow("Información de transmisión", icon = { DetailIcon(Icons.Rounded.GraphicEq) }, onClick = onOpenStreamInfo)
+            DetailActionRow(stringResource(Res.string.about_the_song), icon = { DetailIcon(MelodicDetailIcons.AboutSong) }, onClick = { showSongAbout = true })
+            DetailActionRow(stringResource(Res.string.stream_info), icon = { DetailIcon(MelodicDetailIcons.AudioPipeline) }, onClick = onOpenStreamInfo)
             Box(
                 Modifier.fillMaxWidth().height(46.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.24f)).clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
-            ) { Text("Listo", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            ) { Text(stringResource(Res.string.done), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.navigationBarsPadding())
         }
             if (showSongAbout) {
@@ -380,6 +340,40 @@ private fun DetailActionRow(title: String, icon: @Composable () -> Unit, onClick
 private fun DetailIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Box(Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)).background(Color.White.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = Color.Black.copy(alpha = 0.75f), modifier = Modifier.size(16.dp))
+    }
+}
+
+private object MelodicDetailIcons {
+    private val stroke = SolidColor(Color.White)
+
+    private fun lineIcon(name: String, vararg paths: String) =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            paths.forEach { pathData ->
+                addPath(
+                    pathData = addPathNodes(pathData),
+                    fill = null,
+                    stroke = stroke,
+                    strokeLineWidth = 1.5f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                )
+            }
+        }.build()
+
+    val AboutSong: ImageVector by lazy {
+        lineIcon(
+            "melodic_about_song",
+            "M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2Z",
+            "M12 16V12",
+            "M12.125 8.25H12M12.25 8.25C12.25 8.11193 12.1381 8 12 8C11.8619 8 11.75 8.11193 11.75 8.25C11.75 8.38807 11.8619 8.5 12 8.5C12.1381 8.5 12.25 8.38807 12.25 8.25Z",
+        )
+    }
+
+    val AudioPipeline: ImageVector by lazy {
+        lineIcon(
+            "melodic_audio_pipeline",
+            "M3 14V9.5C3 8.67157 3.67157 8 4.5 8C5.32843 8 6 8.67157 6 9.5V16.5C6 17.3284 6.67157 18 7.5 18C8.32843 18 9 17.3284 9 16.5V4.5C9 3.67157 9.67157 3 10.5 3C11.3284 3 12 3.67157 12 4.5V19.5C12 20.3284 12.6716 21 13.5 21C14.3284 21 15 20.3284 15 19.5V8.5C15 7.67157 15.6716 7 16.5 7C17.3284 7 18 7.67157 18 8.5V15.5C18 16.3284 18.6716 17 19.5 17C20.3284 17 21 16.3284 21 15.5V12",
+        )
     }
 }
 
@@ -493,13 +487,13 @@ private fun MelodicSongAboutContent(
         }
     }
     val aboutRows = listOfNotNull(
-        ("Género" to metadata?.genres?.takeIf { it.isNotEmpty() }?.joinToString(", ")).takeIf { it.second != null },
-        ("Fecha de lanzamiento" to (metadata?.releaseDate ?: info?.releaseDate ?: info?.releaseYear)).takeIf { it.second != null },
-        ("Álbum" to (info?.album ?: song.albumName)).takeIf { it.second != null },
-        ("Artista" to artistName).takeIf { artistName.isNotBlank() },
-        ("Escrito por" to metadata?.writers?.takeIf { it.isNotEmpty() }?.joinToString(", ")).takeIf { it.second != null },
-        ("Producido por" to metadata?.producers?.takeIf { it.isNotEmpty() }?.joinToString(", ")).takeIf { it.second != null },
-        ("Duración" to song.durationText).takeIf { !song.durationText.isNullOrBlank() },
+        (stringResource(Res.string.genre_label) to metadata?.genres?.takeIf { it.isNotEmpty() }?.joinToString(", ")).takeIf { it.second != null },
+        (stringResource(Res.string.release_date) to (metadata?.releaseDate ?: info?.releaseDate ?: info?.releaseYear)).takeIf { it.second != null },
+        (stringResource(Res.string.album_label) to (info?.album ?: song.albumName)).takeIf { it.second != null },
+        (stringResource(Res.string.artist_label) to artistName).takeIf { artistName.isNotBlank() },
+        (stringResource(Res.string.written_by) to metadata?.writers?.takeIf { it.isNotEmpty() }?.joinToString(", ")).takeIf { it.second != null },
+        (stringResource(Res.string.produced_by) to metadata?.producers?.takeIf { it.isNotEmpty() }?.joinToString(", ")).takeIf { it.second != null },
+        (stringResource(Res.string.duration) to song.durationText).takeIf { !song.durationText.isNullOrBlank() },
     )
     val query = remember(song.title, artistName) { URLEncoder.encode("${song.title} $artistName", "UTF-8").replace("+", "%20") }
     val stores = listOf(
@@ -516,7 +510,7 @@ private fun MelodicSongAboutContent(
             .padding(horizontal = 20.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-            Text("Acerca de la canción", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(Res.string.about_the_song), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                 AsyncImage(artworkUrl ?: song.thumbnailUrl, null, Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
                 Spacer(Modifier.width(14.dp))
@@ -526,7 +520,7 @@ private fun MelodicSongAboutContent(
                 }
             }
             androidx.compose.material3.HorizontalDivider(color = Color.White.copy(alpha = 0.14f), thickness = 0.5.dp)
-            Text("Información general", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.general_information), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             aboutRows.forEach { (label, value) ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Box(Modifier.padding(top = 6.dp).size(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.52f)))
@@ -539,7 +533,7 @@ private fun MelodicSongAboutContent(
             if (!description.isNullOrBlank()) {
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.White.copy(alpha = 0.14f), thickness = 0.5.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Acerca de", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(Res.string.about), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Box(Modifier.clip(CircleShape).background(MochyCard).padding(horizontal = 12.dp, vertical = 7.dp)) {
                         Text(descriptionProvider?.replaceFirstChar { it.uppercase() } ?: "Musixmatch", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -565,7 +559,7 @@ private fun MelodicSongAboutContent(
                     ) {
                         if (descriptionOverflow) {
                             Text(
-                                if (expandedDescription) "Ver menos" else "Ver más",
+                                stringResource(if (expandedDescription) Res.string.see_less else Res.string.see_more),
                                 color = Color.White.copy(alpha = 0.78f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -574,7 +568,7 @@ private fun MelodicSongAboutContent(
                             )
                         }
                         Text(
-                            "provided by ${descriptionProvider.orEmpty()}",
+                            stringResource(Res.string.provided_by, descriptionProvider.orEmpty()),
                             color = MochyMuted,
                             fontSize = 12.sp,
                         )
@@ -582,7 +576,7 @@ private fun MelodicSongAboutContent(
                 }
             }
             androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.White.copy(alpha = 0.14f), thickness = 0.5.dp)
-            Text("Por", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.by), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Column(Modifier.clickable { onOpenArtist(artistName) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(72.dp).clip(CircleShape).background(MochyCard), contentAlignment = Alignment.Center) {
                     if (artistImage != null) AsyncImage(artistImage, null, Modifier.size(72.dp).clip(CircleShape), contentScale = ContentScale.Crop)
@@ -591,7 +585,7 @@ private fun MelodicSongAboutContent(
                 Text(artistName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
             }
             androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.White.copy(alpha = 0.14f), thickness = 0.5.dp)
-            Text("También disponible en", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.also_available_on), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 stores.forEach { (name, icon, url) ->
                     Column(Modifier.width(74.dp).clickable { runCatching { uriHandler.openUri(url) } }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -610,7 +604,7 @@ private fun MelodicSongAboutContent(
                     .background(Color.White.copy(alpha = 0.24f)).clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Listo", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(stringResource(Res.string.done), color = Color.White, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.navigationBarsPadding())
         }

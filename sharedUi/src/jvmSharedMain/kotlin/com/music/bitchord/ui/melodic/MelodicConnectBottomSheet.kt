@@ -65,6 +65,8 @@ import com.music.bitchord.ui.player.AudioOutputKind
 import com.music.bitchord.ui.player.BluetoothForm
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.rememberAudioOutputs
+import com.music.bitchord.sharedui.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 private val ConnectSheetBackground = Color(0xFF121214)
 private val ConnectCardBackground = Color(0xFF1C1C1F)
@@ -77,7 +79,7 @@ private val ConnectSubtitleColor = Color(0xFF9E9EA4)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MelodicConnectBottomSheet(
+fun MelodicConnectBottomSheet(
     isPlaying: Boolean,
     onDismiss: () -> Unit,
     onOpenPipeline: () -> Unit = {},
@@ -291,7 +293,7 @@ internal fun MelodicConnectBottomSheet(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Flujo de procesamiento de audio",
+                        text = stringResource(Res.string.audio_pipeline),
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -319,7 +321,7 @@ internal fun MelodicConnectBottomSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MelodicAudioPipelineBottomSheet(
+fun MelodicAudioPipelineBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -351,13 +353,13 @@ internal fun MelodicAudioPipelineBottomSheet(
                 .padding(bottom = 24.dp),
         ) {
             Text(
-                text = "Flujo de procesamiento de audio",
+                text = stringResource(Res.string.audio_pipeline),
                 color = Color.White,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "Ruta de la señal en vivo, del decodificador a la salida",
+                text = stringResource(Res.string.audio_pipeline_description),
                 color = ConnectSubtitleColor,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
@@ -366,49 +368,49 @@ internal fun MelodicAudioPipelineBottomSheet(
             val sampleRateLabel = stats?.sampleRateHz?.let { "${it / 1000} kHz" } ?: "—"
             val formatLabel = stats?.mimeType ?: "—"
             MelodicPipelineCard(
-                title = "Información de la canción",
+                title = stringResource(Res.string.song_information),
                 rows = listOf(
-                    "Fuente" to (stats?.sourceName ?: "—"),
-                    "Formato" to formatLabel,
-                    "Frecuencia de muestreo" to sampleRateLabel,
-                    "Tasa de bits" to (stats?.bitrateKbps?.let { "$it kbps" } ?: "—"),
-                    "Canales" to (stats?.channels?.let { if (it == 2) "Estéreo" else "$it ch" } ?: "—"),
+                    stringResource(Res.string.audio_source) to (stats?.sourceName ?: "—"),
+                    stringResource(Res.string.audio_format) to formatLabel,
+                    stringResource(Res.string.sample_rate) to sampleRateLabel,
+                    stringResource(Res.string.bit_rate) to (stats?.bitrateKbps?.let { "$it kbps" } ?: "—"),
+                    stringResource(Res.string.channels) to (stats?.channels?.let { if (it == 2) stringResource(Res.string.stereo) else stringResource(Res.string.channel_count, it) } ?: "—"),
                 ),
             )
             MelodicPipelineConnector()
             MelodicPipelineCard(
-                title = "Decodificador",
+                title = stringResource(Res.string.decoder),
                 rows = listOf(
-                    "Formato" to formatLabel,
-                    "Profundidad de bits" to (stats?.bitDepth?.let { "$it-bit" } ?: "—"),
-                    "Frecuencia de salida" to sampleRateLabel,
+                    stringResource(Res.string.audio_format) to formatLabel,
+                    stringResource(Res.string.bit_depth_label) to (stats?.bitDepth?.let { "$it-bit" } ?: "—"),
+                    stringResource(Res.string.output_frequency) to sampleRateLabel,
                 ),
             )
             MelodicPipelineConnector()
             MelodicPipelineCard(
-                title = "Remuestreador",
+                title = stringResource(Res.string.resampler),
                 rows = listOf(
-                    "Tasa I/O" to (
+                    stringResource(Res.string.io_rate) to (
                         stats?.sampleRateHz?.let { "${it / 1000} kHz → ${it / 1000} kHz" } ?: "—"
                     ),
-                    "Tipo" to "None",
+                    stringResource(Res.string.type) to stringResource(Res.string.pipeline_none),
                 ),
             )
             MelodicPipelineConnector()
             MelodicPipelineCard(
-                title = "DSP",
+                title = stringResource(Res.string.dsp),
                 rows = listOf(
-                    "Formato PCM" to outputFormat.summary,
-                    "Frecuencia de muestreo" to sampleRateLabel,
-                    "Ganancia" to "Desactivado",
+                    stringResource(Res.string.pcm_format) to outputFormat.summary,
+                    stringResource(Res.string.sample_rate) to sampleRateLabel,
+                    stringResource(Res.string.gain) to stringResource(Res.string.disabled),
                 ),
             )
             MelodicPipelineConnector()
             MelodicPipelineCard(
-                title = "Salida",
+                title = stringResource(Res.string.audio_output_stage),
                 rows = listOf(
-                    "Dispositivo" to (activeDevice?.name?.ifBlank { null } ?: PlayerPlatform.host.deviceModel.ifBlank { "Este teléfono" }),
-                    "Pista de audio" to outputFormat.summary,
+                    stringResource(Res.string.device) to (activeDevice?.name?.ifBlank { null } ?: PlayerPlatform.host.deviceModel.ifBlank { stringResource(Res.string.this_phone) }),
+                    stringResource(Res.string.audio_track) to outputFormat.summary,
                 ),
             )
         }
