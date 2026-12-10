@@ -155,3 +155,15 @@ En pantallas de colección (Playlists, Álbumes, Artistas, Estaciones):
 ## 9. Badges Dinámicos `NUEVO` en Ajustes (`AppSettings.kt` / `SettingsSheet.kt`)
 - **Ciclo de Vida:** Toda opción nueva en Ajustes registra su constante `FEATURE_<NOMBRE>` en `AppSettings.kt`, conecta `R.string.settings_badge_new` en su categoría y fila concreta, y llama a `AppSettings.markFeatureSeen(FEATURE_<NOMBRE>)` al interactuar con ella (nunca al abrir Ajustes).
 - **Una Sola Línea:** Renderizar el badge siempre en una sola línea horizontal (`maxLines = 1`, `softWrap = false`).
+
+---
+
+## 10. Sheets apilados en Melodic Dark
+
+Estas reglas se aplican únicamente a `MELODIC_DARK`; no cambian el comportamiento ni el diseño de `LIQUID_GLASS`:
+
+1. Todo sheet secundario apilado abre con `skipPartiallyExpanded = false` y, cuando el contenido lo permite, se detiene inicialmente cerca del 60 % de la altura de pantalla. La expansión completa queda a cargo del gesto ascendente del usuario.
+2. El sheet trasero permanece fijo en su ancla vertical durante el arrastre frontal, con una traslación de stack estática (nunca sumar el drag del frontal), `scaleX = scaleY = 0.93f` y scrim `0.38f` mientras el frontal está abierto. Solo cuando el frontal baja del ancla parcial hacia `Dismissed`, escala `0.93f -> 1f` y scrim `0.38f -> 0f` interpolan en el mismo sitio.
+3. El frontal y el trasero conservan `ScrollState` independientes. El scroll vertical consumido por el frontal se refleja en el estado de scroll trasero, sin compartir su estado modal de arrastre ni conectar sus `NestedScrollConnection`.
+4. La superficie opaca `#161618` de cada hoja apilada debe cubrir hasta el borde físico inferior. Coloca `navigationBarsPadding()` como espacio interno después del botón final, dentro de la superficie oscura; no dejes el inset fuera del fondo opaco.
+5. El sheet trasero escala con `TransformOrigin(0.5f, 1f)` para mantener fijo su borde inferior. No apliques una `translationY` negativa al contenedor de la hoja que pueda descubrir una franja inferior durante el arrastre o el cierre del sheet frontal.

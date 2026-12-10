@@ -813,7 +813,7 @@ object InnertubeParser {
             // art where a catalogue track has square album cover art. Not an
             // episode, whose art is a widescreen still too: it is listened to,
             // and a "video" is dropped from the All tab's results.
-            isVideo = !episode && (rowType == "video" || thumbnails.isNotSquare()),
+            isVideo = !episode && (rowType == "video" || rowType == "vídeo" || thumbnails.isNotSquare()),
             isExplicit = renderer.hasExplicitBadge(),
             // Extract the "Remove from history" feedback token from the row's menu, if present.
             feedbackToken = extractFeedbackToken(renderer),
@@ -935,7 +935,7 @@ object InnertubeParser {
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),
             albumId = credits.albumId,
             albumName = credits.albumName,
-            isVideo = rowType == "video" || thumbnails.isNotSquare(),
+            isVideo = rowType == "video" || rowType == "vídeo" || thumbnails.isNotSquare(),
             isExplicit = renderer["subtitleBadges"].hasExplicitBadge(),
         )
     }
@@ -1769,7 +1769,7 @@ object InnertubeParser {
             pageType.contains("ALBUM", ignoreCase = true)
         return ShelfItem(
             title = title,
-            subtitle = subtitle,
+            subtitle = if (videoId != null) artistFromSubtitle(subtitle) else subtitle,
             thumbnailUrl = thumbnails.best(),
             videoId = videoId,
             browseId = resolvedBrowseId,
@@ -1792,10 +1792,10 @@ object InnertubeParser {
      * subtitle, so a "Song" or "Single" heading drops out the same way.
      */
     fun artistFromSubtitle(subtitle: String): String {
-        val parts = subtitle.split(" • ").map(String::trim).filter { it.isNotBlank() }
+        val parts = subtitle.split(Regex("\\s*[•·]\\s*")).map(String::trim).filter { it.isNotBlank() }
         return parts.firstOrNull {
-            it.lowercase() !in TYPE_WORDS && !it.matches(TALLY) && !it.matches(DURATION)
-        } ?: subtitle
+            it.lowercase(Locale.ROOT) !in TYPE_WORDS && !it.matches(TALLY) && !it.matches(DURATION)
+        } ?: "Unknown artist"
     }
 
     /**
@@ -1840,7 +1840,7 @@ object InnertubeParser {
     /** Header lines that name the artist, in either header shape. */
     private val HEADER_CREDIT_LINES = listOf("straplineTextOne", "subtitle")
     private val TYPE_WORDS = setOf(
-        "song", "video", "album", "single", "ep", "artist",
+        "song", "canción", "video", "vídeo", "album", "álbum", "single", "sencillo", "ep", "artist", "artista",
         "playlist", "podcast", "episode",
     )
     /**

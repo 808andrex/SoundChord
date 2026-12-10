@@ -2263,6 +2263,7 @@ fun NowPlayingScreen(
                 onVideoRenderedChanged = { videoRendered = it },
                 onEnterFullscreen = enterFullscreen,
                 onOpenVideoQuality = { showVideoQuality = true },
+                onOpenStreamInfo = { showAudioPipeline = true },
                 shuffleEnabled = shuffleEnabled,
                 repeatMode = repeatMode,
                 controlsLocked = controlsLocked,
