@@ -1412,6 +1412,8 @@ internal fun AppNavigationHost(
                     title = mood.title,
                     state = states.moodGenreShelves,
                     listState = lists.moodGenreListState,
+                    stripeColor = mood.stripeColor,
+                    onBack = { navigator.pop() },
                     onItemClick = { item ->
                         item.videoId?.let { videoId ->
                             actions.onPlayRadio(
@@ -2248,6 +2250,8 @@ internal fun AppNavigationHost(
                             title = selectedMood.title,
                             state = states.moodGenreShelves,
                             listState = lists.moodGenreListState,
+                            stripeColor = selectedMood.stripeColor,
+                            onBack = { viewModel.closeMoodGenre() },
                             onItemClick = { item ->
                                 item.videoId?.let { videoId ->
                                     actions.onPlayRadio(
@@ -2375,6 +2379,7 @@ internal fun AppNavigationHost(
                             moodState = melodicSearchMoodGenres,
                             onOpenMoodGenre = viewModel::openMoodGenre,
                             onRetryMoodGenres = viewModel::loadMelodicSearchMoodGenres,
+                            onPrioritizeMoodGenres = viewModel::prioritizeMelodicMoodGenres,
                             avatarUrl = states.account?.thumbnailUrl,
                             onOpenProfile = actions.onShowAccountSelector,
                             title = stringResource(R.string.search),

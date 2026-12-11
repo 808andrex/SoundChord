@@ -92,7 +92,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
 import coil3.toBitmap
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
@@ -157,6 +159,7 @@ fun MelodicSearchScreen(
     moodState: UiState<List<MoodGenreSection>>,
     onOpenMoodGenre: (MoodGenre) -> Unit,
     onRetryMoodGenres: () -> Unit,
+    onPrioritizeMoodGenres: (List<MoodGenre>) -> Unit = {},
     avatarUrl: String?,
     onOpenProfile: () -> Unit,
     title: String,
@@ -247,6 +250,7 @@ fun MelodicSearchScreen(
                     state = moodState,
                     onCategoryClick = onOpenMoodGenre,
                     onRetry = onRetryMoodGenres,
+                    onPrioritizeVisible = onPrioritizeMoodGenres,
                     bottomPadding = contentPadding.calculateBottomPadding(),
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -484,6 +488,7 @@ private fun MelodicSearchBrowseContent(
     state: UiState<List<MoodGenreSection>>,
     onCategoryClick: (MoodGenre) -> Unit,
     onRetry: () -> Unit,
+    onPrioritizeVisible: (List<MoodGenre>) -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -508,7 +513,23 @@ private fun MelodicSearchBrowseContent(
                 Text(stringResource(Res.string.search_empty), color = MelodicSearchSecondary)
             }
         } else {
+            val browseListState = rememberLazyListState()
+            LaunchedEffect(browseListState, state.data) {
+                snapshotFlow {
+                    browseListState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                        val key = info.key as? String ?: return@mapNotNull null
+                        if (!key.startsWith("melodic-search-grid-")) return@mapNotNull null
+                        key.removePrefix("melodic-search-grid-").toIntOrNull()
+                    }
+                }.collect { visibleSectionIndices ->
+                    val missing = visibleSectionIndices
+                        .flatMap { idx -> state.data.getOrNull(idx)?.items.orEmpty() }
+                        .filter { it.artworkUrls.isEmpty() }
+                    if (missing.isNotEmpty()) onPrioritizeVisible(missing)
+                }
+            }
             LazyColumn(
+                state = browseListState,
                 modifier = modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -590,8 +611,18 @@ fun MelodicSearchCategoryCard(mood: MoodGenre, onClick: () -> Unit, modifier: Mo
 
 @Composable
 private fun BoxScope.MelodicSearchLayeredCover(url: String, size: androidx.compose.ui.unit.Dp, rotation: Float, x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp) {
+    val context = LocalPlatformContext.current
+    val request = remember(url, context) {
+        val sizedUrl = url.artworkAt(160)
+        ImageRequest.Builder(context)
+            .data(sizedUrl)
+            .size(160, 160)
+            .memoryCacheKey(sizedUrl)
+            .diskCacheKey(sizedUrl)
+            .build()
+    }
     AsyncImage(
-        model = url.artworkAt(128),
+        model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier

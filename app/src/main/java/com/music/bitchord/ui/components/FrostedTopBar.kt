@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
@@ -183,6 +184,8 @@ fun FrostedTopBar(
     opaqueBackdrop: Boolean = false,
     /** Circular back surface and no collapsing title, for artwork-led pages. */
     artworkPageChrome: Boolean = false,
+    /** Compact Melodic Dark subpage back control; Liquid Glass keeps its existing surface. */
+    melodicBackButton: Boolean = false,
     /** Source sampled by floating top-bar surfaces when liquid glass is off. */
     backButtonHazeState: HazeState? = null,
     trailingTitle: String? = null,
@@ -323,6 +326,7 @@ fun FrostedTopBar(
                     ArtworkPageBackButton(
                         onClick = onBack,
                         hazeState = backButtonHazeState,
+                        melodicStyle = melodicBackButton,
                         // The surface edge aligns with the floating navbar. The
                         // padding belongs outside the circle; its icon remains
                         // centred in the same 44dp control in every material.
@@ -463,8 +467,23 @@ fun TopBarGlassCircleButton(
 private fun ArtworkPageBackButton(
     onClick: () -> Unit,
     hazeState: HazeState?,
+    melodicStyle: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (melodicStyle && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        IconButton(
+            onClick = onClick,
+            modifier = modifier.size(48.dp),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.back),
+                tint = Color(0xFFF2F2F5),
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        return
+    }
     val shape = CircleShape
     val visualConfig = LocalSoundChordVisualConfig.current
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()

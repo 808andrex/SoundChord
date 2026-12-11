@@ -846,9 +846,13 @@ internal fun BitChordChrome(
         state.detail == null &&
         state.selectedMoodGenre == null &&
         state.selectedTab == TAB_SEARCH
+    val isMelodicSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        (state.route is AppRoute.MoodGenreDetail || state.route is AppRoute.LibraryShowAll || state.selectedMoodGenre != null)
+    val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
 
     Box(modifier) {
-        if (!isMelodicHomeTab && !isMelodicSearchTab) {
+        if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicGenreDetail) {
             val useScrimOnlyTopFade = !visualConfig.blurEnabled ||
                 state.reduceDynamicBlur ||
                 !state.glassActive ||
@@ -921,6 +925,7 @@ internal fun BitChordChrome(
             transparentBackdrop = true,
             opaqueBackdrop = state.route == AppRoute.Settings || state.route == AppRoute.About || state.route is AppRoute.SettingsSection,
             artworkPageChrome = true,
+            melodicBackButton = isMelodicSubpage,
             backButtonHazeState = state.hazeState,
             centeredTitle = state.recognitionOpen || state.route == AppRoute.History ||
                 state.route == AppRoute.RecognitionHistory || state.route == AppRoute.RadioHistory,
@@ -1112,7 +1117,7 @@ internal fun BitChordChrome(
                             )
                         }
                     }
-                    if (state.route is AppRoute.LibraryShowAll) {
+                    if (state.route is AppRoute.LibraryShowAll && !isMelodicSubpage) {
                         Box {
                             IconButton(onClick = { librarySortMenuOpen = true }) {
                                 Icon(
@@ -1376,10 +1381,10 @@ internal fun BitChordChrome(
                             Icon(Icons.Rounded.History, contentDescription = stringResource(com.soundchord.features.R.string.radio_history_title), tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
-                    if (state.route != AppRoute.Downloads && !state.recognitionOpen) {
+                    if (!isMelodicSubpage && state.route != AppRoute.Downloads && !state.recognitionOpen) {
                         TopBarDownloadButton(onClick = { actions.onPushRoute(AppRoute.Downloads) })
                     }
-                    if (!state.isReleaseDetail && state.route != AppRoute.RecognitionHistory && state.route != AppRoute.RadioHistory) {
+                    if (!isMelodicSubpage && !state.isReleaseDetail && state.route != AppRoute.RecognitionHistory && state.route != AppRoute.RadioHistory) {
                         TopBarAccountButton(
                             account = state.account,
                             onClick = actions.onAccountClick,

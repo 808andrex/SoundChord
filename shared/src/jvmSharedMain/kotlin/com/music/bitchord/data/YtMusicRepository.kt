@@ -961,7 +961,12 @@ object YtMusicRepository {
         val key = "$browseId:${params.orEmpty()}"
         moodGenreShelfCache[key]?.let { return Result.success(it) }
         return call("mood-genre:$browseId") {
-            InnertubeParser.parseHome(Innertube.browse(browseId, params))
+            val response = Innertube.browse(browseId, params)
+            val shelves = InnertubeParser.parseHome(response)
+            val description = InnertubeParser.parseDescription(response)?.trim()?.takeIf(String::isNotEmpty)
+            if (description != null && shelves.isNotEmpty()) {
+                shelves.mapIndexed { index, shelf -> if (index == 0) shelf.copy(subtitle = description) else shelf }
+            } else shelves
         }.also { result -> result.getOrNull()?.let { moodGenreShelfCache.putIfAbsent(key, it) } }
     }
 

@@ -32,8 +32,10 @@ import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.ReplayPeriod
 import android.util.Log
 import java.io.File
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
@@ -160,7 +162,6 @@ import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.matchesSearch
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 const val APPLE_MUSIC_PAGE_PREFIX = "apple:playlist:"
@@ -281,6 +282,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _melodicSearchMoodGenres = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
     val melodicSearchMoodGenres: StateFlow<UiState<List<MoodGenreSection>>> = _melodicSearchMoodGenres.asStateFlow()
     private var melodicSearchMoodGenresRequested = false
+    private var melodicSearchMoodGenresJob: Job? = null
+    private val melodicMoodArtworkCache = ConcurrentHashMap<Pair<String, String?>, List<String>>()
+    private val melodicMoodShelvesCache = ConcurrentHashMap<Pair<String, String?>, List<HomeShelf>>()
+    private val melodicMoodInFlightKeys = ConcurrentHashMap.newKeySet<Pair<String, String?>>()
 
     private val _moodGenreShelves = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val moodGenreShelves: StateFlow<UiState<List<HomeShelf>>> = _moodGenreShelves.asStateFlow()
@@ -2892,7 +2897,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         val appContext = getApplication<Application>()
-        hydrateMelodicCachesFromDisk(appContext)
+        viewModelScope.launch(Dispatchers.IO) {
+            hydrateMelodicCachesFromDisk(appContext)
+        }
         TopPicks.tasteProvider = { localTaste() }
         TopPicks.libraryPlaylistHeroResolver = { now, excludedCatalogKeys ->
             resolveLibraryFeaturedHeroPick(now, excludedCatalogKeys)
@@ -3271,45 +3278,377 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Melodic Dark search uses the full server grouping, including its personalized For you section. */
     fun loadMelodicSearchMoodGenres() {
-        if (melodicSearchMoodGenresRequested) return
+        if (melodicSearchMoodGenresRequested && _melodicSearchMoodGenres.value is UiState.Success) return
         melodicSearchMoodGenresRequested = true
-        viewModelScope.launch {
-            val state = YtMusicRepository.moodAndGenres(includeForYou = true).fold(
-                onSuccess = { sections ->
-                    if (sections.isEmpty()) UiState.Error(text(R.string.nothing_to_explore))
-                    else UiState.Success(sections)
-                },
-                onFailure = { UiState.Error(it.friendly()) },
-            )
-            _melodicSearchMoodGenres.value = state
-            if (state is UiState.Error) melodicSearchMoodGenresRequested = false
-            (state as? UiState.Success)?.data?.let { sections ->
-                viewModelScope.launch {
-                    val limiter = Semaphore(4)
-                    coroutineScope {
-                        sections.flatMap(MoodGenreSection::items).forEach { item ->
-                            launch {
-                                val artworks = limiter.withPermit {
-                                    YtMusicRepository.moodGenreArtwork(item.browseId, item.params).getOrNull()
-                                } ?: return@launch
-                                val current = (_melodicSearchMoodGenres.value as? UiState.Success)?.data ?: return@launch
-                                _melodicSearchMoodGenres.value = UiState.Success(current.map { section ->
-                                    section.copy(items = section.items.map { currentItem ->
-                                        if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
-                                            currentItem.copy(
-                                                thumbnailUrl = artworks.firstOrNull() ?: currentItem.thumbnailUrl,
-                                                artworkUrls = artworks,
-                                            )
-                                        } else currentItem
-                                    })
-                                })
+        melodicSearchMoodGenresJob?.cancel()
+        melodicSearchMoodGenresJob = viewModelScope.launch(Dispatchers.IO) {
+            val rawResult = YtMusicRepository.moodAndGenres(includeForYou = true)
+            val rawSections = rawResult.getOrElse { failure ->
+                melodicSearchMoodGenresRequested = false
+                _melodicSearchMoodGenres.value = UiState.Error(failure.friendly())
+                return@launch
+            }
+            if (rawSections.isEmpty()) {
+                _melodicSearchMoodGenres.value = UiState.Error(text(R.string.nothing_to_explore))
+                return@launch
+            }
+
+            val profile = withContext(Dispatchers.Default) { collectMelodicUserAffinityProfile() }
+            var currentRawSections = applyCachedMoodArtwork(rawSections)
+            val initialPersonalized = withContext(Dispatchers.Default) {
+                personalizeMelodicMoodSections(currentRawSections, melodicMoodShelvesCache, profile)
+            }
+            _melodicSearchMoodGenres.value = UiState.Success(initialPersonalized)
+
+            val allItems = currentRawSections.flatMap(MoodGenreSection::items)
+                .distinctBy { it.browseId to it.params }
+            val priorityKeys = LinkedHashSet<Pair<String, String?>>().apply {
+                initialPersonalized.firstOrNull()?.items?.take(6)?.forEach { add(it.browseId to it.params) }
+                initialPersonalized.getOrNull(1)?.items?.take(4)?.forEach { add(it.browseId to it.params) }
+            }
+            val (priorityItems, remainingItems) = allItems
+                .filterNot { melodicMoodArtworkCache.containsKey(it.browseId to it.params) }
+                .partition { (it.browseId to it.params) in priorityKeys }
+
+            val limiter = Semaphore(permits = 8)
+
+            suspend fun fetchBatch(batch: List<MoodGenre>) {
+                if (batch.isEmpty()) return
+                coroutineScope {
+                    batch.map { item ->
+                        async {
+                            val key = item.browseId to item.params
+                            if (melodicMoodArtworkCache.containsKey(key) || !melodicMoodInFlightKeys.add(key)) {
+                                return@async
+                            }
+                            try {
+                                val shelves = limiter.withPermit {
+                                    YtMusicRepository.moodGenreShelves(item.browseId, item.params).getOrNull()
+                                } ?: return@async
+                                melodicMoodShelvesCache[key] = shelves
+                                val artworks = shelves.asSequence()
+                                    .flatMap { it.items.asSequence() }
+                                    .mapNotNull(ShelfItem::thumbnailUrl)
+                                    .distinct()
+                                    .take(2)
+                                    .toList()
+                                melodicMoodArtworkCache[key] = artworks
+                            } finally {
+                                melodicMoodInFlightKeys.remove(key)
                             }
                         }
-                    }
+                    }.awaitAll()
+                }
+            }
+
+            suspend fun publishPersonalized() {
+                currentRawSections = applyCachedMoodArtwork(currentRawSections)
+                val next = withContext(Dispatchers.Default) {
+                    personalizeMelodicMoodSections(currentRawSections, melodicMoodShelvesCache, profile)
+                }
+                val currentData = (_melodicSearchMoodGenres.value as? UiState.Success)?.data
+                if (currentData != next) {
+                    _melodicSearchMoodGenres.value = UiState.Success(next)
+                }
+            }
+
+            if (priorityItems.isNotEmpty()) {
+                fetchBatch(priorityItems)
+                publishPersonalized()
+            }
+            if (remainingItems.isNotEmpty()) {
+                remainingItems.chunked(16).forEach { chunk ->
+                    fetchBatch(chunk)
+                    publishPersonalized()
                 }
             }
         }
     }
+
+    fun prioritizeMelodicMoodGenres(visibleItems: List<MoodGenre>) {
+        if (AppSettings.visualTheme.value != AppVisualTheme.MELODIC_DARK) return
+        val missing = visibleItems
+            .distinctBy { it.browseId to it.params }
+            .filter { item ->
+                val key = item.browseId to item.params
+                !melodicMoodArtworkCache.containsKey(key) && !melodicMoodInFlightKeys.contains(key)
+            }
+        if (missing.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val limiter = Semaphore(permits = 8)
+            coroutineScope {
+                missing.map { item ->
+                    async {
+                        val key = item.browseId to item.params
+                        if (melodicMoodArtworkCache.containsKey(key) || !melodicMoodInFlightKeys.add(key)) {
+                            return@async
+                        }
+                        try {
+                            val shelves = limiter.withPermit {
+                                YtMusicRepository.moodGenreShelves(item.browseId, item.params).getOrNull()
+                            } ?: return@async
+                            melodicMoodShelvesCache[key] = shelves
+                            val artworks = shelves.asSequence()
+                                .flatMap { it.items.asSequence() }
+                                .mapNotNull(ShelfItem::thumbnailUrl)
+                                .distinct()
+                                .take(2)
+                                .toList()
+                            melodicMoodArtworkCache[key] = artworks
+                        } finally {
+                            melodicMoodInFlightKeys.remove(key)
+                        }
+                    }
+                }.awaitAll()
+            }
+            val current = (_melodicSearchMoodGenres.value as? UiState.Success)?.data ?: return@launch
+            val updated = applyCachedMoodArtwork(current)
+            if (updated != current) {
+                _melodicSearchMoodGenres.value = UiState.Success(updated)
+            }
+        }
+    }
+
+    private fun applyCachedMoodArtwork(sections: List<MoodGenreSection>): List<MoodGenreSection> {
+        if (melodicMoodArtworkCache.isEmpty()) return sections
+        return sections.map { section ->
+            section.copy(items = section.items.map { item ->
+                val cached = melodicMoodArtworkCache[item.browseId to item.params]
+                if (!cached.isNullOrEmpty() && item.artworkUrls != cached) {
+                    item.copy(
+                        thumbnailUrl = cached.firstOrNull() ?: item.thumbnailUrl,
+                        artworkUrls = cached,
+                    )
+                } else item
+            })
+        }
+    }
+
+    private data class MelodicAffinityProfile(
+        val artistWeights: Map<String, Float>,
+        val keywordWeights: Map<String, Float>,
+    ) {
+        fun isEmpty(): Boolean = artistWeights.isEmpty() && keywordWeights.isEmpty()
+    }
+
+    private suspend fun collectMelodicUserAffinityProfile(): MelodicAffinityProfile {
+        val artists = HashMap<String, Float>()
+        val keywords = HashMap<String, Float>()
+
+        fun addArtist(rawName: String?, weight: Float) {
+            val clean = rawName?.trim()?.takeIf {
+                it.isNotBlank() && !it.equals("Unknown artist", ignoreCase = true)
+            } ?: return
+            clean.split(Regex("\\s*(?:,|&|\\bfeat\\.|\\bft\\.|\\bx\\b|/)\\s*", RegexOption.IGNORE_CASE))
+                .map { normalizeAffinityText(it) }
+                .filter { it.length >= 2 }
+                .forEach { normalized ->
+                    artists[normalized] = (artists[normalized] ?: 0f) + weight
+                }
+        }
+
+        fun addKeywords(rawText: String?, weight: Float) {
+            val text = rawText?.takeIf { it.isNotBlank() } ?: return
+            affinityTokens(text).forEach { token ->
+                keywords[token] = (keywords[token] ?: 0f) + weight
+            }
+        }
+
+        fun addSongSignal(song: Song, weight: Float) {
+            addArtist(song.artist, weight)
+            song.artists.forEach { ref -> addArtist(ref.name, weight * 0.9f) }
+            addKeywords(song.title, weight * 0.35f)
+        }
+
+        val historySongs = (_history.value as? UiState.Success)?.data.orEmpty()
+        historySongs.forEachIndexed { index, song ->
+            val decay = (3.0f - (index * 1.8f / historySongs.size.coerceAtLeast(1))).coerceAtLeast(1.0f)
+            addSongSignal(song, decay)
+        }
+
+        val libraryData = (_library.value as? UiState.Success)?.data
+        libraryData?.likedSongs.orEmpty().take(40).forEach { song -> addSongSignal(song, 2.2f) }
+        libraryData?.librarySongs.orEmpty().take(40).forEach { song -> addSongSignal(song, 1.4f) }
+        libraryData?.shelves.orEmpty()
+            .filter { it.title == YtMusicRepository.ARTISTS_SHELF || it.title == YtMusicRepository.SUBSCRIPTIONS_SHELF }
+            .flatMap { it.items }
+            .take(30)
+            .forEach { item -> addArtist(item.title, 2.5f) }
+
+        val recentSearches = SearchHistory.recent.value
+        recentSearches.take(20).forEachIndexed { index, entry ->
+            val decay = (1.9f - index * 0.07f).coerceAtLeast(0.6f)
+            when (entry.entityType) {
+                EntityType.ARTIST -> addArtist(entry.title, decay * 1.3f)
+                EntityType.TRACK, EntityType.ALBUM, EntityType.PLAYLIST -> {
+                    addArtist(entry.subtitle.substringBefore("·").trim(), decay)
+                    addKeywords(entry.title, decay * 0.6f)
+                }
+                else -> addKeywords(entry.title, decay)
+            }
+        }
+
+        val homeShelves = (_home.value as? UiState.Success)?.data.orEmpty()
+        homeShelves.forEach { shelf ->
+            val normTitle = normalizeAffinityText(shelf.title)
+            if (MELODIC_GENERIC_HOME_SHELVES.none { it in normTitle }) {
+                addKeywords(shelf.title, 2.2f)
+            }
+            shelf.items.take(12).forEach { item ->
+                addArtist(item.subtitle, 1.0f)
+                addKeywords(item.title, 0.45f)
+            }
+        }
+
+        val month = runCatching { ListeningStats.summary(ReplayPeriod.THIS_MONTH) }.getOrNull()
+        val allTime = if (month == null || month.artists.size < 5) {
+            runCatching { ListeningStats.summary(ReplayPeriod.ALL_TIME) }.getOrNull()
+        } else null
+        ((month?.artists.orEmpty()) + (allTime?.artists.orEmpty()))
+            .distinctBy { it.title.lowercase(Locale.ROOT) }
+            .take(25)
+            .forEachIndexed { index, artist ->
+                addArtist(artist.title, (2.8f - index * 0.08f).coerceAtLeast(1.0f))
+            }
+        ((month?.genres.orEmpty()) + (allTime?.genres.orEmpty()))
+            .distinctBy { it.title.lowercase(Locale.ROOT) }
+            .take(12)
+            .forEachIndexed { index, genre ->
+                addKeywords(genre.title, (3.4f - index * 0.15f).coerceAtLeast(1.4f))
+            }
+        ((month?.songs.orEmpty()) + (allTime?.songs.orEmpty()))
+            .distinctBy { it.song.videoId }
+            .take(15)
+            .forEach { entry -> addSongSignal(entry.song, 1.6f) }
+
+        return MelodicAffinityProfile(artists, keywords)
+    }
+
+    private fun personalizeMelodicMoodSections(
+        rawSections: List<MoodGenreSection>,
+        cachedShelves: Map<Pair<String, String?>, List<HomeShelf>>,
+        profile: MelodicAffinityProfile,
+    ): List<MoodGenreSection> {
+        if (rawSections.isEmpty()) return rawSections
+        val forYouIndex = rawSections.indexOfFirst { section ->
+            val normTitle = normalizeAffinityText(section.title)
+            normTitle == "for you" || normTitle == "para ti"
+        }.let { explicitIndex ->
+            if (explicitIndex >= 0) explicitIndex
+            else if (rawSections.size > 1) {
+                val firstKeys = rawSections.first().items.map { it.browseId to it.params }.toSet()
+                val laterKeys = rawSections.drop(1).flatMap { it.items }.map { it.browseId to it.params }.toSet()
+                if (firstKeys.isNotEmpty() && firstKeys.all { it in laterKeys }) 0 else -1
+            } else -1
+        }
+
+        val candidatePool = rawSections
+            .filterIndexed { index, _ -> index != forYouIndex }
+            .flatMap { it.items }
+            .distinctBy { it.browseId to it.params }
+        if (candidatePool.isEmpty() || profile.isEmpty()) {
+            return if (forYouIndex >= 0) {
+                rawSections.mapIndexed { index, section ->
+                    if (index == forYouIndex) section.copy(items = section.items.take(6)) else section
+                }
+            } else rawSections
+        }
+
+        val scored = candidatePool.mapIndexed { index, item ->
+            val shelves = cachedShelves[item.browseId to item.params]
+            Triple(item, scoreMoodGenreAffinity(item, shelves, profile), index)
+        }
+        val maxScore = scored.maxOfOrNull { it.second } ?: 0f
+        if (maxScore <= 0f) {
+            return if (forYouIndex >= 0) {
+                rawSections.mapIndexed { index, section ->
+                    if (index == forYouIndex) section.copy(items = section.items.take(6)) else section
+                }
+            } else rawSections
+        }
+
+        val topSix = scored
+            .sortedWith(compareByDescending<Triple<MoodGenre, Float, Int>> { it.second }.thenBy { it.third })
+            .take(6)
+            .map { it.first }
+        val topSixKeys = topSix.mapTo(HashSet()) { it.browseId to it.params }
+
+        val updated = rawSections.mapIndexed { index, section ->
+            if (index == forYouIndex) {
+                section.copy(items = topSix)
+            } else {
+                val filtered = section.items.filterNot { (it.browseId to it.params) in topSixKeys }
+                if (filtered.size >= 4) section.copy(items = filtered) else section
+            }
+        }
+        return if (forYouIndex >= 0) {
+            updated
+        } else {
+            listOf(MoodGenreSection(text(R.string.shelf_for_you), topSix)) + updated
+        }
+    }
+
+    private fun scoreMoodGenreAffinity(
+        item: MoodGenre,
+        shelves: List<HomeShelf>?,
+        profile: MelodicAffinityProfile,
+    ): Float {
+        var score = 0f
+        affinityTokens(item.title).forEach { token ->
+            val weight = profile.keywordWeights[token] ?: 0f
+            if (weight > 0f) score += weight * 3.5f
+        }
+        if (shelves.isNullOrEmpty()) return score
+
+        val matchedArtists = HashSet<String>()
+        val matchedKeywords = HashSet<String>()
+        shelves.forEach { shelf ->
+            val shelfNorm = normalizeAffinityText(shelf.title)
+            affinityTokens(shelfNorm).forEach { token ->
+                if (matchedKeywords.add(token)) {
+                    profile.keywordWeights[token]?.let { score += it * 0.8f }
+                }
+            }
+            shelf.items.forEach { shelfItem ->
+                val itemText = " ${normalizeAffinityText("${shelfItem.title} ${shelfItem.subtitle}")} "
+                profile.artistWeights.forEach { (artist, weight) ->
+                    if (artist !in matchedArtists && itemText.contains(" $artist ")) {
+                        matchedArtists.add(artist)
+                        score += weight * 2.5f
+                    }
+                }
+                affinityTokens(shelfItem.title).forEach { token ->
+                    if (matchedKeywords.add(token)) {
+                        profile.keywordWeights[token]?.let { score += it * 0.45f }
+                    }
+                }
+            }
+        }
+        return score
+    }
+
+    private fun normalizeAffinityText(value: String): String = Normalizer
+        .normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .replace(Regex("\\br\\s*&\\s*b\\b"), "rnb")
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+
+    private fun affinityTokens(value: String): List<String> =
+        normalizeAffinityText(value)
+            .split(' ')
+            .filter { it.length >= 2 && it !in MELODIC_AFFINITY_STOP_WORDS }
+
+    private val MELODIC_AFFINITY_STOP_WORDS = setOf(
+        "the", "and", "for", "you", "with", "from", "mix", "music", "playlist", "playlists",
+        "de", "del", "la", "el", "los", "las", "para", "con", "en", "por", "una", "uno", "lo",
+    )
+
+    private val MELODIC_GENERIC_HOME_SHELVES = setOf(
+        "quick picks", "seleccion rapida", "listen again", "vuelve a escucharlo",
+        "new releases", "novedades", "charts", "exitos", "trending", "tendencias",
+        "recommended", "recomendado", "mixed for you", "mixes para ti",
+    )
 
     fun openMoodGenre(item: MoodGenre) {
         _selectedMoodGenre.value = item
