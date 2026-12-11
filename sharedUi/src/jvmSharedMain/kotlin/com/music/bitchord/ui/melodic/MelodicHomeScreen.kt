@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -84,6 +85,7 @@ import com.music.bitchord.data.model.isOfficialQuickPickSong
 import com.music.bitchord.data.model.isRealAlbumItem
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.artist_label
+import com.music.bitchord.sharedui.resources.ic_logo
 import com.music.bitchord.sharedui.resources.melodic_featured_mix_subtitle
 import com.music.bitchord.sharedui.resources.melodic_forgotten_favorites
 import com.music.bitchord.sharedui.resources.melodic_from_your_library
@@ -102,7 +104,6 @@ import com.music.bitchord.sharedui.resources.melodic_trending_songs
 import com.music.bitchord.sharedui.resources.more
 import com.music.bitchord.sharedui.resources.play
 import com.music.bitchord.sharedui.resources.retry
-import com.music.bitchord.sharedui.resources.search
 import com.music.bitchord.sharedui.resources.shelf_essentials
 import com.music.bitchord.sharedui.resources.shelf_from_the_community
 import com.music.bitchord.sharedui.resources.shelf_listen_again
@@ -129,6 +130,7 @@ import com.music.bitchord.ui.screens.titleRes
 import com.music.bitchord.ui.theme.rememberArtworkPalette
 import com.music.bitchord.ui.theme.stableStatusBarInsets
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.painterResource
 import java.util.Locale
 
 private val MelodicBackground = Color(0xFF121214)
@@ -700,7 +702,6 @@ fun MelodicHomeScreen(
                     listenerName = listenerName,
                     avatarUrl = accountAvatarUrl,
                     onProfileClick = onOpenProfile,
-                    onSearchClick = onOpenSearch ?: onOpenSettings,
                 )
             }
 
@@ -1052,7 +1053,6 @@ private fun MelodicTopHeader(
     listenerName: String?,
     avatarUrl: String?,
     onProfileClick: (() -> Unit)?,
-    onSearchClick: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -1126,31 +1126,11 @@ private fun MelodicTopHeader(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(MelodicSurface)
-                .border(width = 1.dp, color = MelodicBorderSubtle, shape = CircleShape)
-                .then(
-                    if (onSearchClick != null) {
-                        Modifier.clickable(
-                            onClickLabel = stringResource(Res.string.search),
-                            onClick = onSearchClick,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = stringResource(Res.string.search),
-                tint = MelodicTextPrimary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        Image(
+            painter = painterResource(Res.drawable.ic_logo),
+            contentDescription = null,
+            modifier = Modifier.size(width = 30.dp, height = 21.dp).graphicsLayer { alpha = 0.85f },
+        )
     }
 }
 

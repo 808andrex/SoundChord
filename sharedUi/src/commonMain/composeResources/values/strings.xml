@@ -265,6 +265,10 @@
     <string name="shelf_album_item">Album</string>
     <string name="playlist_label">Playlist</string>
     <string name="artist_label">Artist</string>
+    <string name="search_top_results">Top results</string>
+    <string name="search_exact_matches">Exact matches</string>
+    <string name="item_kind_song">Song</string>
+    <string name="search_by_artist">by %1$s</string>
     <string name="mix_label">Mix</string>
     <string name="top_pick_featuring">Featuring %1$s</string>
     <string name="top_pick_and_similar">%1$s &amp; Similar Artists</string>

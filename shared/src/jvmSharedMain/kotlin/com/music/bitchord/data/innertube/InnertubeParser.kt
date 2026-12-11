@@ -219,7 +219,7 @@ object InnertubeParser {
      * The heading is localised, so it's recognised by repeating a later
      * section's button, with the English title as a backstop.
      */
-    fun parseMoodAndGenres(response: JsonObject): List<MoodGenreSection> {
+    fun parseMoodAndGenres(response: JsonObject, includeForYou: Boolean = false): List<MoodGenreSection> {
         val sections = response.o("contents")
             .o("singleColumnBrowseResultsRenderer").a("tabs")?.firstOrNull()
             .o("tabRenderer").o("content").o("sectionListRenderer").a("contents")
@@ -248,7 +248,7 @@ object InnertubeParser {
             val later = parsed.drop(index + 1)
                 .flatMapTo(HashSet()) { it.items.map { item -> item.browseId to item.params } }
             val shortcuts = section.items.any { (it.browseId to it.params) in later }
-            !shortcuts && !section.title.equals("For you", ignoreCase = true)
+            includeForYou || (!shortcuts && !section.title.equals("For you", ignoreCase = true))
         }
     }
 

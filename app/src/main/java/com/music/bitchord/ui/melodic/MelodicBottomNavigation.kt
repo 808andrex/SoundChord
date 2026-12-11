@@ -32,8 +32,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -80,9 +78,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
-import com.music.bitchord.TAB_EXPLORE
 import com.music.bitchord.TAB_HOME
 import com.music.bitchord.TAB_LIBRARY
+import com.music.bitchord.TAB_SEARCH
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.LikeStatus
@@ -187,6 +185,14 @@ private val MELODIC_MINI_CARD_CORNER = 26.dp
 private val MELODIC_MINI_ART_SIZE = 56.dp
 private val MELODIC_MINI_ART_CORNER = 12.dp
 private val MELODIC_SWIPE_THRESHOLD = 48.dp
+
+private val MelodicSearchIcon: ImageVector by lazy {
+    melodicStrokeIcon(
+        name = "melodic_search",
+        pathData = "M17 17L21 21 M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C15.4183 19 19 15.4183 19 11Z",
+        strokeWidth = 1.5f,
+    )
+}
 
 @Immutable
 private data class MelodicNavDestination(
@@ -421,7 +427,7 @@ private fun MelodicMiniActionButton(
 }
 
 /**
- * Edge-to-edge 3-tab bottom navigation bar for Melodic Dark (Home, Explore, Library).
+ * Edge-to-edge 3-tab bottom navigation bar for Melodic Dark (Home, Search, Library).
  */
 @Composable
 fun MelodicBottomBar(
@@ -438,13 +444,13 @@ fun MelodicBottomBar(
     }
 
     val homeLabel = stringResource(R.string.home)
-    val exploreLabel = stringResource(R.string.explore)
+    val searchLabel = stringResource(R.string.search)
     val libraryLabel = stringResource(R.string.library)
 
-    val destinations = remember(homeLabel, exploreLabel, libraryLabel) {
+    val destinations = remember(homeLabel, searchLabel, libraryLabel) {
         listOf(
             MelodicNavDestination(TAB_HOME, homeLabel, MelodicHomeIcon, MelodicHomeIcon),
-            MelodicNavDestination(TAB_EXPLORE, exploreLabel, Icons.Rounded.ViewAgenda, Icons.Outlined.ViewAgenda),
+            MelodicNavDestination(TAB_SEARCH, searchLabel, MelodicSearchIcon, MelodicSearchIcon),
             MelodicNavDestination(TAB_LIBRARY, libraryLabel, MelodicLibraryIcon, MelodicLibraryIcon),
         )
     }

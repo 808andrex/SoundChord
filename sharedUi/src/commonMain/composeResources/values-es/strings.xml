@@ -233,6 +233,10 @@
     <string name="shelf_album_item">Álbum</string>
     <string name="playlist_label">Playlist</string>
     <string name="artist_label">Artista</string>
+    <string name="search_top_results">Resultados principales</string>
+    <string name="search_exact_matches">Coincidencias exactas</string>
+    <string name="item_kind_song">Canción</string>
+    <string name="search_by_artist">por %1$s</string>
     <string name="mix_label">Mix</string>
     <string name="shelf_mixed_for_you">Mixes para ti</string>
     <string name="shelf_new_releases">Álbumes y singles</string>

@@ -173,6 +173,7 @@ import com.soundchord.features.radio.data.RadioHistoryStore
 import com.soundchord.features.radio.playback.toSong
 import com.music.bitchord.ui.screens.RecognitionHistoryScreen
 import com.music.bitchord.ui.screens.SearchScreen
+import com.music.bitchord.ui.melodic.MelodicSearchScreen
 import com.music.bitchord.ui.screens.SegmentedControl
 import com.music.bitchord.ui.screens.SettingsCategory
 import com.music.bitchord.ui.screens.SettingsChoicePage
@@ -721,6 +722,7 @@ internal fun AppNavigationHost(
 ) {
     val context = LocalContext.current
     val visualConfig = LocalSoundChordVisualConfig.current
+    val melodicSearchMoodGenres by viewModel.melodicSearchMoodGenres.collectAsStateWithLifecycle()
     LaunchedEffect(context) {
         withContext(Dispatchers.IO) {
             com.soundchord.features.editorial.data.AppleMusicEditorialRepository.init(context)
@@ -1974,7 +1976,13 @@ internal fun AppNavigationHost(
                 RecognitionScreen(
                     onPlayResult = actions.onPlayRecognizedSong,
                 )
-            } else when ((destination as? AppDestination.Tab)?.index ?: states.selectedTab) {
+            } else when (
+                states.selectedTab.let { tab ->
+                    if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+                        (tab == TAB_EXPLORE || tab == TAB_RADIO)
+                    ) TAB_HOME else tab
+                }
+            ) {
                 TAB_HOME -> {
                     val isReplay26Active by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
                     val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
@@ -2229,7 +2237,162 @@ internal fun AppNavigationHost(
                     onSongLongPress = actions.onOpenSongMenu,
                     onMixLongPress = actions.onBrowseLongPress,
                 )
-                TAB_SEARCH -> SearchScreen(
+                TAB_SEARCH -> if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                    LaunchedEffect(visualConfig.visualTheme) {
+                        viewModel.setSearchSource(SearchSource.YOUTUBE)
+                        viewModel.loadMelodicSearchMoodGenres()
+                    }
+                    val selectedMood = states.selectedMoodGenre
+                    if (selectedMood != null) {
+                        MoodGenrePlaylistsScreen(
+                            title = selectedMood.title,
+                            state = states.moodGenreShelves,
+                            listState = lists.moodGenreListState,
+                            onItemClick = { item ->
+                                item.videoId?.let { videoId ->
+                                    actions.onPlayRadio(
+                                        Song(
+                                            videoId = videoId,
+                                            title = item.title,
+                                            artist = InnertubeParser.artistFromSubtitle(item.subtitle),
+                                            thumbnailUrl = item.thumbnailUrl,
+                                            isVideo = item.isVideo,
+                                        ),
+                                        QueueSource(selectedMood.title, PlaybackSourceType.EXPLORE, selectedMood.browseId),
+                                    )
+                                } ?: item.browseId?.let { browseId ->
+                                    viewModel.openDetail(
+                                        browseId = browseId,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        thumbnailUrl = item.thumbnailUrl,
+                                    )
+                                }
+                            },
+                            onRetry = { viewModel.openMoodGenre(selectedMood) },
+                            contentPadding = states.listPadding,
+                        )
+                    } else {
+                        MelodicSearchScreen(
+                            query = states.query,
+                            onQueryChange = viewModel::onQueryChange,
+                            scrollResetTrigger = states.searchScrollReset,
+                            filter = states.filter,
+                            onFilterChange = viewModel::onFilterChange,
+                            results = states.results,
+                            loadingMore = states.searchLoadingMore,
+                            onLoadMore = viewModel::loadMoreSearchResults,
+                            history = states.searchHistory,
+                            suggestions = states.searchSuggestions,
+                            typeaheadResults = viewModel.typeaheadResults.collectAsStateWithLifecycle().value,
+                            onSubmit = viewModel::submitSearch,
+                            onSuggestionClick = viewModel::searchFor,
+                            onSongClick = { song ->
+                                viewModel.recordEntity(SearchHistoryEntity(
+                                    id = song.videoId,
+                                    title = song.title,
+                                    subtitle = song.artist,
+                                    artworkUrl = song.thumbnailUrl,
+                                    entityType = EntityType.TRACK,
+                                ))
+                                actions.onPlayRadio(song, QueueSource(states.searchLabel, PlaybackSourceType.SEARCH))
+                            },
+                            onSongLongPress = actions.onOpenSongMenu,
+                            onSongSwipe = actions.onSongSwipe,
+                            onBrowseClick = { item ->
+                                viewModel.recordEntity(SearchHistoryEntity(
+                                    id = item.browseId,
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    artworkUrl = item.thumbnailUrl,
+                                    entityType = when (item.type) {
+                                        BrowseType.ALBUM -> EntityType.ALBUM
+                                        BrowseType.ARTIST -> EntityType.ARTIST
+                                        BrowseType.PLAYLIST -> EntityType.PLAYLIST
+                                        BrowseType.OTHER -> EntityType.OTHER
+                                    },
+                                ))
+                                viewModel.openDetail(
+                                    browseId = item.browseId,
+                                    title = item.title,
+                                    subtitle = item.subtitle,
+                                    thumbnailUrl = item.thumbnailUrl,
+                                    type = item.type,
+                                )
+                            },
+                            onHeroBrowsePlay = { item ->
+                                scope.launch {
+                                    YtMusicRepository.browseSongs(item.browseId).onSuccess { page ->
+                                        if (page.songs.isNotEmpty()) {
+                                            actions.onPlayFrom(
+                                                page.songs,
+                                                0,
+                                                QueueSource(item.title, PlaybackSourceType.BROWSE, item.browseId, item.type),
+                                                false,
+                                                page.continuation,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            onBrowseLongPress = { item ->
+                                if (item.type != BrowseType.ARTIST) {
+                                    val recordId = (Downloads.recordIdOf(item.browseId) ?: item.browseId)
+                                        .takeIf { it in states.savedCollections }
+                                    actions.onOpenBrowseMenu(
+                                        BrowseTarget(
+                                            browseId = item.browseId,
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                            type = item.type,
+                                            downloadId = recordId,
+                                        ),
+                                    )
+                                }
+                            },
+                            onHistoryClick = { entity ->
+                                when (entity.entityType) {
+                                    EntityType.TRACK -> actions.onPlayRadio(
+                                        Song(
+                                            videoId = entity.id,
+                                            title = entity.title,
+                                            artist = entity.subtitle,
+                                            thumbnailUrl = entity.artworkUrl,
+                                        ),
+                                        QueueSource(entity.title, PlaybackSourceType.SEARCH),
+                                    )
+                                    EntityType.ALBUM, EntityType.ARTIST, EntityType.PLAYLIST, EntityType.OTHER ->
+                                        viewModel.openDetail(
+                                            browseId = entity.id,
+                                            title = entity.title,
+                                            subtitle = entity.subtitle,
+                                            thumbnailUrl = entity.artworkUrl,
+                                        )
+                                }
+                            },
+                            onHistoryRemove = viewModel::removeSearch,
+                            moodState = melodicSearchMoodGenres,
+                            onOpenMoodGenre = viewModel::openMoodGenre,
+                            onRetryMoodGenres = viewModel::loadMelodicSearchMoodGenres,
+                            avatarUrl = states.account?.thumbnailUrl,
+                            onOpenProfile = actions.onShowAccountSelector,
+                            title = stringResource(R.string.search),
+                            placeholder = stringResource(R.string.melodic_search_hint),
+                            backLabel = stringResource(R.string.back),
+                            filterLabels = mapOf(
+                                SearchFilter.ALL to stringResource(R.string.melodic_filter_all),
+                                SearchFilter.SONGS to stringResource(R.string.melodic_filter_songs),
+                                SearchFilter.ALBUMS to stringResource(R.string.melodic_filter_albums),
+                                SearchFilter.ARTISTS to stringResource(R.string.melodic_filter_artists),
+                                SearchFilter.PLAYLISTS to stringResource(R.string.melodic_filter_playlists),
+                                SearchFilter.VIDEOS to stringResource(R.string.melodic_filter_videos),
+                                SearchFilter.LIBRARY to stringResource(R.string.melodic_filter_library),
+                            ),
+                            contentPadding = states.listPadding,
+                        )
+                    }
+                } else SearchScreen(
                     query = states.query,
                     onQueryChange = viewModel::onQueryChange,
                     filter = states.filter,
@@ -2349,7 +2512,7 @@ internal fun AppNavigationHost(
                     contentPadding = states.listPadding,
                     topPadding = actions.onTopBarHeight() + 4.dp,
                     showField = false,
-                    sourceSwitcher = {
+                    sourceSwitcher = if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) null else ({
                         SegmentedControl(
                             options = listOf(
                                 stringResource(R.string.search_source_youtube),
@@ -2360,7 +2523,7 @@ internal fun AppNavigationHost(
                             selectedIndex = states.searchSource.ordinal,
                             onSelect = { index -> actions.onSearchSourceChange(SearchSource.entries[index]) },
                         )
-                    },
+                    }),
                     searchingLibrary = states.searchSource == SearchSource.LIBRARY,
                     searchingRadio = states.searchSource == SearchSource.RADIO,
                     radioContent = if (states.searchSource == SearchSource.RADIO) {

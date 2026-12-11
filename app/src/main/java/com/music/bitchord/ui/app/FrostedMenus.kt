@@ -840,9 +840,15 @@ internal fun BitChordChrome(
         state.detail == null &&
         state.selectedMoodGenre == null &&
         state.selectedTab == TAB_HOME
+    val isMelodicSearchTab = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        !state.recognitionOpen &&
+        state.route == null &&
+        state.detail == null &&
+        state.selectedMoodGenre == null &&
+        state.selectedTab == TAB_SEARCH
 
     Box(modifier) {
-        if (!isMelodicHomeTab) {
+        if (!isMelodicHomeTab && !isMelodicSearchTab) {
             val useScrimOnlyTopFade = !visualConfig.blurEnabled ||
                 state.reduceDynamicBlur ||
                 !state.glassActive ||

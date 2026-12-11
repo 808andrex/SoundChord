@@ -103,6 +103,7 @@ import com.music.bitchord.data.model.SubscriptionState
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.SearchHistoryEntity
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.data.model.EntityType
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.download.Downloads
@@ -277,6 +278,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _selectedMoodGenre = MutableStateFlow<MoodGenre?>(null)
     val selectedMoodGenre: StateFlow<MoodGenre?> = _selectedMoodGenre.asStateFlow()
+    private val _melodicSearchMoodGenres = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
+    val melodicSearchMoodGenres: StateFlow<UiState<List<MoodGenreSection>>> = _melodicSearchMoodGenres.asStateFlow()
+    private var melodicSearchMoodGenresRequested = false
 
     private val _moodGenreShelves = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val moodGenreShelves: StateFlow<UiState<List<HomeShelf>>> = _moodGenreShelves.asStateFlow()
@@ -436,6 +440,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val searchCache = LruCache<String, SearchCacheEntry>(SEARCH_CACHE_ENTRIES)
     private var searchSession: SearchSession? = null
+    private var melodicEnrichmentJob: Job? = null
 
     /** Synced lyrics for whatever is playing; null while unknown or absent. */
     private val _lyrics = MutableStateFlow<List<LyricLine>?>(null)
@@ -3238,21 +3243,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val limiter = Semaphore(4)
             coroutineScope {
-                sections.flatMap(MoodGenreSection::items).forEach { item ->
+                sections.flatMap(MoodGenreSection::items)
+                    .distinctBy { it.browseId to it.params }
+                    .forEach { item ->
                     launch {
-                        val artwork = limiter.withPermit {
+                        val artworks = limiter.withPermit {
                             YtMusicRepository.moodGenreArtwork(item.browseId, item.params).getOrNull()
                         } ?: return@launch
                         val current = (_explore.value as? UiState.Success)?.data ?: return@launch
                         _explore.value = UiState.Success(current.map { section ->
                             section.copy(items = section.items.map { currentItem ->
                                 if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
-                                    currentItem.copy(thumbnailUrl = artwork)
+                                    currentItem.copy(
+                                        thumbnailUrl = artworks.firstOrNull() ?: currentItem.thumbnailUrl,
+                                        artworkUrls = artworks,
+                                    )
                                 } else {
                                     currentItem
                                 }
                             })
                         })
+                    }
+                }
+            }
+        }
+    }
+
+    /** Melodic Dark search uses the full server grouping, including its personalized For you section. */
+    fun loadMelodicSearchMoodGenres() {
+        if (melodicSearchMoodGenresRequested) return
+        melodicSearchMoodGenresRequested = true
+        viewModelScope.launch {
+            val state = YtMusicRepository.moodAndGenres(includeForYou = true).fold(
+                onSuccess = { sections ->
+                    if (sections.isEmpty()) UiState.Error(text(R.string.nothing_to_explore))
+                    else UiState.Success(sections)
+                },
+                onFailure = { UiState.Error(it.friendly()) },
+            )
+            _melodicSearchMoodGenres.value = state
+            if (state is UiState.Error) melodicSearchMoodGenresRequested = false
+            (state as? UiState.Success)?.data?.let { sections ->
+                viewModelScope.launch {
+                    val limiter = Semaphore(4)
+                    coroutineScope {
+                        sections.flatMap(MoodGenreSection::items).forEach { item ->
+                            launch {
+                                val artworks = limiter.withPermit {
+                                    YtMusicRepository.moodGenreArtwork(item.browseId, item.params).getOrNull()
+                                } ?: return@launch
+                                val current = (_melodicSearchMoodGenres.value as? UiState.Success)?.data ?: return@launch
+                                _melodicSearchMoodGenres.value = UiState.Success(current.map { section ->
+                                    section.copy(items = section.items.map { currentItem ->
+                                        if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
+                                            currentItem.copy(
+                                                thumbnailUrl = artworks.firstOrNull() ?: currentItem.thumbnailUrl,
+                                                artworkUrls = artworks,
+                                            )
+                                        } else currentItem
+                                    })
+                                })
+                            }
+                        }
                     }
                 }
             }
@@ -5805,12 +5857,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // one. Only fall back to a spinner with neither.
                 val exact = searchCache.get(key)
                 val cached = exact?.rows ?: prefixMatch(request.query, request.filter)
-                _results.value = cached?.let { UiState.Success(it) } ?: UiState.Loading
+                val melodicDark = AppSettings.visualTheme.value == AppVisualTheme.MELODIC_DARK
+                val visibleCached = if (melodicDark && exact == null && cached != null) {
+                    YtMusicRepository.filterMelodicSearchResults(request.query, request.filter, cached)
+                } else cached
+                _results.value = visibleCached?.let { UiState.Success(it) } ?: UiState.Loading
                 // An explicit submit still has to reach the server even when
                 // an anonymous lookup cached the same query: that call is what
                 // records it in the account's history.
                 if (exact != null && request.anonymous) {
                     searchSession = SearchSession(key, request.requestId, request.filter, exact.continuation)
+                    if (melodicDark) launchMelodicSearchEnrichment(request, key)
                     return@collectLatest
                 }
 
@@ -5834,15 +5891,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // the ones it holds without any of them having to be a
                 // separate row to pick between.
                 val isAnon = if (request.filter.requiresAuth) false else request.anonymous
-                val result = YtMusicRepository.searchPage(request.query, request.filter, isAnon)
+                val result = if (
+                    melodicDark && request.filter in setOf(SearchFilter.ALL, SearchFilter.SONGS, SearchFilter.ALBUMS, SearchFilter.ARTISTS, SearchFilter.VIDEOS)
+                ) {
+                    YtMusicRepository.searchMelodicPage(request.query, request.filter, isAnon)
+                } else {
+                    YtMusicRepository.searchPage(request.query, request.filter, isAnon)
+                }
                 // A search that has been superseded shouldn't land on screen,
                 // whether it succeeded or failed.
                 if (request.requestId != newestRequestId.get()) return@collectLatest
-                _results.value = result.fold(
+                val resolvedResult = if (melodicDark) {
+                    result.map { page ->
+                        if (page.rows.isEmpty()) {
+                            page.copy(rows = YtMusicRepository.enrichMelodicSearchResults(request.query, request.filter, emptyList()))
+                        } else page
+                    }
+                } else result
+                if (request.requestId != newestRequestId.get()) return@collectLatest
+                _results.value = resolvedResult.fold(
                     onSuccess = { page -> published(page, key, request.requestId) },
                     onFailure = { failure -> UiState.Error(failure.friendly()) },
                 )
+                if (melodicDark) launchMelodicSearchEnrichment(request, key)
             }
+    }
+
+    /** Adds artist-page catalogue rows only to the active Melodic Dark search. */
+    private fun launchMelodicSearchEnrichment(request: SearchRequest, key: String) {
+        if (AppSettings.visualTheme.value != AppVisualTheme.MELODIC_DARK) return
+        melodicEnrichmentJob?.cancel()
+        melodicEnrichmentJob = viewModelScope.launch {
+            val current = (_results.value as? UiState.Success)?.data ?: return@launch
+            val enriched = YtMusicRepository.enrichMelodicSearchResults(request.query, request.filter, current)
+            if (request.requestId != newestRequestId.get() || AppSettings.visualTheme.value != AppVisualTheme.MELODIC_DARK) return@launch
+            if (enriched != current) {
+                _results.value = UiState.Success(enriched)
+                val continuation = searchSession?.takeIf { it.requestId == request.requestId }?.continuation
+                    ?: searchCache.get(key)?.continuation
+                searchCache.put(key, SearchCacheEntry(enriched, continuation))
+            }
+        }
     }
 
     /**
@@ -5856,7 +5945,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_searchLoadingMore.value) return
         _searchLoadingMore.value = true
         viewModelScope.launch {
-            val next = YtMusicRepository.searchContinuation(token, session.filter)
+            val next = if (AppSettings.visualTheme.value == AppVisualTheme.MELODIC_DARK &&
+                session.filter in setOf(SearchFilter.ALL, SearchFilter.SONGS, SearchFilter.ALBUMS, SearchFilter.ARTISTS, SearchFilter.VIDEOS)
+            ) {
+                YtMusicRepository.searchMelodicContinuation(
+                    token,
+                    session.key.removePrefix("${session.filter.name}:"),
+                    session.filter,
+                )
+            } else {
+                YtMusicRepository.searchContinuation(token, session.filter)
+            }
             val stillCurrent = searchSession == session && session.requestId == newestRequestId.get()
             if (stillCurrent) {
                 next.onSuccess { page ->
@@ -5865,6 +5964,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     searchCache.put(session.key, SearchCacheEntry(merged, page.continuation))
                     searchSession = session.copy(continuation = page.continuation)
                     _results.value = UiState.Success(merged)
+                    if (AppSettings.visualTheme.value == AppVisualTheme.MELODIC_DARK) {
+                        launchMelodicSearchEnrichment(
+                            SearchRequest(session.key.removePrefix("${session.filter.name}:"), session.filter, anonymous = true, requestId = session.requestId),
+                            session.key,
+                        )
+                    }
                 }
                 _searchLoadingMore.value = false
             }

@@ -198,6 +198,14 @@
     <string name="recent_searches">Búsquedas recientes</string>
     <string name="clear">Borrar</string>
     <string name="search_hint">Artistas, canciones, letras y más</string>
+    <string name="melodic_search_hint">Buscar canciones, álbumes, letras...</string>
+    <string name="melodic_filter_all">Todo</string>
+    <string name="melodic_filter_songs">Canciones</string>
+    <string name="melodic_filter_albums">Álbumes</string>
+    <string name="melodic_filter_artists">Artistas</string>
+    <string name="melodic_filter_playlists">Playlists</string>
+    <string name="melodic_filter_videos">Videos</string>
+    <string name="melodic_filter_library">Biblioteca</string>
     <string name="recent_search_edit">Editar “%1$s”</string>
     <string name="recent_search_remove">Quitar “%1$s” de las búsquedas recientes</string>
     <string name="storage_required_save">Se necesita acceso al almacenamiento para guardar canciones</string>

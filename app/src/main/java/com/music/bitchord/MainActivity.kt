@@ -1140,7 +1140,7 @@ private fun BitChordApp(
 
         if (index == TAB_SEARCH) {
             viewModel.onQueryChange("")
-            sheetHolder.searchFocusRequested = true
+            sheetHolder.searchFocusRequested = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
         }
     }
 

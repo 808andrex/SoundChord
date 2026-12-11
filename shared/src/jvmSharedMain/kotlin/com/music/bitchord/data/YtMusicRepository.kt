@@ -45,6 +45,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
+import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
 
 /** Suspend API over Innertube. Every call returns a Result so the UI can show a real error. */
@@ -944,8 +945,11 @@ object YtMusicRepository {
         InnertubeParser.parseHome(Innertube.browse(browseId))
 
     /** The server-defined mood and genre categories used by Explore. */
-    suspend fun moodAndGenres(): Result<List<MoodGenreSection>> = call("moods-and-genres") {
-        InnertubeParser.parseMoodAndGenres(Innertube.browse("FEmusic_moods_and_genres"))
+    suspend fun moodAndGenres(includeForYou: Boolean = false): Result<List<MoodGenreSection>> = call("moods-and-genres") {
+        InnertubeParser.parseMoodAndGenres(
+            Innertube.browse("FEmusic_moods_and_genres"),
+            includeForYou = includeForYou,
+        )
     }
 
     /**
@@ -962,11 +966,13 @@ object YtMusicRepository {
     }
 
     /** A category card borrows the first real cover from the playlists it opens. */
-    suspend fun moodGenreArtwork(browseId: String, params: String?): Result<String?> =
+    suspend fun moodGenreArtwork(browseId: String, params: String?): Result<List<String>> =
         moodGenreShelves(browseId, params).map { shelves ->
             shelves.asSequence().flatMap { it.items.asSequence() }
                 .mapNotNull(ShelfItem::thumbnailUrl)
-                .firstOrNull()
+                .distinct()
+                .take(2)
+                .toList()
         }
 
     /** One page of a search response, with the token for its next page if present. */
@@ -1000,12 +1006,408 @@ object YtMusicRepository {
         }
     }
 
+    /** Search-page quality filters used only by the Melodic Dark presentation. */
+    suspend fun searchMelodicPage(query: String, filter: SearchFilter, anonymous: Boolean = true): Result<SearchPage> =
+        searchPage(query, filter, anonymous).map { page ->
+            page.copy(rows = filterMelodicSearchResults(query, filter, page.rows))
+        }
+
+    suspend fun searchMelodicContinuation(token: String, query: String, filter: SearchFilter): Result<SearchPage> =
+        searchContinuation(token, filter).map { page ->
+            page.copy(rows = filterMelodicSearchResults(query, filter, page.rows))
+        }
+
+    /** Filters catalog rows for the Melodic Dark search shelves without changing other themes. */
+    fun filterMelodicSearchResults(query: String, filter: SearchFilter, rows: List<SearchResult>): List<SearchResult> {
+        val allowAlternateVideos = hasAlternativeVideoIntent(query)
+        val queryTokens = searchTokens(query).filterNot { it in SEARCH_QUERY_STOP_WORDS }
+        val seenSongs = HashSet<String>()
+        return buildList {
+            rows.forEach { result ->
+                val song = when (result) {
+                    is SearchResult.TopTrack -> result.song
+                    is SearchResult.Track -> result.song
+                    is SearchResult.Browse -> null
+                }
+                if (song != null) {
+                    val keep = when (filter) {
+                        SearchFilter.VIDEOS -> song.isVideo && isRelevantMusicVideo(song, queryTokens, allowAlternateVideos)
+                        // Keep YouTube Music's promoted Top result intact: its
+                        // shelf classification is stronger than row heuristics.
+                        SearchFilter.ALL -> result is SearchResult.TopTrack || if (song.isVideo) {
+                            isRelevantMusicVideo(song, queryTokens, allowAlternateVideos)
+                        } else {
+                            isLikelyMusicalSearchResult(song, queryTokens)
+                        }
+                        SearchFilter.SONGS -> isRealSearchSong(song, queryTokens)
+                        else -> false
+                    }
+                    if (keep) {
+                        val mediaType = if (song.isVideo) "video" else "audio"
+                        val key = "$mediaType|${normalizedSearchText(song.title)}|${normalizedSearchText(song.artist)}"
+                        if (seenSongs.add(key)) add(result)
+                    }
+                } else if (result is SearchResult.Browse) {
+                    val item = result.item
+                    when (filter) {
+                        SearchFilter.ALL -> if (
+                            item.type != BrowseType.ALBUM || isFullAlbumSearchResult(item.title, item.subtitle)
+                        ) add(result)
+                        SearchFilter.ALBUMS -> if (item.type == BrowseType.ALBUM && isFullAlbumSearchResult(item.title, item.subtitle)) add(result)
+                        SearchFilter.ARTISTS -> if (item.type == BrowseType.ARTIST) add(result)
+                        else -> Unit
+                    }
+                }
+            }
+        }.let { filtered ->
+            if (filter == SearchFilter.VIDEOS && !allowAlternateVideos) {
+                filtered.sortedByDescending { result ->
+                    val song = (result as? SearchResult.Track)?.song ?: return@sortedByDescending 0
+                    (if (artistMatchesQuery(song.artist, queryTokens)) 100 else 0) +
+                        (if (song.isOfficialMusicVideo == true) 50 else 0)
+                }
+            } else filtered
+        }
+    }
+
     /**
      * Compatibility helper for callers that need candidates but not a scrolling
      * result screen. Those callers need the first, most relevant page only.
      */
     suspend fun search(query: String, filter: SearchFilter): Result<List<SearchResult>> =
         searchPage(query, filter).map { it.rows }
+
+    /** Native YouTube Music video search, ranked against the requested artist or song. */
+    suspend fun searchRelevantVideos(query: String): Result<List<SearchResult.Track>> =
+        searchPage(query, SearchFilter.VIDEOS).map { page ->
+            filterMelodicSearchResults(query, SearchFilter.VIDEOS, page.rows)
+                .filterIsInstance<SearchResult.Track>()
+                .take(10)
+        }
+
+    /** Fills sparse Melodic Dark search shelves in parallel using the detected primary artist. */
+    suspend fun enrichMelodicSearchResults(
+        query: String,
+        filter: SearchFilter,
+        rows: List<SearchResult>,
+    ): List<SearchResult> {
+        if (filter !in setOf(SearchFilter.ALL, SearchFilter.SONGS, SearchFilter.VIDEOS, SearchFilter.ALBUMS, SearchFilter.ARTISTS)) return rows
+
+        val songCount = rows.count { it is SearchResult.Track && !it.song.isVideo }
+        val videoCount = rows.count { it is SearchResult.Track && it.song.isVideo }
+        val albumCount = rows.count { it is SearchResult.Browse && it.item.type == BrowseType.ALBUM }
+        val artistCount = rows.count { it is SearchResult.Browse && it.item.type == BrowseType.ARTIST }
+
+        val needSongs = (filter == SearchFilter.ALL || filter == SearchFilter.SONGS) && songCount < 5
+        val needVideos = (filter == SearchFilter.ALL || filter == SearchFilter.VIDEOS) && videoCount < 4
+        val needAlbums = (filter == SearchFilter.ALL || filter == SearchFilter.ALBUMS) && albumCount < 3
+        val needArtists = (filter == SearchFilter.ALL || filter == SearchFilter.ARTISTS) && artistCount < 4
+        if (!needSongs && !needVideos && !needAlbums && !needArtists) return rows
+
+        val directArtist = rows.filterIsInstance<SearchResult.Browse>()
+            .firstOrNull { it.item.type == BrowseType.ARTIST }?.item
+        val firstTrackSong = rows.firstNotNullOfOrNull { row ->
+            when (row) {
+                is SearchResult.TopTrack -> row.song
+                is SearchResult.Track -> row.song
+                is SearchResult.Browse -> null
+            }?.takeIf { it.artist.isNotBlank() }
+        }
+        val firstAlbum = rows.filterIsInstance<SearchResult.Browse>()
+            .firstOrNull { it.item.type == BrowseType.ALBUM }?.item
+
+        var matchedArtistItem = directArtist
+        var primaryArtistId = directArtist?.browseId ?: firstTrackSong?.artistId
+        var primaryArtistName = directArtist?.title
+            ?: firstTrackSong?.artist?.let(::extractPrimaryArtistName)
+            ?: firstAlbum?.subtitle?.let(::extractArtistFromAlbumSubtitle)
+
+        if (primaryArtistId == null || primaryArtistName.isNullOrBlank()) {
+            val artistLookupQuery = primaryArtistName?.takeIf { it.isNotBlank() } ?: query
+            val matchedArtist = searchPage(artistLookupQuery, SearchFilter.ARTISTS).getOrNull()?.rows
+                ?.filterIsInstance<SearchResult.Browse>()
+                ?.firstOrNull { it.item.type == BrowseType.ARTIST }
+                ?.item
+            if (matchedArtist != null) {
+                matchedArtistItem = matchedArtist
+                if (primaryArtistId == null) primaryArtistId = matchedArtist.browseId
+                if (primaryArtistName.isNullOrBlank()) primaryArtistName = matchedArtist.title
+            }
+        }
+        val artistName = primaryArtistName?.takeIf { it.isNotBlank() } ?: return rows
+        val artistTokens = searchTokens(artistName).filterNot { it in SEARCH_QUERY_STOP_WORDS }
+        val allowAlternateVideos = hasAlternativeVideoIntent(query)
+
+        return coroutineScope {
+            val artistPageDeferred = primaryArtistId?.let { id ->
+                async { artistLanding(id).getOrNull() }
+            }
+            val videosDeferred = if (needVideos) {
+                async { searchPage(artistName, SearchFilter.VIDEOS).getOrNull()?.rows.orEmpty() }
+            } else null
+            val albumsDeferred = if (needAlbums) {
+                async { searchPage(artistName, SearchFilter.ALBUMS).getOrNull()?.rows.orEmpty() }
+            } else null
+            val artistsDeferred = if (needArtists) {
+                async { searchPage(artistName, SearchFilter.ARTISTS).getOrNull()?.rows.orEmpty() }
+            } else null
+            val songsDeferred = if (needSongs) {
+                async { searchPage(artistName, SearchFilter.SONGS).getOrNull()?.rows.orEmpty() }
+            } else null
+
+            val page = artistPageDeferred?.await()
+            val resolvedArtistName = page?.name?.takeIf { it.isNotBlank() } ?: artistName
+            val shelves = page?.sections.orEmpty()
+            val additions = mutableListOf<SearchResult>()
+
+            if (needSongs) {
+                val seenSongIds = rows.filterIsInstance<SearchResult.Track>()
+                    .filterNot { it.song.isVideo }
+                    .mapTo(HashSet()) { it.song.videoId }
+                val seenSongKeys = rows.filterIsInstance<SearchResult.Track>()
+                    .filterNot { it.song.isVideo }
+                    .mapTo(HashSet()) { "${normalizedSearchText(it.song.title)}|${normalizedSearchText(it.song.artist)}" }
+                val targetSongs = if (filter == SearchFilter.SONGS) 8 else 6
+                val needed = (targetSongs - songCount).coerceAtLeast(0)
+                val songCandidates = (
+                    songsDeferred?.await().orEmpty().filterIsInstance<SearchResult.Track>().map { it.song } +
+                        page?.songs.orEmpty()
+                    ).asSequence()
+                    .filter { song ->
+                        val effectiveSong = if (song.artist.isBlank()) song.copy(artist = resolvedArtistName) else song
+                        isRealSearchSong(effectiveSong, artistTokens)
+                    }
+                    .map { song -> if (song.artist.isBlank()) song.copy(artist = resolvedArtistName) else song }
+                    .filter { song ->
+                        val key = "${normalizedSearchText(song.title)}|${normalizedSearchText(song.artist)}"
+                        seenSongIds.add(song.videoId) && seenSongKeys.add(key)
+                    }
+                    .take(needed)
+                songCandidates.forEach { additions += SearchResult.Track(it) }
+            }
+
+            if (needVideos) {
+                val seenVideoIds = rows.filterIsInstance<SearchResult.Track>()
+                    .filter { it.song.isVideo }
+                    .mapTo(HashSet()) { it.song.videoId }
+                val seenVideoKeys = rows.filterIsInstance<SearchResult.Track>()
+                    .filter { it.song.isVideo }
+                    .mapTo(HashSet()) { "${normalizedSearchText(it.song.title)}|${normalizedSearchText(it.song.artist)}" }
+                val targetVideos = if (filter == SearchFilter.VIDEOS) 6 else 5
+                val needed = (targetVideos - videoCount).coerceAtLeast(0)
+
+                val searchVideoCandidates = videosDeferred?.await().orEmpty()
+                    .filterIsInstance<SearchResult.Track>()
+                    .map { it.song }
+                    .filter { it.isVideo && isRelevantMusicVideo(it, artistTokens, allowAlternateVideos) }
+                val shelfVideoCandidates = shelves.filter { shelf ->
+                    val title = normalizedSearchText(shelf.title)
+                    "video" in title || "music" in title
+                }.flatMap { it.items }.filter { item ->
+                    item.isVideo && item.videoId != null &&
+                        (item.isOfficialMusicVideo == true || item.artistId == primaryArtistId) &&
+                        (allowAlternateVideos || SEARCH_UNOFFICIAL_VIDEO_MARKERS.none { marker ->
+                            marker in normalizedSearchText("${item.title} ${item.subtitle}")
+                        })
+                }.map { item ->
+                    Song(
+                        item.videoId!!,
+                        item.title,
+                        resolvedArtistName,
+                        item.thumbnailUrl,
+                        artistId = item.artistId,
+                        isVideo = true,
+                        isOfficialMusicVideo = item.isOfficialMusicVideo,
+                    )
+                }
+
+                (searchVideoCandidates + shelfVideoCandidates).asSequence()
+                    .filter { song ->
+                        val key = "${normalizedSearchText(song.title)}|${normalizedSearchText(song.artist)}"
+                        seenVideoIds.add(song.videoId) && seenVideoKeys.add(key)
+                    }
+                    .take(needed)
+                    .forEach { additions += SearchResult.Track(it) }
+            }
+
+            if (needAlbums) {
+                val seenAlbumIds = rows.filterIsInstance<SearchResult.Browse>()
+                    .filter { it.item.type == BrowseType.ALBUM }
+                    .mapTo(HashSet()) { it.item.browseId }
+                val seenAlbumTitles = rows.filterIsInstance<SearchResult.Browse>()
+                    .filter { it.item.type == BrowseType.ALBUM }
+                    .mapTo(HashSet()) { normalizedSearchText(it.item.title) }
+                val targetAlbums = if (filter == SearchFilter.ALBUMS) 6 else 4
+                val needed = (targetAlbums - albumCount).coerceAtLeast(0)
+
+                val shelfAlbums = shelves.filter { shelf ->
+                    val title = normalizedSearchText(shelf.title)
+                    "album" in title || "discograph" in title || "discograf" in title || "release" in title || "lanzamiento" in title
+                }.flatMap { it.items }
+                    .filter { it.browseId != null && it.isAlbum && isFullAlbumSearchResult(it.title, it.subtitle) }
+                    .map { item -> BrowseItem(item.browseId!!, item.title, item.subtitle, item.thumbnailUrl, BrowseType.ALBUM) }
+
+                val searchAlbums = albumsDeferred?.await().orEmpty()
+                    .filterIsInstance<SearchResult.Browse>()
+                    .map { it.item }
+                    .filter { it.type == BrowseType.ALBUM && isFullAlbumSearchResult(it.title, it.subtitle) }
+
+                (shelfAlbums + searchAlbums).asSequence()
+                    .filter { item ->
+                        seenAlbumIds.add(item.browseId) && seenAlbumTitles.add(normalizedSearchText(item.title))
+                    }
+                    .take(needed)
+                    .forEach { additions += SearchResult.Browse(it) }
+            }
+
+            if (needArtists) {
+                val seenArtistIds = rows.filterIsInstance<SearchResult.Browse>()
+                    .filter { it.item.type == BrowseType.ARTIST }
+                    .mapTo(HashSet()) { it.item.browseId }
+                val targetArtists = if (filter == SearchFilter.ARTISTS) 6 else 5
+                val needed = (targetArtists - artistCount).coerceAtLeast(0)
+
+                val shelfArtists = shelves.filter { shelf ->
+                    val title = normalizedSearchText(shelf.title)
+                    SEARCH_SIMILAR_ARTIST_SHELF_TITLES.any { it in title }
+                }.flatMap { it.items }
+                    .filter { it.browseId?.startsWith("UC") == true }
+                    .map { item ->
+                        BrowseItem(
+                            item.browseId!!,
+                            item.title,
+                            item.subtitle.ifBlank { "Artist" },
+                            item.thumbnailUrl,
+                            BrowseType.ARTIST,
+                        )
+                    }
+
+                val searchArtists = artistsDeferred?.await().orEmpty()
+                    .filterIsInstance<SearchResult.Browse>()
+                    .map { it.item }
+                    .filter { it.type == BrowseType.ARTIST }
+
+                val primaryArtistEntry = matchedArtistItem?.let { listOf(it) } ?: emptyList()
+
+                (primaryArtistEntry + shelfArtists + searchArtists).asSequence()
+                    .filter { item -> seenArtistIds.add(item.browseId) }
+                    .take(needed)
+                    .forEach { additions += SearchResult.Browse(it) }
+            }
+
+            (rows + additions).distinctBy(::searchResultIdentity)
+        }
+    }
+
+    private fun extractPrimaryArtistName(artist: String): String =
+        artist.split(Regex("\\s*(?:,|&|\\bfeat\\.|\\bft\\.|\\bx\\b|/)\\s*", RegexOption.IGNORE_CASE))
+            .firstOrNull()
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: artist.trim()
+
+    private fun extractArtistFromAlbumSubtitle(subtitle: String): String? {
+        val parts = subtitle.split("•").map { it.trim() }.filter { it.isNotBlank() }
+        return parts.firstOrNull { part ->
+            val norm = normalizedSearchText(part)
+            norm !in setOf("album", "ep", "single", "sencillo") && !Regex("^\\d{4}$").matches(norm)
+        }
+    }
+
+    private fun searchResultIdentity(result: SearchResult): String = when (result) {
+        is SearchResult.TopTrack -> "top:${result.song.videoId}"
+        is SearchResult.Track -> "track:${result.song.videoId}"
+        is SearchResult.Browse -> "browse:${result.item.browseId}"
+    }
+
+    private fun isRealSearchSong(song: Song, queryTokens: List<String>): Boolean {
+        if (song.videoId.isBlank() || song.title.isBlank() || song.artist.isBlank() || song.isVideo) return false
+        if (song.isOfficialAudio == false || song.isOfficialMusicVideo == true) return false
+        val metadata = normalizedSearchText("${song.title} ${song.artist}")
+        if (SEARCH_SPOKEN_OR_FAN_MARKERS.any { marker -> marker in metadata }) return false
+        val artistMatch = artistMatchesQuery(song.artist, queryTokens)
+        if (song.isOfficialAudio != true && !artistMatch) return false
+        if (queryTokens.isEmpty()) return true
+        val contentTokens = searchTokens("${song.title} ${song.artist}")
+        val matched = queryTokens.count { queryToken ->
+            contentTokens.any { contentToken -> contentToken.startsWith(queryToken) || queryToken.startsWith(contentToken) }
+        }
+        return matched >= ((queryTokens.size + 1) / 2).coerceAtLeast(1)
+    }
+
+    /** Less strict qualification for mixed search so generic artist queries keep catalogue tracks. */
+    private fun isLikelyMusicalSearchResult(song: Song, queryTokens: List<String>): Boolean {
+        if (song.videoId.isBlank() || song.title.isBlank() || song.isVideo) return false
+        if (song.isOfficialAudio == false || song.isOfficialMusicVideo == true) return false
+        val metadata = normalizedSearchText("${song.title} ${song.artist}")
+        if (SEARCH_SPOKEN_OR_FAN_MARKERS.any { marker -> marker in metadata }) return false
+        if (song.artist.isBlank() && song.isOfficialAudio != true) return false
+        if (queryTokens.isEmpty() || song.isOfficialAudio == true) return true
+        return queryTokens.any { token -> token in searchTokens("${song.title} ${song.artist}") }
+    }
+
+    private fun isRelevantMusicVideo(song: Song, queryTokens: List<String>, allowAlternateVideos: Boolean): Boolean {
+        if (song.videoId.isBlank() || song.title.isBlank() || song.isOfficialAudio == true) return false
+        val titleAndArtist = normalizedSearchText("${song.title} ${song.artist}")
+        if (!allowAlternateVideos && SEARCH_SPOKEN_MARKERS.any { it in titleAndArtist }) return false
+        if (queryTokens.isNotEmpty()) {
+            val allTokens = searchTokens("${song.title} ${song.artist}")
+            val matched = queryTokens.count { queryToken ->
+                allTokens.any { contentToken -> contentToken.startsWith(queryToken) || queryToken.startsWith(contentToken) }
+            }
+            if (matched < ((queryTokens.size + 1) / 2).coerceAtLeast(1)) return false
+        }
+        if (allowAlternateVideos) return true
+        val artistMatch = artistMatchesQuery(song.artist, queryTokens)
+        val fanUpload = SEARCH_UNOFFICIAL_VIDEO_MARKERS.any { it in titleAndArtist }
+        return !fanUpload && (song.isOfficialMusicVideo == true || artistMatch)
+    }
+
+    private fun isFullAlbumSearchResult(title: String, subtitle: String): Boolean {
+        val metadata = normalizedSearchText("$title $subtitle")
+        val releaseType = normalizedSearchText(subtitle)
+        return !Regex("\\b(single|sencillo)\\b").containsMatchIn(releaseType) &&
+            SEARCH_UNOFFICIAL_ALBUM_MARKERS.none { it in metadata }
+    }
+
+    private fun artistMatchesQuery(artist: String, queryTokens: List<String>): Boolean {
+        if (artist.isBlank() || queryTokens.isEmpty()) return false
+        val artistTokens = searchTokens(artist)
+        return queryTokens.any { queryToken ->
+            artistTokens.any { artistToken -> artistToken.startsWith(queryToken) || queryToken.startsWith(artistToken) }
+        }
+    }
+
+    private fun searchTokens(value: String): List<String> =
+        normalizedSearchText(value).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }
+
+    private fun normalizedSearchText(value: String): String = Normalizer
+        .normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+
+    private fun hasAlternativeVideoIntent(query: String): Boolean {
+        val normalized = " ${searchTokens(query).joinToString(" ")} "
+        return SEARCH_ALTERNATIVE_VIDEO_INTENTS.any { intent ->
+            normalized.contains(" ${normalizedSearchText(intent)} ")
+        }
+    }
+
+    private val SEARCH_QUERY_STOP_WORDS = setOf("the", "a", "an", "and", "de", "del", "la", "el", "los", "las", "by", "official", "video", "music", "song")
+    private val SEARCH_SPOKEN_MARKERS = listOf("interview", "entrevista", "podcast", "podcasts", "episode", "episodio", "reaction", "reaccion", "reacciona", "reaccionando", "review", "commentary", "comentario", "analisis")
+    private val SEARCH_SPOKEN_OR_FAN_MARKERS = SEARCH_SPOKEN_MARKERS + listOf("type beat", "instrumental", "karaoke", "cover", "slowed", "reverb", "lofi", "lo fi", "piano version", "originally performed by", "la reaccion de")
+    private val SEARCH_UNOFFICIAL_VIDEO_MARKERS = listOf("type beat", "pianonest", "tomo beats", "fan made", "fan-made", "reaction", "reaccion", "slowed", "reverb", "lofi", "lo fi", "instrumental", "karaoke", "cover", "live", "en vivo", "concert", "concierto", "piano")
+    private val SEARCH_UNOFFICIAL_ALBUM_MARKERS = listOf("type beat", "beat instrumental", "originally performed by", "karaoke", "cover album")
+    private val SEARCH_ALTERNATIVE_VIDEO_INTENTS = listOf("concierto", "concert", "live", "en vivo", "cover", "remix", "instrumental", "piano", "lofi", "lo-fi", "slowed", "reverb", "reaccion", "reaction")
+    private val SEARCH_SIMILAR_ARTIST_SHELF_TITLES = listOf(
+        "similar",
+        "related",
+        "fans also like",
+        "fans might also like",
+        "listeners also like",
+        "a los fans tambien les gusta",
+        "artistas similares",
+        "relacionados",
+    )
 
     /** Popular artist channels from the regional Charts page, with global fallback. */
     suspend fun chartArtists(country: String?): Result<List<BrowseItem>> = call("charts:artists") {
