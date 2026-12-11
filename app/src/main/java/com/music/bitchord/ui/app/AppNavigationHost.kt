@@ -1262,6 +1262,8 @@ internal fun AppNavigationHost(
                     onSongSwipe = actions.onSongSwipe,
                     onRetry = viewModel::loadHistory,
                     contentPadding = states.listPadding,
+                    title = states.historyLabel,
+                    onBack = { navigator.pop() },
                 )
             } else if (pageRoute is AppRoute.LibraryShowAll) {
                 val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
@@ -1380,6 +1382,7 @@ internal fun AppNavigationHost(
                         pullState = lists.libraryPull,
                         contentPadding = states.listPadding,
                         melodicMediaShelfLayout = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK,
+                        onBack = { navigator.pop() },
                     )
                 }
             } else if (pageRoute == AppRoute.Moods) {
@@ -2240,6 +2243,11 @@ internal fun AppNavigationHost(
                     onMixLongPress = actions.onBrowseLongPress,
                 )
                 TAB_SEARCH -> if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                    val melodicSearchBrowseListState = rememberSaveable(
+                        saver = androidx.compose.foundation.lazy.LazyListState.Saver,
+                    ) {
+                        androidx.compose.foundation.lazy.LazyListState()
+                    }
                     LaunchedEffect(visualConfig.visualTheme) {
                         viewModel.setSearchSource(SearchSource.YOUTUBE)
                         viewModel.loadMelodicSearchMoodGenres()
@@ -2395,6 +2403,7 @@ internal fun AppNavigationHost(
                                 SearchFilter.LIBRARY to stringResource(R.string.melodic_filter_library),
                             ),
                             contentPadding = states.listPadding,
+                            browseListState = melodicSearchBrowseListState,
                         )
                     }
                 } else SearchScreen(

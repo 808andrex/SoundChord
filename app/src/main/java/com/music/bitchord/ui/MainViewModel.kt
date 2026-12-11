@@ -286,6 +286,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val melodicMoodArtworkCache = ConcurrentHashMap<Pair<String, String?>, List<String>>()
     private val melodicMoodShelvesCache = ConcurrentHashMap<Pair<String, String?>, List<HomeShelf>>()
     private val melodicMoodInFlightKeys = ConcurrentHashMap.newKeySet<Pair<String, String?>>()
+    @Volatile private var melodicMoodArtworkPrefsHydrated = false
 
     private val _moodGenreShelves = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val moodGenreShelves: StateFlow<UiState<List<HomeShelf>>> = _moodGenreShelves.asStateFlow()
@@ -3282,6 +3283,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         melodicSearchMoodGenresRequested = true
         melodicSearchMoodGenresJob?.cancel()
         melodicSearchMoodGenresJob = viewModelScope.launch(Dispatchers.IO) {
+            hydrateMelodicMoodArtworkFromPrefs()
             val rawResult = YtMusicRepository.moodAndGenres(includeForYou = true)
             val rawSections = rawResult.getOrElse { failure ->
                 melodicSearchMoodGenresRequested = false
@@ -3354,11 +3356,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             if (priorityItems.isNotEmpty()) {
                 fetchBatch(priorityItems)
+                persistMelodicMoodArtworkToPrefs()
                 publishPersonalized()
             }
             if (remainingItems.isNotEmpty()) {
                 remainingItems.chunked(16).forEach { chunk ->
                     fetchBatch(chunk)
+                    persistMelodicMoodArtworkToPrefs()
                     publishPersonalized()
                 }
             }
@@ -3401,11 +3405,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.awaitAll()
             }
+            persistMelodicMoodArtworkToPrefs()
             val current = (_melodicSearchMoodGenres.value as? UiState.Success)?.data ?: return@launch
             val updated = applyCachedMoodArtwork(current)
             if (updated != current) {
                 _melodicSearchMoodGenres.value = UiState.Success(updated)
             }
+        }
+    }
+
+    private fun hydrateMelodicMoodArtworkFromPrefs() {
+        if (melodicMoodArtworkPrefsHydrated) return
+        melodicMoodArtworkPrefsHydrated = true
+        runCatching {
+            val prefs = getApplication<Application>().getSharedPreferences(
+                "melodic_mood_artwork",
+                android.content.Context.MODE_PRIVATE,
+            )
+            val raw = prefs.getString("urls_json", null) ?: return@runCatching
+            val obj = org.json.JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val compound = keys.next()
+                val arr = obj.optJSONArray(compound) ?: continue
+                val urls = buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                }
+                if (urls.isNotEmpty()) {
+                    val sep = compound.indexOf('\u001F')
+                    val browseId = if (sep >= 0) compound.substring(0, sep) else compound
+                    val params = if (sep >= 0) compound.substring(sep + 1).ifEmpty { null } else null
+                    melodicMoodArtworkCache.putIfAbsent(browseId to params, urls)
+                }
+            }
+        }
+    }
+
+    private fun persistMelodicMoodArtworkToPrefs() {
+        if (melodicMoodArtworkCache.isEmpty()) return
+        runCatching {
+            val obj = org.json.JSONObject()
+            melodicMoodArtworkCache.forEach { (key, urls) ->
+                if (urls.isNotEmpty()) {
+                    val compound = "${key.first}\u001F${key.second.orEmpty()}"
+                    val arr = org.json.JSONArray()
+                    urls.forEach(arr::put)
+                    obj.put(compound, arr)
+                }
+            }
+            val prefs = getApplication<Application>().getSharedPreferences(
+                "melodic_mood_artwork",
+                android.content.Context.MODE_PRIVATE,
+            )
+            prefs.edit().putString("urls_json", obj.toString()).apply()
         }
     }
 

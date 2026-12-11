@@ -850,9 +850,11 @@ internal fun BitChordChrome(
         (state.route is AppRoute.MoodGenreDetail || state.route is AppRoute.LibraryShowAll || state.selectedMoodGenre != null)
     val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
+    val isMelodicStandaloneSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History)
 
     Box(modifier) {
-        if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicGenreDetail) {
+        if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicStandaloneSubpage) {
             val useScrimOnlyTopFade = !visualConfig.blurEnabled ||
                 state.reduceDynamicBlur ||
                 !state.glassActive ||

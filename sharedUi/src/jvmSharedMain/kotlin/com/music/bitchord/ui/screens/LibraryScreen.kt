@@ -11,16 +11,24 @@ import androidx.compose.foundation.Image
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -30,26 +38,34 @@ import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeShelf
@@ -467,6 +483,7 @@ fun LibraryGridPage(
     modifier: Modifier = Modifier,
     onNewPlaylist: (() -> Unit)? = null,
     melodicMediaShelfLayout: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
@@ -502,51 +519,135 @@ fun LibraryGridPage(
                 )
             }
         } else {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
-                val useSingleColumn = melodicMediaShelfLayout && sortedShelf.layout == ShelfLayout.VIDEO
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(if (useSingleColumn) 1 else grid.columns),
-                    state = gridState,
-                    contentPadding = contentPadding,
-                    horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    modifier = Modifier.padding(horizontal = PAGE_GUTTER),
-                ) {
-                    if (onNewPlaylist != null) {
-                        item(key = "leading", contentType = "library_leading_card") {
-                            NewShelfCard(
-                                icon = BitChordIcons.Plus,
-                                label = stringResource(Res.string.new_playlist),
-                                subtitle = stringResource(Res.string.saved_to_youtube_music),
-                                onClick = onNewPlaylist,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val showCollapsedBar by remember(gridState, melodicMediaShelfLayout) {
+                derivedStateOf {
+                    melodicMediaShelfLayout &&
+                        (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 96)
+                }
+            }
+            val barProgress by animateFloatAsState(
+                targetValue = if (showCollapsedBar) 1f else 0f,
+                animationSpec = tween(durationMillis = 200),
+                label = "melodic-show-all-top-bar",
+            )
+            val effectivePadding = if (melodicMediaShelfLayout) {
+                PaddingValues(
+                    top = statusTop + 56.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                )
+            } else {
+                contentPadding
+            }
+            Box(
+                modifier = if (melodicMediaShelfLayout) {
+                    Modifier.fillMaxSize().background(Color.Black)
+                } else {
+                    Modifier.fillMaxSize()
+                },
+            ) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
+                    val useSingleColumn = melodicMediaShelfLayout && sortedShelf.layout == ShelfLayout.VIDEO
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if (useSingleColumn) 1 else grid.columns),
+                        state = gridState,
+                        contentPadding = effectivePadding,
+                        horizontalArrangement = Arrangement.spacedBy(LIBRARY_GRID_SPACING),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                        modifier = Modifier.padding(horizontal = PAGE_GUTTER),
+                    ) {
+                        if (melodicMediaShelfLayout) {
+                            item(
+                                span = { GridItemSpan(maxLineSpan) },
+                                key = "melodic_show_all_title",
+                            ) {
+                                Text(
+                                    text = sortedShelf.title,
+                                    color = Color(0xFFF2F2F5),
+                                    fontSize = 29.sp,
+                                    lineHeight = 34.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                                )
+                            }
+                        }
+                        if (onNewPlaylist != null) {
+                            item(key = "leading", contentType = "library_leading_card") {
+                                NewShelfCard(
+                                    icon = BitChordIcons.Plus,
+                                    label = stringResource(Res.string.new_playlist),
+                                    subtitle = stringResource(Res.string.saved_to_youtube_music),
+                                    onClick = onNewPlaylist,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        itemsIndexed(
+                            items = uniqueItems,
+                            key = { _, item -> item.browseId ?: "${item.title}_${item.subtitle}" },
+                            contentType = { _, _ -> "library_grid_card" },
+                        ) { _, item ->
+                            val onCardClick = remember(item) { { latestOnItemClick(item) } }
+                            val onCardLongPress = remember(item) { { latestOnItemLongPress(item) } }
+                            if (melodicMediaShelfLayout && sortedShelf.layout == ShelfLayout.VIDEO) {
+                                VideoShelfCard(
+                                    item = item,
+                                    onClick = onCardClick,
+                                    onLongPress = onCardLongPress,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    forceLandscape = true,
+                                )
+                            } else {
+                                ShelfCard(
+                                    item = item,
+                                    onClick = onCardClick,
+                                    onLongPress = onCardLongPress,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    isPinned = item.browseId != null && item.browseId in pinnedSet,
+                                )
+                            }
                         }
                     }
-                    itemsIndexed(
-                        items = uniqueItems,
-                        key = { _, item -> item.browseId ?: "${item.title}_${item.subtitle}" },
-                        contentType = { _, _ -> "library_grid_card" },
-                    ) { _, item ->
-                        val onCardClick = remember(item) { { latestOnItemClick(item) } }
-                        val onCardLongPress = remember(item) { { latestOnItemLongPress(item) } }
-                        if (melodicMediaShelfLayout && sortedShelf.layout == ShelfLayout.VIDEO) {
-                            VideoShelfCard(
-                                item = item,
-                                onClick = onCardClick,
-                                onLongPress = onCardLongPress,
-                                modifier = Modifier.fillMaxWidth(),
-                                forceLandscape = true,
+                }
+                if (melodicMediaShelfLayout) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .background(Color(0xFF1A1A1D).copy(alpha = barProgress))
+                            .statusBarsPadding()
+                            .height(56.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (onBack != null) {
+                                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = null,
+                                        tint = Color(0xFFF2F2F5),
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.width(48.dp))
+                            }
+                            Text(
+                                text = sortedShelf.title,
+                                color = Color(0xFFF2F2F5).copy(alpha = barProgress),
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f),
                             )
-                        } else {
-                            ShelfCard(
-                                item = item,
-                                onClick = onCardClick,
-                                onLongPress = onCardLongPress,
-                                modifier = Modifier.fillMaxWidth(),
-                                isPinned = item.browseId != null && item.browseId in pinnedSet,
-                            )
+                            Spacer(Modifier.width(48.dp))
                         }
                     }
                 }

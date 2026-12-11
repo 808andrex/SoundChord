@@ -378,20 +378,59 @@ fun MoodGenrePlaylistsScreen(
             animationSpec = tween(durationMillis = 200),
             label = "melodic-genre-top-bar",
         )
+        val headerGlowAlpha by remember(listState) {
+            derivedStateOf {
+                if (listState.firstVisibleItemIndex > 0) 0f
+                else (1f - (listState.firstVisibleItemScrollOffset / 520f)).coerceIn(0f, 1f)
+            }
+        }
         Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+            MelodicGenreFixedBackdrop(
+                artworkUrl = headerArt,
+                glowColor = categoryGlowColor,
+                height = statusTop + 300.dp,
+                alphaProvider = { headerGlowAlpha },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
             LazyColumn(
                 state = listState,
+                overscrollEffect = null,
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item {
-                    MelodicGenreHeader(
-                        title = title,
-                        description = editorialDescription ?: melodicGenreDescription(title),
-                        artworkUrl = headerArt,
-                        glowColor = categoryGlowColor,
-                        topClearance = statusTop + 56.dp,
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = PAGE_GUTTER,
+                                end = PAGE_GUTTER,
+                                top = statusTop + 56.dp + 8.dp,
+                                bottom = 16.dp,
+                            ),
+                    ) {
+                        Text(
+                            text = title,
+                            color = Color.White,
+                            fontSize = 34.sp,
+                            lineHeight = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val desc = editorialDescription ?: melodicGenreDescription(title)
+                        if (desc.isNotBlank()) {
+                            Text(
+                                text = desc,
+                                color = Color(0xFFA0A0A6),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                maxLines = 5,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    }
                 }
                 when (state) {
                     UiState.Loading -> feedSkeleton()
@@ -493,17 +532,19 @@ private fun melodicMoodCategoryTint(stripeColor: Long?): Color {
 }
 
 @Composable
-private fun MelodicGenreHeader(
-    title: String,
-    description: String,
+private fun MelodicGenreFixedBackdrop(
     artworkUrl: String?,
     glowColor: Color,
-    topClearance: Dp,
+    height: Dp,
+    alphaProvider: () -> Float,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clipToBounds(),
+            .height(height)
+            .clipToBounds()
+            .graphicsLayer { alpha = alphaProvider() },
     ) {
         Box(
             modifier = Modifier
@@ -543,32 +584,6 @@ private fun MelodicGenreHeader(
                         ),
                     ),
             )
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = PAGE_GUTTER, end = PAGE_GUTTER, top = topClearance + 8.dp, bottom = 16.dp),
-        ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 34.sp,
-                lineHeight = 38.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (description.isNotBlank()) {
-                Text(
-                    text = description,
-                    color = Color(0xFFA0A0A6),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    maxLines = 5,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
         }
     }
 }

@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.toBitmap
 import com.music.bitchord.data.model.BrowseItem
@@ -168,6 +169,7 @@ fun MelodicSearchScreen(
     filterLabels: Map<SearchFilter, String>,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    browseListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
 ) {
     var active by rememberSaveable { mutableStateOf(query.isNotBlank()) }
     val focusRequester = remember { FocusRequester() }
@@ -248,6 +250,7 @@ fun MelodicSearchScreen(
             if (!isSearchActive) {
                 MelodicSearchBrowseContent(
                     state = moodState,
+                    listState = browseListState,
                     onCategoryClick = onOpenMoodGenre,
                     onRetry = onRetryMoodGenres,
                     onPrioritizeVisible = onPrioritizeMoodGenres,
@@ -486,6 +489,7 @@ private val MelodicSearchMagnifier: ImageVector = ImageVector.Builder(
 @Composable
 private fun MelodicSearchBrowseContent(
     state: UiState<List<MoodGenreSection>>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
     onCategoryClick: (MoodGenre) -> Unit,
     onRetry: () -> Unit,
     onPrioritizeVisible: (List<MoodGenre>) -> Unit,
@@ -513,10 +517,9 @@ private fun MelodicSearchBrowseContent(
                 Text(stringResource(Res.string.search_empty), color = MelodicSearchSecondary)
             }
         } else {
-            val browseListState = rememberLazyListState()
-            LaunchedEffect(browseListState, state.data) {
+            LaunchedEffect(listState, state.data) {
                 snapshotFlow {
-                    browseListState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
                         val key = info.key as? String ?: return@mapNotNull null
                         if (!key.startsWith("melodic-search-grid-")) return@mapNotNull null
                         key.removePrefix("melodic-search-grid-").toIntOrNull()
@@ -529,7 +532,7 @@ private fun MelodicSearchBrowseContent(
                 }
             }
             LazyColumn(
-                state = browseListState,
+                state = listState,
                 modifier = modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -617,6 +620,8 @@ private fun BoxScope.MelodicSearchLayeredCover(url: String, size: androidx.compo
         ImageRequest.Builder(context)
             .data(sizedUrl)
             .size(160, 160)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCacheKey(sizedUrl)
             .diskCacheKey(sizedUrl)
             .build()
