@@ -903,6 +903,9 @@ data class DetailPage(
     val continuation: String? = null,
     /** Albums / singles carousels, populated for artist pages. */
     val sections: List<HomeShelf> = emptyList(),
+    /** Full Top Songs endpoint for artist pages, used by Melodic Dark's More view. */
+    val artistSongsBrowseId: String? = null,
+    val artistSongsParams: String? = null,
     /**
      * Tracks YouTube offers to round out a playlist but that were never
      * added — see [com.music.bitchord.data.innertube.InnertubeParser.parsePlaylistShelf].
@@ -997,6 +1000,8 @@ data class ArtistPage(
     /** Playlist holding the artist's full song list, when the page links one. */
     val moreSongsBrowseId: String?,
     val sections: List<HomeShelf>,
+    /** Parameters attached to the artist's full Top Songs browse endpoint. */
+    val moreSongsParams: String? = null,
     /** The artist's own picture, off the page header. */
     val thumbnailUrl: String? = null,
     /** The single artist this page is for, as the header bills them. */

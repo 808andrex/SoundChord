@@ -2915,8 +2915,7 @@ object AppleMusicEditorialRepository {
 
             val title = attributes["name"]?.jsonPrimitive?.contentOrNull?.trim() ?: continue
             val lowerTitle = title.lowercase(Locale.ROOT)
-            if (lowerTitle.contains("video essentials") ||
-                lowerTitle.contains("track by track") ||
+            if (lowerTitle.contains("track by track") ||
                 lowerTitle.contains("audio commentary") ||
                 lowerTitle.contains("comentario de audio")
             ) continue

@@ -148,6 +148,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.close_lyrics
@@ -1346,11 +1347,7 @@ private fun MelodicLyricsBody(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    CircularProgressIndicator(
-                        color = MelodicInk.copy(alpha = 0.7f),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(26.dp),
-                    )
+                    ThreeDotsLoadingIndicator(color = MelodicInk.copy(alpha = 0.82f), dotSize = 8.dp, spacing = 6.dp)
                     Text(
                         text = loadingText,
                         color = MelodicInk.copy(alpha = 0.65f),

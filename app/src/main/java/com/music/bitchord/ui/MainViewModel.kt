@@ -25,11 +25,13 @@ import com.music.bitchord.data.PlaylistCovers
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.TopPicks
 import com.music.bitchord.data.AppleArtistPhotos
+import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.ReplayPeriod
+import com.music.bitchord.data.stats.ArtistFacts
 import android.util.Log
 import java.io.File
 import java.text.Normalizer
@@ -189,6 +191,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val expandedShowAllLoading: StateFlow<Boolean> = _expandedShowAllLoading.asStateFlow()
     private var expandedShowAllJob: Job? = null
 
+    private val _expandedArtistShelf = MutableStateFlow<HomeShelf?>(null)
+    val expandedArtistShelf: StateFlow<HomeShelf?> = _expandedArtistShelf.asStateFlow()
+    private val _expandedArtistShelfLoading = MutableStateFlow(false)
+    val expandedArtistShelfLoading: StateFlow<Boolean> = _expandedArtistShelfLoading.asStateFlow()
+    private var expandedArtistShelfJob: Job? = null
+
     private val _melodicQuickPicks = MutableStateFlow<List<ShelfItem>>(emptyList())
     val melodicQuickPicks: StateFlow<List<ShelfItem>> = _melodicQuickPicks.asStateFlow()
     private var melodicQuickPicksJob: Job? = null
@@ -216,6 +224,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _melodicCommunityPlaylists = MutableStateFlow<List<MelodicFeaturedPlaylistCard>>(emptyList())
     val melodicCommunityPlaylists: StateFlow<List<MelodicFeaturedPlaylistCard>> = _melodicCommunityPlaylists.asStateFlow()
     private var melodicCommunityJob: Job? = null
+
+    private val _artistAppleMusicPlaylists = MutableStateFlow<Map<String, List<ShelfItem>>>(emptyMap())
+    val artistAppleMusicPlaylists: StateFlow<Map<String, List<ShelfItem>>> = _artistAppleMusicPlaylists.asStateFlow()
+    private val artistAppleMusicPlaylistJobs = mutableMapOf<String, Job>()
+    private val artistAppleMusicPlaylistLoads = mutableSetOf<String>()
+
+    private val _artistAboutPhotos = MutableStateFlow<Map<String, String>>(emptyMap())
+    val artistAboutPhotos: StateFlow<Map<String, String>> = _artistAboutPhotos.asStateFlow()
+    private val artistAboutPhotoLoads = mutableSetOf<String>()
 
     private val _melodicSavedOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
 
@@ -4689,6 +4706,105 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    fun loadArtistAboutPhoto(artistBrowseId: String, artistName: String, catalogueTitles: List<String>, fallbackUrl: String?) {
+        if (artistBrowseId.isBlank() || artistName.isBlank() || catalogueTitles.isEmpty() ||
+            !artistAboutPhotoLoads.add(artistBrowseId)
+        ) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val photo = AppleArtistPhotos.photoFor(artistName) { catalogueTitles }
+            val selectedPhoto = photo?.let { url ->
+                if ("mzstatic.com/image/thumb/" in url &&
+                    ("Features" in url || "AMCArtistImages" in url)
+                ) {
+                    url.substringBeforeLast('/') + "/800x1000cc.jpg"
+                } else {
+                    null
+                }
+            } ?: ArtistFacts.formatArtistPortraitUrl(fallbackUrl, width = 1080, height = 1080)
+                ?.replace(Regex("=w\\d+-h\\d+[^?&]*"), "=w1080-h1080-l90-rj")
+            if (!selectedPhoto.isNullOrBlank()) {
+                _artistAboutPhotos.update { it + (artistBrowseId to selectedPhoto) }
+            }
+        }
+    }
+
+    fun loadArtistAppleMusicPlaylists(artistBrowseId: String, artistName: String) {
+        val name = artistName.trim()
+        if (artistBrowseId.isBlank() || name.isBlank() || !artistAppleMusicPlaylistLoads.add(artistBrowseId)) return
+        artistAppleMusicPlaylistJobs[artistBrowseId] = viewModelScope.launch {
+            val storefront = AppleMusicEditorialRepository.defaultStorefront()
+            val artistPage = withTimeoutOrNull(12_000L) {
+                YtMusicRepository.artistLanding(artistBrowseId).getOrNull()
+            }
+            val catalogue = artistPage?.let { loaded ->
+                (loaded.songs.map { it.title } + loaded.sections.flatMap { shelf -> shelf.items.map { it.title } })
+                    .filter(String::isNotBlank).distinct()
+            }.orEmpty()
+            val profilePlaylists = if (catalogue.isNotEmpty()) {
+                AppleArtistArtRepository.playlistsFor(artistBrowseId, name) { catalogue }
+            } else emptyList()
+            val terms = listOf(
+                "$name Essentials",
+                "$name Video Essentials",
+                "$name Vídeos imprescindibles",
+                "$name Deep Cuts",
+                "Inspired by $name",
+                "$name Love Songs",
+                "Escritas por $name",
+                name,
+            )
+            val results = if (profilePlaylists.isEmpty()) {
+                coroutineScope {
+                    terms.map { query ->
+                        async(Dispatchers.IO) {
+                            withTimeoutOrNull(9_000L) {
+                                runCatching {
+                                    AppleMusicEditorialRepository.searchPlaylists(
+                                        query = query,
+                                        limit = 20,
+                                        storefront = storefront,
+                                    )
+                                }.getOrDefault(emptyList())
+                            }.orEmpty()
+                        }
+                    }.awaitAll().flatten()
+                }
+            } else emptyList()
+            val artistKey = canonicalEditorialTitleKey(name)
+            val searchedItems = results.asSequence()
+                .filter { item ->
+                    item.kind == EditorialItemKind.PLAYLIST &&
+                        AppleMusicEditorialRepository.isValidArtworkUrl(item.thumbnailUrl) &&
+                        !AppleMusicEditorialRepository.isFitnessItem(item) &&
+                        !AppleMusicEditorialRepository.isHolidayItem(item) &&
+                        canonicalEditorialTitleKey(item.title).contains(artistKey)
+                }
+                .distinctBy { it.id }
+                .map { item ->
+                    ShelfItem(
+                        title = item.title,
+                        subtitle = "Playlist • Apple Music",
+                        thumbnailUrl = item.thumbnailUrl,
+                        videoId = null,
+                        browseId = "apple:playlist:${item.storefront}:${item.id}",
+                    )
+                }
+                .toList()
+            val profileItems = profilePlaylists.map { item ->
+                ShelfItem(
+                    title = item.title,
+                    subtitle = "Playlist • Apple Music${item.curator.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}",
+                    thumbnailUrl = item.artworkUrl,
+                    videoId = null,
+                    browseId = "apple:playlist:${item.storefront}:${item.id}",
+                )
+            }
+            val editorial = if (profileItems.isNotEmpty()) profileItems else searchedItems
+            _artistAppleMusicPlaylists.update { it + (artistBrowseId to editorial) }
+            artistAppleMusicPlaylistJobs.remove(artistBrowseId)
+        }
+    }
+
     fun refreshMelodicFeaturedPlaylists(homeShelves: List<HomeShelf> = emptyList()) {
         val identity = listenerKey()
         val todayStr = LocalDate.now().toString()
@@ -5310,6 +5426,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     _releaseLibrary.value -= browseId
                 }
+            }
+        }
+    }
+
+    fun expandArtistShelfForMore(shelf: HomeShelf, artistName: String) {
+        expandedArtistShelfJob?.cancel()
+        _expandedArtistShelf.value = shelf
+        expandedArtistShelfJob = viewModelScope.launch(Dispatchers.IO) {
+            _expandedArtistShelfLoading.value = true
+            try {
+                val timeoutMs = if (shelf.layout == ShelfLayout.VIDEO) 60_000L else 20_000L
+                val expanded = withTimeoutOrNull(timeoutMs) {
+                    YtMusicRepository.expandArtistShelf(shelf, artistName).getOrNull()
+                }
+                if (expanded != null && expanded.items.isNotEmpty()) _expandedArtistShelf.value = expanded
+            } finally {
+                _expandedArtistShelfLoading.value = false
             }
         }
     }
@@ -6770,6 +6903,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             var sections = emptyList<HomeShelf>()
+            var artistSongsBrowseId: String? = null
+            var artistSongsParams: String? = null
             // Callers that open an artist from a track — the player, the
             // long-press menu — only have that track's cover art and its full
             // credit ("A, B & C") to hand, so the page swaps in the artist's
@@ -6809,7 +6944,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 emptyList()
             }
-            if (onDevice.isNotEmpty()) {
+            if (resolved != BrowseType.ARTIST && onDevice.isNotEmpty()) {
                 _detailStack.value = _detailStack.value.map {
                     if (it.browseId == browseId && it.songs is UiState.Loading) it.copy(songs = UiState.Success(onDevice)) else it
                 }
@@ -6853,6 +6988,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     YtMusicRepository.artistPage(browseId).fold(
                         onSuccess = { page ->
                             sections = page.sections
+                            artistSongsBrowseId = page.moreSongsBrowseId
+                            artistSongsParams = page.moreSongsParams
                             artwork = page.thumbnailUrl
                             name = page.name
                             description = page.description
@@ -6973,6 +7110,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(
                         songs = stateWithPendingLikes,
                         sections = sections,
+                        artistSongsBrowseId = artistSongsBrowseId,
+                        artistSongsParams = artistSongsParams,
                         thumbnailUrl = com.music.bitchord.data.PlaylistCovers
                             .getCoverUri(getApplication<Application>(), browseId)?.toString()
                             ?: artwork ?: it.thumbnailUrl,

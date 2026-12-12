@@ -1949,9 +1949,9 @@ object YtMusicRepository {
      * nobody is watching — the library sync, an artist's back catalogue. For
      * anything a screen is waiting on, use [browseSongs] and [moreSongs].
      */
-    private suspend fun songsPaged(browseId: String): List<Song> {
+    private suspend fun songsPaged(browseId: String, params: String? = null): List<Song> {
         val out = LinkedHashMap<String, Song>()
-        var response = Innertube.browse(browseId)
+        var response = Innertube.browse(browseId, params)
         if (browseId.startsWith("MPREb")) {
             val albumRows = InnertubeParser.collectSongsDeep(response).size
             albumPlaylistOf(response, albumRows)?.let { response = it }
@@ -1992,6 +1992,22 @@ object YtMusicRepository {
                 out.putIfAbsent(key, item)
             }
             val token = parsed.continuation ?: break
+            if (page++ >= MAX_PAGES) break
+            response = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
+        }
+        return out.values.toList()
+    }
+
+    /** Music video browse pages use playable two-row cards, not library cards. */
+    private suspend fun artistVideosPaged(browseId: String, params: String? = null): List<ShelfItem> {
+        val out = LinkedHashMap<String, ShelfItem>()
+        var response = Innertube.browse(browseId, params)
+        var page = 1
+        while (true) {
+            InnertubeParser.parseTwoRowItemsDeep(response)
+                .filter { it.isVideo && !it.videoId.isNullOrBlank() }
+                .forEach { item -> out.putIfAbsent(item.videoId!!, item) }
+            val token = InnertubeParser.continuationToken(response) ?: break
             if (page++ >= MAX_PAGES) break
             response = runCatching { Innertube.browseContinuation(token) }.getOrNull() ?: break
         }
@@ -2195,7 +2211,7 @@ object YtMusicRepository {
         coroutineScope {
             val fullSongsDeferred = async {
                 page.moreSongsBrowseId?.let { playlistId ->
-                    runCatching { songsPaged(playlistId) }.getOrNull()
+                    runCatching { songsPaged(playlistId, page.moreSongsParams) }.getOrNull()
                 }
             }
             val shelvesDeferred = page.sections.map { shelf ->
@@ -2221,6 +2237,39 @@ object YtMusicRepository {
             page.copy(songs = resolvedSongs, sections = fullShelves)
         }
     }
+
+    /** Load all items behind an artist shelf's YouTube Music "More" endpoint. */
+    suspend fun expandArtistShelf(shelf: HomeShelf, artistName: String? = null): Result<HomeShelf> = call("artistShelf:${shelf.title}") {
+        val browseId = shelf.moreBrowseId
+        val expanded = if (!browseId.isNullOrBlank() && shelf.title == ARTIST_POPULAR_SHELF) {
+            songsPaged(browseId, shelf.moreParams).map { song ->
+                ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null, isVideo = song.isVideo)
+            }
+        } else if (!browseId.isNullOrBlank() && shelf.layout == ShelfLayout.VIDEO) {
+            artistVideosPaged(browseId, shelf.moreParams)
+        } else if (!browseId.isNullOrBlank()) {
+            itemsPaged(browseId, shelf.moreParams)
+        } else {
+            val filter = when {
+                shelf.layout == ShelfLayout.VIDEO -> SearchFilter.VIDEOS
+                shelf.layout == ShelfLayout.LIST || shelf.title == ARTIST_POPULAR_SHELF -> SearchFilter.SONGS
+                shelf.title.contains("playlist", true) || shelf.title.contains("aparece", true) -> SearchFilter.PLAYLISTS
+                else -> SearchFilter.ALBUMS
+            }
+            search(listOfNotNull(artistName?.takeIf(String::isNotBlank), shelf.title.takeUnless { it == ARTIST_POPULAR_SHELF }).joinToString(" "), filter)
+                .getOrNull().orEmpty().mapNotNull { result ->
+                    when (result) {
+                        is SearchResult.Track -> ShelfItem(result.song.title, result.song.artist, result.song.thumbnailUrl, result.song.videoId, null, isVideo = result.song.isVideo, durationText = result.song.durationText)
+                        is SearchResult.TopTrack -> ShelfItem(result.song.title, result.song.artist, result.song.thumbnailUrl, result.song.videoId, null, isVideo = result.song.isVideo, durationText = result.song.durationText)
+                        is SearchResult.Browse -> ShelfItem(result.item.title, result.item.subtitle, result.item.thumbnailUrl, null, result.item.browseId, isAlbum = result.item.type == BrowseType.ALBUM)
+                    }
+                }
+        }
+        shelf.copy(items = expanded.ifEmpty { shelf.items })
+    }
+
+    /** Internal title used only to route the full Top Songs list through shelf UI. */
+    const val ARTIST_POPULAR_SHELF = "__artist_popular__"
 
     /**
      * The artist's landing page alone — one request. [artistPage] goes on to

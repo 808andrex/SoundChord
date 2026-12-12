@@ -465,6 +465,9 @@ fun DetailScreen(
     onLoadRelatedPlaylists: ((DetailPage) -> Unit)? = null,
     /** Loads related editorial sections for an album page (videos, more by artist, appears on, you might like). */
     onLoadAlbumRelated: ((DetailPage) -> Unit)? = null,
+    /** Apple Music editorial playlists linked from this artist's profile. */
+    artistAppleMusicPlaylists: List<ShelfItem> = emptyList(),
+    onLoadArtistAppleMusicPlaylists: (() -> Unit)? = null,
 ) {
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
@@ -504,6 +507,9 @@ fun DetailScreen(
         rawSongs.withIndex().associate { (i, s) -> s.videoId to ((if (byTag) s.trackNumber else null) ?: (i + 1)) }
     }
     val isArtist = page.type == BrowseType.ARTIST
+    LaunchedEffect(page.browseId, isArtist) {
+        if (isArtist) onLoadArtistAppleMusicPlaylists?.invoke()
+    }
     // Whether the top release card's album is already saved isn't on the shelf
     // item; it is read off the album once, as soon as the card is known.
     val topReleaseId = if (isArtist) page.sections.topRelease()?.browseId else null
@@ -1127,6 +1133,42 @@ fun DetailScreen(
                                 onLongPress = onItemLongPress,
                                 modifier = Modifier.width(if (item.isVideo) VIDEO_CARD_WIDTH else SHELF_CARD_WIDTH),
                             )
+                        }
+                    }
+                }
+            }
+            if (isArtist && artistAppleMusicPlaylists.isNotEmpty()) {
+                item(key = "artist-apple-music-playlists", contentType = "carousel") {
+                    Column(Modifier.secondaryExitFade(100).padding(top = 28.dp)) {
+                        SectionHeading(
+                            title = stringResource(R.string.apple_music_playlists),
+                            palette = palette,
+                            horizontalPadding = ARTIST_CONTENT_GUTTER,
+                        )
+                        val carouselState = rememberLazyListState()
+                        LazyRow(
+                            state = carouselState,
+                            contentPadding = PaddingValues(horizontal = ARTIST_CONTENT_GUTTER),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            flingBehavior = rememberSnapFlingBehavior(lazyListState = carouselState),
+                        ) {
+                            itemsIndexed(
+                                items = artistAppleMusicPlaylists,
+                                key = { idx, item -> "artist-apple-$idx-${item.browseId ?: item.title}" },
+                                contentType = { _, _ -> "apple_editorial_playlist" },
+                            ) { _, item ->
+                                val onItemClick = remember(item) { { latestOnSectionItemClick(item) } }
+                                val onItemLongPress = remember(item, latestOnSectionItemLongPress) {
+                                    latestOnSectionItemLongPress?.let { cb -> { cb(item) } }
+                                }
+                                SectionCard(
+                                    item = item,
+                                    palette = palette,
+                                    onClick = onItemClick,
+                                    onLongPress = onItemLongPress,
+                                    modifier = Modifier.width(SHELF_CARD_WIDTH),
+                                )
+                            }
                         }
                     }
                 }

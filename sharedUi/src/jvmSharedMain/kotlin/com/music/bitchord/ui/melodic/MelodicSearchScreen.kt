@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -106,6 +105,7 @@ import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.SwipeToQueueBox
 import com.music.bitchord.sharedui.resources.Res
@@ -498,7 +498,7 @@ private fun MelodicSearchBrowseContent(
 ) {
     when (state) {
         UiState.Loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+            ThreeDotsLoadingIndicator()
         }
         is UiState.Error -> Column(
             modifier = modifier.fillMaxSize().padding(horizontal = 24.dp),
@@ -790,7 +790,7 @@ private fun MelodicSearchActiveContent(
             when (results) {
                 null, UiState.Loading -> item(key = "melodic-search-loading") {
                     Box(Modifier.fillMaxWidth().padding(top = 42.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                        ThreeDotsLoadingIndicator(dotSize = 8.dp, spacing = 6.dp)
                     }
                 }
                 is UiState.Error -> item(key = "melodic-search-error") {
@@ -843,7 +843,7 @@ private fun MelodicSearchActiveContent(
                     if (loadingMore) {
                         item(key = "melodic-search-loading-more") {
                             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = MelodicSearchSecondary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                ThreeDotsLoadingIndicator(color = MelodicSearchSecondary, dotSize = 7.dp, spacing = 5.dp)
                             }
                         }
                     }

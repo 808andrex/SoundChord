@@ -472,4 +472,19 @@
     <string name="open_bluetooth_settings">Abre los ajustes de Bluetooth</string>
     <string name="speaker_playing">Altavoz · reproduciendo</string>
     <string name="speaker">Altavoz</string>
+    <string name="artist_follow">Seguir</string>
+    <string name="artist_following">Siguiendo</string>
+    <string name="artist_latest_release">Último lanzamiento</string>
+    <string name="artist_popular">Popular</string>
+    <string name="artist_singles">Sencillos</string>
+    <string name="artist_albums">Álbumes</string>
+    <string name="artist_library">En tu biblioteca</string>
+    <string name="artist_featured_on">Aparece en</string>
+    <string name="artist_latest_videos">Videos musicales</string>
+    <string name="artist_similar">A los fans también les gusta</string>
+    <string name="artist_apple_music_playlists">Playlists de Apple Music</string>
+    <string name="artist_verified">Verificado</string>
+    <string name="artist_bio_source_wikipedia">Fuente: Wikipedia</string>
+    <string name="artist_more">Más</string>
+    <string name="artist_about">Acerca de</string>
 </resources>

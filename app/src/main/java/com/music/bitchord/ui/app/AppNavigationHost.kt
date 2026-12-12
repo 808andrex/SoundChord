@@ -183,6 +183,8 @@ import com.music.bitchord.ui.screens.SpotifyLibraryScreen
 import com.music.bitchord.ui.screens.WearOsScreen
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.melodic.MelodicArtistScreen
+import com.music.bitchord.ui.melodic.MelodicArtistShelfScreen
 import com.soundchord.features.radio.data.RadioFavoritesStore
 import com.soundchord.features.radio.data.RadioStation
 import com.soundchord.features.radio.ui.RadioScreen
@@ -1189,7 +1191,48 @@ internal fun AppNavigationHost(
         }
 
         val pageContent: @Composable () -> Unit = {
-            if (pageRoute == AppRoute.RecognitionHistory) {
+            val melodicArtistShelfRoute = (pageRoute as? AppRoute.ArtistShelf)
+                ?.takeIf { visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK }
+            val melodicArtistShelf = melodicArtistShelfRoute?.shelf
+                ?: states.detailActiveShelf?.takeIf {
+                    visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK && page?.type == BrowseType.ARTIST
+                }
+            if (melodicArtistShelf != null) {
+                val expandedArtistShelf by viewModel.expandedArtistShelf.collectAsStateWithLifecycle()
+                val artistShelfLoading by viewModel.expandedArtistShelfLoading.collectAsStateWithLifecycle()
+                val artistBrowseId = melodicArtistShelfRoute?.browseId ?: page?.browseId.orEmpty()
+                val shelf = expandedArtistShelf?.takeIf {
+                    it.title == melodicArtistShelf.title &&
+                        it.moreBrowseId == melodicArtistShelf.moreBrowseId &&
+                        it.moreParams == melodicArtistShelf.moreParams &&
+                        it.subtitle == melodicArtistShelf.subtitle
+                } ?: melodicArtistShelf
+                MelodicArtistShelfScreen(
+                    shelf = shelf,
+                    contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
+                    isLoading = artistShelfLoading,
+                    onPlayItems = { items, index ->
+                        val songs = items.mapNotNull(::shelfSong)
+                        val selected = items.getOrNull(index)?.let(::shelfSong)
+                        val startIndex = songs.indexOf(selected)
+                        if (startIndex >= 0) actions.onPlayFrom(
+                            songs,
+                            startIndex,
+                            QueueSource(shelf.title, PlaybackSourceType.BROWSE, artistBrowseId),
+                            false,
+                            null,
+                        )
+                    },
+                    onItemLongPress = { item -> shelfSong(item)?.let { song -> actions.onOpenSongMenu(song) } },
+                    onItemClick = { item ->
+                        item.browseId?.let { id ->
+                            val targetType = if (id.startsWith("apple:playlist:") || id.startsWith("VL") || id.startsWith("PL") || id.startsWith("RD")) BrowseType.PLAYLIST else BrowseType.ALBUM
+                            viewModel.openDetail(id, item.title, item.subtitle, item.thumbnailUrl, targetType)
+                        } ?: shelfSong(item)?.let { song -> actions.onPlayRadio(song, QueueSource(shelf.title, PlaybackSourceType.BROWSE, artistBrowseId)) }
+                    },
+                )
+            } else if (pageRoute == AppRoute.RecognitionHistory) {
                 RecognitionHistoryScreen(
                     entries = states.recognitionHistory,
                     onPlay = actions.onPlayRecognitionHistoryEntry,
@@ -1843,7 +1886,49 @@ internal fun AppNavigationHost(
                     null
                 }
                 val isEditableUserPlaylist = editablePlaylist != null || (page.browseId == "VLLM" && states.signedIn)
-                DetailScreen(
+                val artistApplePlaylists by viewModel.artistAppleMusicPlaylists.collectAsStateWithLifecycle()
+                if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK && page.type == BrowseType.ARTIST) {
+                    val artistAboutPhotos by viewModel.artistAboutPhotos.collectAsStateWithLifecycle()
+                    MelodicArtistScreen(
+                        page = page,
+                        contentPadding = states.listPadding,
+                        onBack = { viewModel.closeDetail() },
+                        onToggleSubscription = if (states.signedIn) ({ viewModel.toggleSubscription(page.browseId) }) else null,
+                        onPlay = { songs -> if (songs.isNotEmpty()) { QueueShuffle.disableForNextQueue(); playDetailSongs(songs, 0) } },
+                        onShuffle = { songs -> if (songs.isNotEmpty()) { QueueShuffle.enableForNextQueue(); playDetailSongs(songs, songs.indices.random()) } },
+                        onSongClick = ::playDetailSongs,
+                        onSongLongPress = { actions.onOpenSongMenu(withAlbum(it)) },
+                        libraryItems = remember(states.libraryState, states.downloadedReleases) {
+                            val library = (states.libraryState as? UiState.Success)?.data
+                            val savedItems = library?.shelves.orEmpty().flatMap { it.items } +
+                                (library?.likedSongs.orEmpty() + library?.librarySongs.orEmpty()).distinctBy { it.videoId }.map { song ->
+                                    ShelfItem(song.title, song.artist, song.thumbnailUrl, song.videoId, null)
+                                }
+                            val downloaded = states.downloadedReleases.map { release ->
+                                ShelfItem(release.title, release.subtitle, release.thumbnailUrl, null, Downloads.pageIdFor(release.id))
+                            }
+                            savedItems + downloaded
+                        },
+                        onSectionItemClick = { item ->
+                            item.browseId?.let { id ->
+                                val targetType = if (id.startsWith("apple:playlist:") || id.startsWith("VL") || id.startsWith("PL") || id.startsWith("RD")) BrowseType.PLAYLIST else BrowseType.ALBUM
+                                viewModel.openDetail(id, item.title, item.subtitle, item.thumbnailUrl, targetType)
+                            } ?: shelfSong(item)?.let { song -> actions.onPlayRadio(song, QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId)) }
+                        },
+                        appleMusicPlaylists = artistApplePlaylists[page.browseId].orEmpty(),
+                        onLoadAppleMusicPlaylists = { viewModel.loadArtistAppleMusicPlaylists(page.browseId, page.title) },
+                        aboutPhotoUrl = artistAboutPhotos[page.browseId] ?: page.thumbnailUrl,
+                        onLoadAboutPhoto = { titles ->
+                            viewModel.loadArtistAboutPhoto(page.browseId, page.title, titles, page.thumbnailUrl)
+                        },
+                        onSectionMore = { shelf ->
+                            if (shelf.subtitle != "apple_music_artist_playlists") {
+                                viewModel.expandArtistShelfForMore(shelf, page.title)
+                            }
+                            navigator.push(AppRoute.ArtistShelf(page.browseId, shelf))
+                        },
+                    )
+                } else DetailScreen(
                     page = page,
                     currentSong = states.player.song,
                     isPlaying = states.player.isPlaying,
@@ -1975,6 +2060,10 @@ internal fun AppNavigationHost(
                             songs = songs,
                             artistBrowseId = artistId,
                         )
+                    },
+                    artistAppleMusicPlaylists = artistApplePlaylists[page.browseId].orEmpty(),
+                    onLoadArtistAppleMusicPlaylists = {
+                        viewModel.loadArtistAppleMusicPlaylists(page.browseId, page.title)
                     },
                 )
             } else if (states.recognitionOpen) {

@@ -382,7 +382,6 @@ fun HomeScreen(
             onRetry = onRetry,
             refreshing = refreshing,
             onRefresh = onRefresh,
-            pullState = pullState,
             contentPadding = contentPadding,
             modifier = modifier,
             signedIn = signedIn,

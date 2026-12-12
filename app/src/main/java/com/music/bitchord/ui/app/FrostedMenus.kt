@@ -846,8 +846,10 @@ internal fun BitChordChrome(
         state.detail == null &&
         state.selectedMoodGenre == null &&
         state.selectedTab == TAB_SEARCH
+    val isMelodicArtistPage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        state.route == null && state.detail?.type == BrowseType.ARTIST
     val isMelodicSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (state.route is AppRoute.MoodGenreDetail || state.route is AppRoute.LibraryShowAll || state.selectedMoodGenre != null)
+        (state.route is AppRoute.MoodGenreDetail || state.route is AppRoute.LibraryShowAll || state.selectedMoodGenre != null || isMelodicArtistPage)
     val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
     val isMelodicStandaloneSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
@@ -950,6 +952,7 @@ internal fun BitChordChrome(
             refreshing = state.currentFeed != null && state.currentFeed in state.refreshing,
             pullFraction = { state.currentPull?.distanceFraction ?: 0f },
             onBack = when {
+                isMelodicArtistPage -> null
                 state.recognitionOpen -> ({ actions.onResetRecognition() })
                 state.selectedTab == TAB_RADIO && state.route == null && state.radioSubpageBack != null -> state.radioSubpageBack
                 state.route != null || state.detail != null || state.selectedMoodGenre != null -> actions.onGoBack
@@ -1012,6 +1015,7 @@ internal fun BitChordChrome(
                 }
             } else null,
             actions = {
+                if (!isMelodicArtistPage) {
                 if (state.route == AppRoute.ListenTogether) {
                     val pillShape = RoundedCornerShape(percent = 50)
                     Row(
@@ -1393,6 +1397,7 @@ internal fun BitChordChrome(
                             onSwipeProfile = actions.onSwipeProfile,
                         )
                     }
+                }
                 }
             },
         )

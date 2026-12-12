@@ -376,6 +376,7 @@ object InnertubeParser {
 
         val songs = mutableListOf<Song>()
         var moreSongs: String? = null
+        var moreSongsParams: String? = null
         val shelves = mutableListOf<HomeShelf>()
         val header = response["header"]
         // "Top songs" rows are billed by the page they sit on: the subtitle
@@ -389,8 +390,10 @@ object InnertubeParser {
                         ?.let(songs::add)
                 }
                 if (moreSongs == null) {
-                    moreSongs = shelf.o("title").a("runs")?.firstOrNull()
-                        .o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                    val endpoint = shelf.o("title").a("runs")?.firstOrNull()
+                        .o("navigationEndpoint").o("browseEndpoint")
+                    moreSongs = endpoint.s("browseId")
+                    moreSongsParams = endpoint.s("params")
                 }
             }
             section.o("musicCarouselShelfRenderer")?.let { carousel ->
@@ -428,6 +431,7 @@ object InnertubeParser {
         }
         return ArtistPage(
             songs, moreSongs, shelves,
+            moreSongsParams = moreSongsParams,
             thumbnailUrl = artistThumbnail(header),
             name = credit.artistName,
             description = parseDescription(response),

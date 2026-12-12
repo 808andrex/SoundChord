@@ -13,6 +13,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,26 +38,34 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Velocity
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -83,6 +94,7 @@ import com.music.bitchord.data.model.deduplicatePreferExplicit
 import com.music.bitchord.data.model.isOfficialMusicVideoItem
 import com.music.bitchord.data.model.isOfficialQuickPickSong
 import com.music.bitchord.data.model.isRealAlbumItem
+import com.music.bitchord.ui.LocalPullToRefreshEnabled
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.artist_label
 import com.music.bitchord.sharedui.resources.ic_logo
@@ -121,9 +133,9 @@ import com.music.bitchord.sharedui.resources.top_pick_new_music_subtitle
 import com.music.bitchord.sharedui.resources.top_pick_personal_subtitle
 import com.music.bitchord.sharedui.resources.top_pick_your_station
 import com.music.bitchord.ui.components.MessageState
-import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.SignInBanner
+import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.screens.isListenAgainShelf
 import com.music.bitchord.ui.screens.rememberHomePersistentRowState
 import com.music.bitchord.ui.screens.titleRes
@@ -132,6 +144,7 @@ import com.music.bitchord.ui.theme.stableStatusBarInsets
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.painterResource
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val MelodicBackground = Color(0xFF121214)
 private val MelodicSurface = Color(0xFF1E1E22)
@@ -311,7 +324,6 @@ private fun resolveTopPickText(pick: TopPick, listenerName: String?): Pair<Strin
  *
  * Completely decoupled from `HomeScreen.kt` (Liquid Glass) and `ui/editorial/` (Editorial Minimal).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MelodicHomeScreen(
     state: UiState<List<HomeShelf>>,
@@ -320,7 +332,6 @@ fun MelodicHomeScreen(
     onRetry: () -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
-    pullState: PullToRefreshState,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     signedIn: Boolean = true,
@@ -671,28 +682,25 @@ fun MelodicHomeScreen(
         if (nearEnd && !loadingMore) onLoadMore?.invoke()
     }
 
-    PullToRefresh(
+    MelodicHomePullRefresh(
         refreshing = refreshing,
         onRefresh = onRefresh,
-        state = pullState,
-        showIndicator = true,
+        listState = listState,
         modifier = modifier
             .fillMaxSize()
-            .background(MelodicBackground),
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(0xFF1C1C20),
-                            (180.dp / 900.dp) to MelodicBackground,
-                            1.0f to MelodicBackground,
-                        ),
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF1C1C20),
+                        (180.dp / 900.dp) to MelodicBackground,
+                        1.0f to MelodicBackground,
                     ),
                 ),
+            ),
+    ) { contentModifier ->
+        LazyColumn(
+            state = listState,
+            modifier = contentModifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 bottom = contentPadding.calculateBottomPadding() + 28.dp,
             ),
@@ -1045,6 +1053,134 @@ fun MelodicHomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MelodicHomePullRefresh(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val density = LocalDensity.current
+    val pullToRefreshEnabled = LocalPullToRefreshEnabled.current
+    val scope = rememberCoroutineScope()
+    val pullDistancePx = remember { mutableFloatStateOf(0f) }
+    val settlingOffset = remember { Animatable(0f) }
+    val refreshWasRunning = remember { mutableStateOf(false) }
+    val triggerPx = with(density) { 72.dp.toPx() }
+    val maximumPullPx = triggerPx * 1.35f
+    val holdOffsetPx = with(density) { 68.dp.toPx() }
+    val dragResistance = 0.52f
+
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            refreshWasRunning.value = true
+        } else if (refreshWasRunning.value) {
+            refreshWasRunning.value = false
+            pullDistancePx.floatValue = 0f
+            settlingOffset.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+            )
+        }
+    }
+
+    val connection = remember(listState, refreshing, pullToRefreshEnabled, onRefresh, triggerPx, maximumPullPx, holdOffsetPx) {
+        object : NestedScrollConnection {
+            private fun atTop() = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+
+            private fun pullBy(deltaY: Float) {
+                pullDistancePx.floatValue =
+                    (pullDistancePx.floatValue + deltaY * dragResistance).coerceIn(0f, maximumPullPx)
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!pullToRefreshEnabled) return Offset.Zero
+                if (refreshing) return Offset(0f, available.y)
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f && atTop()) {
+                    pullBy(available.y)
+                    return Offset(0f, available.y)
+                }
+                if (available.y < 0f && pullDistancePx.floatValue > 0f) {
+                    val consumedY = -minOf(-available.y, pullDistancePx.floatValue / dragResistance)
+                    pullBy(consumedY)
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (pullToRefreshEnabled && !refreshing && source == NestedScrollSource.UserInput && available.y > 0f && atTop()) {
+                    pullBy(available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!pullToRefreshEnabled) return Velocity.Zero
+                val releasedPull = pullDistancePx.floatValue
+                if (releasedPull <= 0f) return Velocity.Zero
+                scope.launch {
+                    settlingOffset.snapTo(releasedPull)
+                    pullDistancePx.floatValue = 0f
+                    if (releasedPull >= triggerPx && !refreshing) {
+                        settlingOffset.animateTo(
+                            targetValue = holdOffsetPx,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+                        )
+                    } else {
+                        settlingOffset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+                        )
+                    }
+                }
+                if (releasedPull >= triggerPx && !refreshing) onRefresh()
+                return Velocity(0f, available.y)
+            }
+        }
+    }
+
+    Box(
+        modifier.fillMaxSize().nestedScroll(connection),
+    ) {
+        content(
+            Modifier.fillMaxSize().graphicsLayer {
+                translationY = maxOf(pullDistancePx.floatValue, settlingOffset.value)
+            },
+        )
+        MelodicHomePullIndicator(
+            pullDistancePx = { pullDistancePx.floatValue },
+            settlingOffsetPx = { settlingOffset.value },
+            triggerPx = triggerPx,
+            density = density,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.MelodicHomePullIndicator(
+    pullDistancePx: () -> Float,
+    settlingOffsetPx: () -> Float,
+    triggerPx: Float,
+    density: androidx.compose.ui.unit.Density,
+) {
+    val visibleOffsetPx = maxOf(pullDistancePx(), settlingOffsetPx())
+    if (visibleOffsetPx < with(density) { 12.dp.toPx() }) return
+    val progress = (visibleOffsetPx / triggerPx).coerceIn(0f, 1f)
+    val yOffset = with(density) { visibleOffsetPx.toDp() / 2f - 5.dp }
+    Box(
+        Modifier.align(Alignment.TopCenter)
+            .offset(y = yOffset)
+            .graphicsLayer { alpha = progress },
+        contentAlignment = Alignment.Center,
+    ) {
+        ThreeDotsLoadingIndicator()
     }
 }
 

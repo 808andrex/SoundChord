@@ -40,6 +40,15 @@ data class AppleArtistArt(
     val keyColor: Int?,
 )
 
+/** A playlist linked from the artist's own Apple Music profile, in page order. */
+data class AppleArtistPlaylist(
+    val id: String,
+    val storefront: String,
+    val title: String,
+    val curator: String,
+    val artworkUrl: String,
+)
+
 /** Apple's colours for this artist, in the form the palette takes. */
 fun AppleArtistArt.keyColors() = ArtworkKeyColors(Color(background), Color(accent))
 
@@ -69,7 +78,10 @@ object AppleArtistArtRepository {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
-    private class Entry(val art: AppleArtistArt?)
+    private class Entry(
+        val art: AppleArtistArt?,
+        val playlists: List<AppleArtistPlaylist> = emptyList(),
+    )
 
     private val cache = object : LinkedHashMap<String, Entry>(CACHE_SIZE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>) =
@@ -94,6 +106,13 @@ object AppleArtistArtRepository {
     fun cached(browseId: String): AppleArtistArt? =
         synchronized(cache) { cache[browseId] }?.art
 
+    /** Returns every playlist in Apple's Artist Playlists shelf, preserving page order. */
+    suspend fun playlistsFor(
+        browseId: String,
+        artistName: String,
+        catalogue: suspend () -> Collection<String>,
+    ): List<AppleArtistPlaylist> = lookupEntry(browseId, artistName, catalogue)?.playlists.orEmpty()
+
     /**
      * The header art for the YouTube artist [browseId], billed as [artistName],
      * or null when Apple has none — or none that provably is this artist.
@@ -106,9 +125,17 @@ object AppleArtistArtRepository {
         artistName: String,
         catalogue: suspend () -> Collection<String>,
     ): AppleArtistArt? {
+        return lookupEntry(browseId, artistName, catalogue)?.art
+    }
+
+    private suspend fun lookupEntry(
+        browseId: String,
+        artistName: String,
+        catalogue: suspend () -> Collection<String>,
+    ): Entry? {
         val key = artistName.normalized()
         if (key.isEmpty()) return null
-        synchronized(cache) { cache[browseId] }?.let { return it.art }
+        synchronized(cache) { cache[browseId] }?.let { return it }
         val titles = AppleCatalogue.keys(runCatching { catalogue() }.getOrDefault(emptyList()))
         if (titles.isEmpty()) return null
 
@@ -121,7 +148,7 @@ object AppleArtistArtRepository {
         } ?: return null
         synchronized(cache) { cache[browseId] = entry }
         _updates.value++
-        return entry.art
+        return entry
     }
 
     private fun lookup(artistName: String, key: String, titles: Set<String>): Entry? {
@@ -150,54 +177,160 @@ object AppleArtistArtRepository {
         if (page == null) return Entry(null)
 
         val html = get(page) ?: return null
-        return Entry(parse(html))
+        return parse(html)
     }
 
-    private fun parse(html: String): AppleArtistArt? {
+    private fun parse(html: String): Entry? {
         val marker = html.indexOf("id=\"serialized-server-data\"")
         if (marker < 0) return null
         val start = html.indexOf('>', marker) + 1
         val end = html.indexOf("</script>", start)
         if (start <= 0 || end < 0) return null
-        val header = findHeader(JSONObject(html.substring(start, end).let { "{\"d\":$it}" }).get("d"))
-            ?: return null
+        val root = runCatching { JSONObject(html.substring(start, end).let { "{\"d\":$it}" }).get("d") }
+            .getOrNull() ?: return null
+        val header = findHeader(root)
 
         // Absent for most artists: the key is there and null.
-        val logo = header.optJSONObject("artistLogo")?.optJSONObject("dictionary")
-        val hero = (header.optJSONObject("artwork") ?: header.optJSONObject("colorBackdropArtwork"))
-            ?.optJSONObject("dictionary") ?: return null
+        val logo = header?.optJSONObject("artistLogo")?.optJSONObject("dictionary")
+        val hero = (header?.optJSONObject("artwork") ?: header?.optJSONObject("colorBackdropArtwork"))
+            ?.optJSONObject("dictionary")
 
         val logoW = logo?.optInt("width") ?: 0
         val logoH = logo?.optInt("height") ?: 0
-        val heroW = hero.optInt("width").takeIf { it > 0 } ?: return null
-        val heroH = hero.optInt("height").takeIf { it > 0 } ?: return null
-
-        val heroUrl = hero.optString("url").fill(
+        val heroW = hero?.optInt("width")?.takeIf { it > 0 } ?: 0
+        val heroH = hero?.optInt("height")?.takeIf { it > 0 } ?: 0
+        val heroUrl = if (hero != null && heroW > 0 && heroH > 0) hero.optString("url").fill(
             HERO_WIDTH, (HERO_WIDTH.toLong() * heroH / heroW).toInt(), "jpg",
-        ) ?: return null
+        ) else null
         val logoUrl = if (logo != null && logoW > 0 && logoH > 0) {
             logo.optString("url").fill(LOGO_WIDTH, (LOGO_WIDTH.toLong() * logoH / logoW).toInt(), "png")
         } else {
             null
         }
-        val clip = header.optJSONObject("videoArtwork")?.optJSONObject("dictionary")
+        val clip = header?.optJSONObject("videoArtwork")?.optJSONObject("dictionary")
             ?.optJSONObject("motionArtistSquare1x1")
         val video = clip?.optString("video")?.takeIf { it.startsWith("http") }
         // The clip is a different picture from the still, with its own colours
         // — the page has to match whichever one is on screen.
         val colours = clip?.optJSONObject("previewFrame")?.takeIf { video != null } ?: hero
-        val background = colours.optString("bgColor").toArgb()
-            ?: hero.optString("bgColor").toArgb() ?: return null
-        val accent = colours.optString("textColor1").toArgb() ?: background
-        return AppleArtistArt(
+        val background = colours?.optString("bgColor")?.toArgb() ?: hero?.optString("bgColor")?.toArgb()
+        val accent = colours?.optString("textColor1")?.toArgb() ?: background
+        val art = if (heroUrl != null && background != null) AppleArtistArt(
             heroUrl = heroUrl,
             logoUrl = logoUrl,
             logoAspect = if (logoUrl != null) logoW.toFloat() / logoH else 1f,
             videoUrl = video,
             background = background,
-            accent = accent,
-            keyColor = header.optString("keyColor").toArgb(),
-        )
+            accent = accent ?: background,
+            keyColor = header?.optString("keyColor")?.toArgb(),
+        ) else null
+        return Entry(art, extractArtistPlaylists(root))
+    }
+
+    /**
+     * The artist page embeds its ordered shelves in Apple's server hydration JSON.
+     * Locate the Artist Playlists shelf itself, then read only playlist links below it;
+     * this avoids accidentally treating Appears On or albums as featured playlists.
+     */
+    private fun extractArtistPlaylists(root: Any?): List<AppleArtistPlaylist> {
+        val sectionNodes = mutableListOf<JSONObject>()
+        fun findSections(node: Any?) {
+            when (node) {
+                is JSONObject -> {
+                    val keys = node.keys()
+                    var isPlaylistShelf = false
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = node.opt(key)
+                        if (key.contains("title", true) || key.contains("heading", true) || key.contains("label", true)) {
+                            val text = (firstNodeValue(value, setOf("text", "title", "name"))
+                                ?: value?.toString().orEmpty()).trim().lowercase(Locale.ROOT)
+                            if (text in setOf("artist playlists", "playlists", "playlists del artista", "listas de reproducción del artista")) {
+                                isPlaylistShelf = true
+                            }
+                        }
+                    }
+                    if (isPlaylistShelf) sectionNodes += node
+                    val children = node.keys()
+                    while (children.hasNext()) findSections(node.opt(children.next()))
+                }
+                is JSONArray -> for (i in 0 until node.length()) findSections(node.opt(i))
+            }
+        }
+        findSections(root)
+        val ordered = linkedMapOf<String, AppleArtistPlaylist>()
+        sectionNodes.forEach { section -> collectPlaylistRecords(section, ordered) }
+        return ordered.values.toList()
+    }
+
+    private fun collectPlaylistRecords(node: Any?, out: LinkedHashMap<String, AppleArtistPlaylist>) {
+        when (node) {
+            is JSONObject -> {
+                val urls = mutableListOf<String>()
+                fun findUrls(value: Any?) {
+                    when (value) {
+                        is JSONObject -> {
+                            sequenceOf("url", "href", "canonicalUrl", "shareUrl").forEach { key ->
+                                nodeString(value.opt(key))?.takeIf { "/playlist/" in it }?.let(urls::add)
+                            }
+                            val keys = value.keys()
+                            while (keys.hasNext()) findUrls(value.opt(keys.next()))
+                        }
+                        is JSONArray -> for (i in 0 until value.length()) findUrls(value.opt(i))
+                    }
+                }
+                findUrls(node)
+                val url = urls.distinct().singleOrNull()
+                if (url != null) {
+                    val match = Regex("https?://music\\.apple\\.com/([^/]+)/playlist/[^/]+/(pl\\.[^/?#]+|[A-Za-z0-9]+)")
+                        .find(url)
+                    val id = match?.groupValues?.get(2)
+                        ?: Regex("/(pl\\.[^/?#]+)(?:[?#]|$)").find(url)?.groupValues?.get(1)
+                    val storefront = match?.groupValues?.get(1)?.takeIf { it.length == 2 } ?: "us"
+                    val title = firstNodeValue(node, setOf("title", "name", "text", "accessibilityLabel"))
+                    val rawArt = findArtworkUrl(node)
+                    val artUrl = rawArt?.fill(600, 600, "jpg")
+                    if (!id.isNullOrBlank() && !title.isNullOrBlank() && !artUrl.isNullOrBlank()) {
+                        val curator = firstNodeValue(node, setOf("subtitle", "curatorName", "description")).orEmpty()
+                        out.putIfAbsent(id, AppleArtistPlaylist(id, storefront, title, curator, artUrl))
+                    }
+                }
+                val keys = node.keys()
+                while (keys.hasNext()) collectPlaylistRecords(node.opt(keys.next()), out)
+            }
+            is JSONArray -> for (i in 0 until node.length()) collectPlaylistRecords(node.opt(i), out)
+        }
+    }
+
+    private fun nodeString(value: Any?): String? = when (value) {
+        is String -> value.trim().takeIf(String::isNotBlank)
+        is JSONObject -> value.optString("text").takeIf(String::isNotBlank)
+        else -> null
+    }
+
+    private fun firstNodeValue(node: Any?, keys: Set<String>): String? {
+        when (node) {
+            is JSONObject -> {
+                for (key in keys) nodeString(node.opt(key))?.let { return it }
+                val children = node.keys()
+                while (children.hasNext()) firstNodeValue(node.opt(children.next()), keys)?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until node.length()) firstNodeValue(node.opt(i), keys)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findArtworkUrl(node: Any?): String? {
+        when (node) {
+            is JSONObject -> {
+                val artwork = node.optJSONObject("artwork")?.let { it.optJSONObject("dictionary") ?: it }
+                artwork?.optString("url")?.takeIf(String::isNotBlank)?.let { return it }
+                val children = node.keys()
+                while (children.hasNext()) findArtworkUrl(node.opt(children.next()))?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until node.length()) findArtworkUrl(node.opt(i))?.let { return it }
+        }
+        return null
     }
 
     /** The first object anywhere in [node] that has an `artistLogo` key. */
@@ -218,7 +351,8 @@ object AppleArtistArtRepository {
         takeIf { it.length == 6 }?.toIntOrNull(16)?.let { 0xFF000000.toInt() or it }
 
     private fun String.fill(w: Int, h: Int, format: String): String? {
-        if (isBlank() || !contains("{w}")) return null
+        if (isBlank()) return null
+        if (!contains("{w}")) return takeIf { startsWith("http") }
         return replace("{w}", w.toString())
             .replace("{h}", h.toString())
             .replace("{c}", "bb")
