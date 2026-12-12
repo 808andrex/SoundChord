@@ -2701,6 +2701,7 @@ private fun BitChordAppContent(
                         onShelfLongPress = actions.onShelfLongPress,
                         onPlayRadio = actions.playRadio,
                         onPlayFrom = actions.playFrom,
+                        onTogglePlayPause = actions.togglePlayPause,
                         onPlayRecognizedSong = actions.playRecognizedSong,
                         onPlayRecognitionHistoryEntry = actions.playRecognitionHistoryEntry,
                         onStartRadio = actions.startRadio,
@@ -2766,6 +2767,7 @@ private fun BitChordAppContent(
                     modifier = Modifier.fillMaxSize().zIndex(0f),
                 )
 
+                val currentVisualTheme = LocalSoundChordVisualConfig.current.visualTheme
                 BitChordChrome(
                     state = BitChordChromeState(
                         detail = nav.detail,
@@ -2832,7 +2834,27 @@ private fun BitChordAppContent(
                         onOpenSongSortMenu = { actions.onSongSortMenuOpenChange(true) },
                         onOpenBrowseMenu = actions.openBrowseMenu,
                         onDownloadIdFor = actions.downloadIdFor,
-                        onShareArtist = { },
+                        onShareArtist = { artistPage ->
+                            if (currentVisualTheme == AppVisualTheme.MELODIC_DARK) {
+                                actions.openBrowseMenu(
+                                    BrowseTarget(
+                                        browseId = artistPage.browseId,
+                                        title = artistPage.title,
+                                        subtitle = artistPage.subtitle,
+                                        thumbnailUrl = artistPage.thumbnailUrl,
+                                        type = BrowseType.ARTIST,
+                                        fromCard = false,
+                                    ),
+                                )
+                            } else {
+                                val url = "https://music.youtube.com/channel/${artistPage.browseId}"
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, url)
+                                }
+                                context.startActivity(Intent.createChooser(intent, artistPage.title))
+                            }
+                        },
                         onShowRecognitionHistoryClearConfirmation = { actions.onShowRecognitionHistoryClearConfirmationChange(true) },
                         onShowRadioHistoryClearConfirmation = { actions.onShowRadioHistoryClearConfirmationChange(true) },
                         onAccountClick = { actions.onShowAccountSelectorChange(true) },

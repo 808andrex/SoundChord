@@ -105,6 +105,22 @@ fun MelodicShareMusicSheet(
     onShareApp: () -> Unit,
     onCopyLink: () -> Unit,
     onDismiss: () -> Unit,
+) = MelodicShareLinkSheet(
+    title = org.jetbrains.compose.resources.stringResource(Res.string.share_music_title),
+    url = "https://music.youtube.com/watch?v=${song.videoId}",
+    onShareApp = onShareApp,
+    onCopyLink = onCopyLink,
+    onDismiss = onDismiss,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MelodicShareLinkSheet(
+    title: String,
+    url: String,
+    onShareApp: () -> Unit,
+    onCopyLink: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
     ModalBottomSheet(
@@ -118,12 +134,12 @@ fun MelodicShareMusicSheet(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(Res.string.share_music_title), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             ShareChoiceCard(
                 title = stringResource(Res.string.share_copy_link),
                 subtitle = stringResource(Res.string.share_youtube_music_link),
                 onClick = {
-                    clipboard.setText(AnnotatedString("https://music.youtube.com/watch?v=${song.videoId}"))
+                    clipboard.setText(AnnotatedString(url))
                     onCopyLink()
                 },
                 icon = { Icon(Icons.Rounded.Link, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(26.dp)) },

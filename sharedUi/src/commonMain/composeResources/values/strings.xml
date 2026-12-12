@@ -417,6 +417,8 @@
     <string name="melodic_open_profile">Profile</string>
     <string name="melodic_more_options">More options</string>
     <string name="share_music_title">Share music</string>
+    <string name="share_album_title">Share album</string>
+    <string name="share_artist_title">Share artist</string>
     <string name="share_copy_link">Copy link</string>
     <string name="share_youtube_music_link">The YouTube Music link</string>
     <string name="share_link_copied">Link copied</string>

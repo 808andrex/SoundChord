@@ -400,6 +400,8 @@
     <string name="melodic_open_profile">Perfil</string>
     <string name="melodic_more_options">Más opciones</string>
     <string name="share_music_title">Compartir música</string>
+    <string name="share_album_title">Compartir álbum</string>
+    <string name="share_artist_title">Compartir artista</string>
     <string name="share_copy_link">Copiar enlace</string>
     <string name="share_youtube_music_link">El enlace de YouTube Music</string>
     <string name="share_link_copied">Enlace copiado</string>

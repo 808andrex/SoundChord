@@ -659,6 +659,8 @@
     <string name="search_this_list">Buscar en esta lista</string>
     <string name="second_button">Segundo botón</string>
     <string name="share">Compartir</string>
+    <string name="share_album_title">Compartir álbum</string>
+    <string name="share_artist_title">Compartir artista</string>
     <string name="sharing_as">Compartiendo como @%1$s</string>
     <string name="sharing_listens">Compartiendo tus reproducciones</string>
     <string name="show_what_playing">Mostrar lo que estoy escuchando</string>

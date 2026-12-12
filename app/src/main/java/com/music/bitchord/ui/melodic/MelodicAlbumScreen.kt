@@ -36,18 +36,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -94,6 +96,9 @@ import com.music.bitchord.ui.components.LiquidGlassDialogButton
 import com.music.bitchord.ui.components.LiquidGlassDialogDivider
 import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.coverSharedElement
+import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.sharedui.resources.Res as SharedRes
+import com.music.bitchord.sharedui.resources.share_album_title
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -112,11 +117,13 @@ private val MelodicAlbumCardShape = RoundedCornerShape(10.dp)
 fun MelodicAlbumScreen(
     page: DetailPage,
     currentSong: Song?,
+    isPlaying: Boolean,
     listState: LazyListState,
     contentPadding: PaddingValues,
     releaseLibrary: Map<String, LibraryState>,
     onBack: () -> Unit,
     onPlay: (List<Song>) -> Unit,
+    onPlayPause: () -> Unit,
     onShuffle: (List<Song>) -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
@@ -134,6 +141,10 @@ fun MelodicAlbumScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val artworkPalette = rememberArtworkPalette(page.thumbnailUrl, dark = true)
+    val albumTopColor = lerp(artworkPalette.background, artworkPalette.accent, 0.48f)
+        .copy(alpha = 0.72f)
+    val albumMidColor = lerp(albumTopColor, MelodicAlbumBackground, 0.66f)
 
     LaunchedEffect(page.browseId) {
         onLoadReleaseLibrary(page.browseId)
@@ -233,6 +244,7 @@ fun MelodicAlbumScreen(
     val canRemoveFromLibrary = isInLibrary && !isDeviceReleasePage && onToggleReleaseLibrary != null
 
     var showDownloadRemovalDialog by remember(page.browseId) { mutableStateOf(false) }
+    var showShareSheet by remember(page.browseId) { mutableStateOf(false) }
     var deletingDownload by remember(page.browseId) { mutableStateOf(false) }
 
     val deleteReleaseDownload: (Boolean) -> Unit = { removeFromLibrary ->
@@ -327,13 +339,24 @@ fun MelodicAlbumScreen(
     }
 
     val canShare = page.browseId.isNotBlank() && !page.browseId.startsWith("local:")
-    val onShare: () -> Unit = {
-        val url = "https://music.youtube.com/browse/${page.browseId}"
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, url)
-        }
-        context.startActivity(Intent.createChooser(sendIntent, page.title))
+    val albumShareUrl = "https://music.youtube.com/browse/${page.browseId}"
+    val onShare: () -> Unit = { showShareSheet = true }
+
+    if (showShareSheet && canShare) {
+        com.music.bitchord.ui.melodic.MelodicShareLinkSheet(
+            title = org.jetbrains.compose.resources.stringResource(SharedRes.string.share_album_title),
+            url = albumShareUrl,
+            onShareApp = {
+                showShareSheet = false
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, albumShareUrl)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, page.title))
+            },
+            onCopyLink = { showShareSheet = false },
+            onDismiss = { showShareSheet = false },
+        )
     }
 
     Box(
@@ -355,260 +378,269 @@ fun MelodicAlbumScreen(
                     bottom = contentPadding.calculateBottomPadding() + 28.dp,
                 ),
             ) {
-                // 1. Centered album artwork (below top bar)
-                item(key = "album-header-artwork") {
+                // Keep the artwork gradient inside one scrollable header item so it leaves with the header.
+                item(key = "album-header") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(top = 60.dp, bottom = 20.dp),
-                        contentAlignment = Alignment.Center,
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to albumTopColor,
+                                        0.42f to albumTopColor,
+                                        0.72f to albumMidColor,
+                                        0.94f to MelodicAlbumBackground,
+                                        1f to MelodicAlbumBackground,
+                                    ),
+                                ),
+                            ),
                     ) {
+                        Column {
+                    // 1. Centered album artwork (below top bar)
                         Box(
                             modifier = Modifier
-                                .size(216.dp)
-                                .clip(MelodicAlbumCoverShape)
-                                .coverSharedElement(page.browseId, MelodicAlbumCoverShape)
-                                .background(Color(0xFF1C1C20)),
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(top = 60.dp, bottom = 20.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (!page.thumbnailUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = page.thumbnailUrl,
-                                    contentDescription = page.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Album,
-                                    contentDescription = null,
-                                    tint = MelodicAlbumMuted,
-                                    modifier = Modifier.size(64.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 2. Title, artist row (avatar + clickable name), and metadata line with Explicit badge
-                item(key = "album-header-info") {
-                    val albumLabel = stringResource(R.string.album).replaceFirstChar {
-                        if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
-                    }
-                    val trackCountLabel = if (songs.isNotEmpty()) {
-                        pluralStringResource(R.plurals.track_count_plural, songs.size, songs.size)
-                    } else null
-                    val playtimeLabel = songs.albumPlaytime()
-                    val countAndDuration = listOfNotNull(trackCountLabel, playtimeLabel)
-                        .joinToString(", ")
-                        .takeIf { it.isNotBlank() }
-                    val metaText = listOfNotNull(
-                        albumLabel,
-                        releaseYear,
-                        countAndDuration,
-                    ).joinToString(" • ")
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    ) {
-                        Text(
-                            text = page.title,
-                            color = Color.White,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 31.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-
-                        if (primaryArtistName.isNotBlank()) {
-                            Spacer(Modifier.height(10.dp))
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = primaryArtistId != null) {
-                                        primaryArtistId?.let { id -> onArtistClick(id, primaryArtistName) }
-                                    }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .size(268.dp)
+                                    .clip(MelodicAlbumCoverShape)
+                                    .coverSharedElement(page.browseId, MelodicAlbumCoverShape)
+                                    .background(Color(0xFF1C1C20)),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF242428)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (!artistAvatarUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = artistAvatarUrl,
-                                            contentDescription = primaryArtistName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Person,
-                                            contentDescription = null,
-                                            tint = MelodicAlbumMuted,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = primaryArtistName,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        if (metaText.isNotBlank() || isAlbumExplicit) {
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = if (isAlbumExplicit && metaText.isNotBlank()) "$metaText •" else metaText,
-                                    color = MelodicAlbumMuted,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (isAlbumExplicit) {
-                                    ExplicitBadge(color = MelodicAlbumMuted)
+                                if (!page.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = page.thumbnailUrl,
+                                        contentDescription = page.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Album,
+                                        contentDescription = null,
+                                        tint = MelodicAlbumMuted,
+                                        modifier = Modifier.size(64.dp),
+                                    )
                                 }
                             }
                         }
-                    }
-                }
 
-                // 3. Action bar: Download & Save pills on left; Shuffle & Red Play circles on right
-                item(key = "album-action-bar") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    // 2. Title, artist row (avatar + clickable name), and metadata line with Explicit badge
+                        val albumLabel = stringResource(R.string.album).replaceFirstChar {
+                            if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                        }
+                        val trackCountLabel = if (songs.isNotEmpty()) {
+                            pluralStringResource(R.plurals.track_count_plural, songs.size, songs.size)
+                        } else null
+                        val playtimeLabel = songs.albumPlaytime()
+                        val countAndDuration = listOfNotNull(trackCountLabel, playtimeLabel)
+                            .joinToString(", ")
+                            .takeIf { it.isNotBlank() }
+                        val metaText = listOfNotNull(
+                            albumLabel,
+                            releaseYear,
+                            countAndDuration,
+                        ).joinToString(" • ")
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
                         ) {
-                            // Download pill
-                            MelodicAlbumActionPill(
-                                label = stringResource(
-                                    when {
-                                        isDownloaded -> R.string.downloaded
-                                        else -> R.string.download
-                                    },
-                                ),
-                                onClick = {
-                                    when {
-                                        isDownloaded -> showDownloadRemovalDialog = true
-                                        !isDownloading && songs.isNotEmpty() -> onDownloadRelease(songs)
-                                    }
-                                },
-                                leading = {
-                                    when {
-                                        isDownloading -> {
-                                            CircularProgressIndicator(
-                                                progress = { downloadProgress.coerceIn(0.05f, 1f) },
-                                                modifier = Modifier.size(16.dp),
-                                                color = Color.White,
-                                                strokeWidth = 1.8.dp,
-                                            )
-                                        }
-                                        isDownloaded -> {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DownloadDone,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                        else -> {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ArrowDownward,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                    }
-                                },
+                            Text(
+                                text = page.title,
+                                color = Color.White,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 31.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
 
-                            // Save pill
-                            if (onToggleReleaseLibrary != null && !isDeviceReleasePage) {
-                                MelodicAlbumActionPill(
-                                    label = stringResource(if (isInLibrary) R.string.saved else R.string.save),
-                                    onClick = { onToggleReleaseLibrary(page.browseId) },
-                                    leading = {
-                                        Icon(
-                                            imageVector = if (isInLibrary) {
-                                                Icons.Rounded.PlaylistAddCheck
-                                            } else {
-                                                Icons.AutoMirrored.Rounded.PlaylistAdd
-                                            },
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    },
-                                )
+                            if (primaryArtistName.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = primaryArtistId != null) {
+                                            primaryArtistId?.let { id -> onArtistClick(id, primaryArtistName) }
+                                        }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF242428)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (!artistAvatarUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = artistAvatarUrl,
+                                                contentDescription = primaryArtistName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Person,
+                                                contentDescription = null,
+                                                tint = MelodicAlbumMuted,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = primaryArtistName,
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            if (metaText.isNotBlank() || isAlbumExplicit) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = if (isAlbumExplicit && metaText.isNotBlank()) "$metaText •" else metaText,
+                                        color = MelodicAlbumMuted,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isAlbumExplicit) {
+                                        ExplicitBadge(color = MelodicAlbumMuted)
+                                    }
+                                }
                             }
                         }
 
-                        Spacer(Modifier.weight(1f))
-
+                    // 3. Action bar: Save pill on left; Download, Shuffle and Play on right
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 18.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Shuffle circular button
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(MelodicAlbumPillSurface)
-                                    .border(0.8.dp, MelodicAlbumBorder, CircleShape)
-                                    .clickable(enabled = songs.isNotEmpty()) { onShuffle(songs) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shuffle,
-                                    contentDescription = stringResource(R.string.shuffle),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // Save pill
+                                if (onToggleReleaseLibrary != null && !isDeviceReleasePage) {
+                                    MelodicAlbumActionPill(
+                                        label = stringResource(if (isInLibrary) R.string.saved else R.string.save),
+                                        onClick = { onToggleReleaseLibrary(page.browseId) },
+                                        leading = {
+                                            Icon(
+                                                imageVector = if (isInLibrary) {
+                                                    Icons.Rounded.PlaylistAddCheck
+                                                } else {
+                                                    Icons.AutoMirrored.Rounded.PlaylistAdd
+                                                },
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                    )
+                                }
                             }
 
-                            // Red solid Play circular button
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(MelodicAlbumPlayRed)
-                                    .clickable(enabled = songs.isNotEmpty()) { onPlay(songs) },
-                                contentAlignment = Alignment.Center,
+                            Spacer(Modifier.weight(1f))
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(R.string.play),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp),
-                                )
+                                // Download icon only; its indicator continues to reflect collection state.
+                                IconButton(
+                                    onClick = {
+                                        when {
+                                            isDownloaded -> showDownloadRemovalDialog = true
+                                            !isDownloading && songs.isNotEmpty() -> onDownloadRelease(songs)
+                                        }
+                                    },
+                                    enabled = isDownloaded || !isDownloading && songs.isNotEmpty(),
+                                    modifier = Modifier.size(42.dp),
+                                ) {
+                                    when {
+                                        isDownloading -> CircularProgressIndicator(
+                                            progress = { downloadProgress.coerceIn(0.05f, 1f) },
+                                            modifier = Modifier.size(21.dp),
+                                            color = Color.White,
+                                            strokeWidth = 1.8.dp,
+                                        )
+                                        isDownloaded -> Icon(
+                                            imageVector = Icons.Rounded.DownloadDone,
+                                            contentDescription = stringResource(R.string.downloaded),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(23.dp),
+                                        )
+                                        else -> Icon(
+                                            imageVector = MelodicMenuIcons.Download,
+                                            contentDescription = stringResource(R.string.download),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(23.dp),
+                                        )
+                                    }
+                                }
+
+                                // Shuffle without a surface or outline.
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clickable(enabled = songs.isNotEmpty()) { onShuffle(songs) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = MelodicMenuIcons.Shuffle,
+                                        contentDescription = stringResource(R.string.shuffle),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+
+                                // Solid brand-red Play/Pause circle, including for the active album.
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(MelodicAlbumPlayRed)
+                                        .clickable(enabled = songs.isNotEmpty()) {
+                                            val currentTrackIsFromAlbum = currentSong?.videoId?.let { currentId ->
+                                                songs.any { it.videoId == currentId }
+                                            } == true
+                                            if (currentTrackIsFromAlbum) onPlayPause() else onPlay(songs)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (
+                                            isPlaying && currentSong?.videoId?.let { id -> songs.any { it.videoId == id } } == true
+                                        ) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = stringResource(
+                                            if (isPlaying && currentSong?.videoId?.let { id -> songs.any { it.videoId == id } } == true) {
+                                                R.string.pause
+                                            } else R.string.play,
+                                        ),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
                             }
+                        }
                         }
                     }
                 }

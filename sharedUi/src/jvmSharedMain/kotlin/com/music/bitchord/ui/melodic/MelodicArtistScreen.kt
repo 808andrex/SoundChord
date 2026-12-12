@@ -94,6 +94,7 @@ import com.music.bitchord.sharedui.resources.artist_similar
 import com.music.bitchord.sharedui.resources.artist_singles
 import com.music.bitchord.sharedui.resources.see_more
 import com.music.bitchord.sharedui.resources.artist_bio_source_wikipedia
+import com.music.bitchord.sharedui.resources.share_artist_title
 
 private val MelodicBase = Color(0xFF0A0A0B)
 private val MelodicAccent = Color(0xFFFA3D5A)
@@ -119,6 +120,7 @@ fun MelodicArtistScreen(
 ) {
     LaunchedEffect(page.browseId) { onLoadAppleMusicPlaylists() }
     val context = LocalContext.current
+    var showShareSheet by remember(page.browseId) { mutableStateOf(false) }
     val artworkPalette = rememberArtworkPalette(page.thumbnailUrl, dark = true)
     val dominantColor = artworkPalette.elevated
     val songs = (page.songs as? UiState.Success)?.data.orEmpty()
@@ -424,13 +426,26 @@ fun MelodicArtistScreen(
             RoundControl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Color.Black.copy(alpha = 0.32f), 38.dp, onBack)
             Spacer(Modifier.weight(1f))
             RoundControl(Icons.Rounded.Share, "Share", Color.Black.copy(alpha = 0.32f), 38.dp) {
-                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_TEXT, "https://music.youtube.com/channel/${page.browseId}")
-                }
-                context.startActivity(android.content.Intent.createChooser(intent, title))
+                showShareSheet = true
             }
         }
+    }
+    if (showShareSheet) {
+        val shareUrl = "https://music.youtube.com/channel/${page.browseId}"
+        MelodicShareLinkSheet(
+            title = org.jetbrains.compose.resources.stringResource(Res.string.share_artist_title),
+            url = shareUrl,
+            onShareApp = {
+                showShareSheet = false
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, shareUrl)
+                }
+                context.startActivity(android.content.Intent.createChooser(intent, page.title))
+            },
+            onCopyLink = { showShareSheet = false },
+            onDismiss = { showShareSheet = false },
+        )
     }
 }
 

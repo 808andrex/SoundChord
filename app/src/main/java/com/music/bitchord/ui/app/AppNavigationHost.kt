@@ -467,6 +467,7 @@ data class AppNavigationScreenActions(
     val onShelfLongPress: (ShelfItem) -> Unit,
     val onPlayRadio: (Song, QueueSource) -> Unit,
     val onPlayFrom: (List<Song>, Int, QueueSource, Boolean, String?) -> Unit,
+    val onTogglePlayPause: () -> Unit,
     val onPlayRecognizedSong: (RecognitionResult) -> Unit,
     val onPlayRecognitionHistoryEntry: (RecognitionHistoryEntry) -> Unit,
     val onStartRadio: (Song) -> Unit,
@@ -544,6 +545,7 @@ internal fun rememberAppNavigationScreenActions(
     onShelfLongPress: (ShelfItem) -> Unit,
     onPlayRadio: (Song, QueueSource) -> Unit,
     onPlayFrom: (List<Song>, Int, QueueSource, Boolean, String?) -> Unit,
+    onTogglePlayPause: () -> Unit,
     onPlayRecognizedSong: (RecognitionResult) -> Unit,
     onPlayRecognitionHistoryEntry: (RecognitionHistoryEntry) -> Unit,
     onStartRadio: (Song) -> Unit,
@@ -618,6 +620,7 @@ internal fun rememberAppNavigationScreenActions(
     onShelfLongPress = onShelfLongPress,
     onPlayRadio = onPlayRadio,
     onPlayFrom = onPlayFrom,
+    onTogglePlayPause = onTogglePlayPause,
     onPlayRecognizedSong = onPlayRecognizedSong,
     onPlayRecognitionHistoryEntry = onPlayRecognitionHistoryEntry,
     onStartRadio = onStartRadio,
@@ -1933,6 +1936,7 @@ internal fun AppNavigationHost(
                     MelodicAlbumScreen(
                         page = page,
                         currentSong = states.player.song,
+                        isPlaying = states.player.isPlaying,
                         listState = pageDetailListState,
                         contentPadding = states.listPadding,
                         releaseLibrary = states.releaseLibrary,
@@ -1943,6 +1947,7 @@ internal fun AppNavigationHost(
                                 playDetailSongs(songs, 0)
                             }
                         },
+                        onPlayPause = actions.onTogglePlayPause,
                         onShuffle = { songs ->
                             if (songs.isNotEmpty()) {
                                 QueueShuffle.enableForNextQueue()

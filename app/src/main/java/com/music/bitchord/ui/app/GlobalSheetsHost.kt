@@ -151,9 +151,12 @@ import com.music.bitchord.ui.components.SongActionsMenu
 import com.music.bitchord.ui.components.ActionRowStyle
 import com.music.bitchord.ui.components.LocalActionRowStyle
 import com.music.bitchord.ui.melodic.MelodicActionBottomSheet
+import com.music.bitchord.ui.melodic.MelodicAlbumActionsBottomSheet
+import com.music.bitchord.ui.melodic.MelodicAlbumActionRow
 import com.music.bitchord.ui.melodic.MelodicFeaturedAction
 import com.music.bitchord.ui.melodic.MelodicMenuIcons
 import com.music.bitchord.ui.melodic.MelodicShareMusicSheet
+import com.music.bitchord.ui.melodic.MelodicShareLinkSheet
 import com.music.bitchord.ui.melodic.MelodicSongDetailsSheet
 import com.music.bitchord.ui.icons.SfIcons
 import androidx.compose.material.icons.rounded.Shuffle
@@ -1063,6 +1066,7 @@ internal fun GlobalSheetsHost(
     val scope = rememberCoroutineScope()
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
     var melodicShareSong by remember { mutableStateOf<Song?>(null) }
+    var melodicShareLink by remember { mutableStateOf<Pair<String, String>?>(null) }
     var melodicAboutSong by remember { mutableStateOf<Song?>(null) }
     val melodicLinkCopiedMessage = org.jetbrains.compose.resources.stringResource(SharedRes.string.share_link_copied)
     val melodicDark = LocalSoundChordVisualConfig.current.visualTheme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
@@ -1238,6 +1242,22 @@ internal fun GlobalSheetsHost(
                 Toast.makeText(context, melodicLinkCopiedMessage, Toast.LENGTH_SHORT).show()
             },
             onDismiss = { melodicShareSong = null },
+        )
+    }
+    melodicShareLink?.let { (title, url) ->
+        MelodicShareLinkSheet(
+            title = title,
+            url = url,
+            onShareApp = {
+                melodicShareLink = null
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, url)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, title))
+            },
+            onCopyLink = { melodicShareLink = null },
+            onDismiss = { melodicShareLink = null },
         )
     }
     melodicAboutSong?.let { song ->
@@ -1803,20 +1823,29 @@ internal fun GlobalSheetsHost(
                     }
                 }
                 else -> target.browseId
-                    ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
+                    ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST || target.type == BrowseType.ARTIST) }
                     ?.let { id ->
                         {
-                            val url = if (target.type == BrowseType.PLAYLIST) {
-                                "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                            val url = when (target.type) {
+                                BrowseType.PLAYLIST -> "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                                BrowseType.ARTIST -> "https://music.youtube.com/channel/$id"
+                                else -> "https://music.youtube.com/browse/$id"
+                            }
+                            if (melodicDark && target.type != BrowseType.PLAYLIST) {
+                                val title = when (target.type) {
+                                    BrowseType.ARTIST -> context.getString(R.string.share_artist_title)
+                                    else -> context.getString(R.string.share_album_title)
+                                }
+                                melodicShareLink = title to url
+                                actions.onDismissBrowseActions()
                             } else {
-                                "https://music.youtube.com/browse/$id"
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, url)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, target.title))
+                                actions.onDismissBrowseActions()
                             }
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, url)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, target.title))
-                            actions.onDismissBrowseActions()
                         }
                     }
             },
@@ -2087,9 +2116,107 @@ internal fun GlobalSheetsHost(
                 browseMenuBody(target)
             }
         }
+        val melodicAlbumSheet = melodicDark && state.browseActions?.type == BrowseType.ALBUM &&
+            state.browseActions?.fromCard == false && !state.browseRenameInSheet
+        val melodicArtistShare = melodicDark && state.browseActions?.type == BrowseType.ARTIST &&
+            state.browseActions?.fromCard == false && !state.browseRenameInSheet
+        if (melodicArtistShare) {
+            val target = state.browseActions!!
+            val url = "https://music.youtube.com/channel/${target.browseId}"
+            MelodicShareLinkSheet(
+                title = context.getString(R.string.share_artist_title),
+                url = url,
+                onShareApp = {
+                    actions.onDismissBrowseActions()
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, url)
+                    }
+                    context.startActivity(Intent.createChooser(intent, target.title))
+                },
+                onCopyLink = actions.onDismissBrowseActions,
+                onDismiss = actions.onDismissBrowseActions,
+            )
+        }
+        if (melodicAlbumSheet) {
+            val target = state.browseActions!!
+            val releaseLibrary by viewModel.releaseLibrary.collectAsStateWithLifecycle()
+            val artist = target.songs.firstOrNull { it.artist.isNotBlank() }?.artist
+                ?: target.subtitle.substringBefore("•").substringBefore("·").trim()
+            val artistId = target.songs.firstNotNullOfOrNull { song ->
+                song.artistId?.takeIf(String::isNotBlank)
+                    ?: song.artists.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
+            }
+            val albumIds = buildSet {
+                target.browseId?.let { add(it); add(com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it)) }
+                target.songs.mapNotNullTo(this) { it.albumId }
+            }
+            val saved = target.browseId?.startsWith("local:") == true ||
+                albumIds.any { releaseLibrary[it]?.saved == true } ||
+                target.browseId?.let { id ->
+                    (state.detail?.takeIf { it.browseId == id }?.library?.saved == true)
+                } == true
+            MelodicAlbumActionsBottomSheet(
+                title = target.title,
+                artist = artist,
+                artworkUrl = target.thumbnailUrl,
+                saved = saved,
+                onToggleSaved = {
+                    target.browseId?.let(viewModel::toggleReleaseLibrary)
+                },
+                actions = listOf(
+                    MelodicFeaturedAction(SfIcons.Radio, context.getString(R.string.start_radio)) {
+                        val song = target.songs.firstOrNull()
+                        actions.onDismissBrowseActions()
+                        if (song != null) actions.onSongMenuActions.onPlayRadio(
+                            song,
+                            QueueSource(target.title, PlaybackSourceType.BROWSE, target.browseId),
+                        )
+                    },
+                    MelodicFeaturedAction(MelodicMenuIcons.AddToPlaylist, context.getString(R.string.add_to_playlist)) {
+                        actions.onDismissBrowseActions()
+                        if (target.browseId != null && state.signedIn) {
+                            viewModel.loadPlaylists()
+                            withBrowseSongs(target) { songs -> if (songs.isNotEmpty()) albumPlaylistTarget = target.copy(songs = songs) }
+                        }
+                    },
+                    MelodicFeaturedAction(MelodicMenuIcons.Download, context.getString(R.string.download_all)) {
+                        actions.onDismissBrowseActions()
+                        withBrowseSongs(target) { songs ->
+                            if (songs.isNotEmpty()) actions.onStartDownload(
+                                songs,
+                                target.browseId?.let { id -> DownloadTarget(id, target.title, target.subtitle, target.thumbnailUrl, false) },
+                            )
+                        }
+                    },
+                    MelodicFeaturedAction(MelodicMenuIcons.Share, context.getString(R.string.share)) {
+                        val id = target.browseId ?: return@MelodicFeaturedAction
+                        melodicShareLink = context.getString(R.string.share_album_title) to
+                            "https://music.youtube.com/browse/$id"
+                        actions.onDismissBrowseActions()
+                    },
+                ),
+                onDismiss = actions.onDismissBrowseActions,
+            ) {
+                MelodicAlbumActionRow(MelodicMenuIcons.PlayNext, stringResource(R.string.play_next)) {
+                    actions.onDismissBrowseActions()
+                    withBrowseSongs(target, actions.onPlaySongsNext)
+                }
+                MelodicAlbumActionRow(MelodicMenuIcons.AddToQueue, stringResource(R.string.add_to_queue)) {
+                    actions.onDismissBrowseActions()
+                    withBrowseSongs(target, actions.onAddSongsToQueue)
+                }
+                if (artistId != null && artist.isNotBlank()) {
+                    MelodicAlbumActionRow(MelodicMenuIcons.Artist, stringResource(R.string.open_artist)) {
+                        actions.onDismissBrowseActions()
+                        viewModel.openDetail(artistId, artist, context.getString(R.string.artist), null, BrowseType.ARTIST)
+                    }
+                }
+            }
+        }
         val melodicBrowseSheet = melodicDark && state.browseActions?.fromCard == true && !state.browseRenameInSheet
         HeldContextMenu(
-            item = state.browseActions?.takeUnless { melodicBrowseSheet },
+            item = state.browseActions?.takeUnless { melodicBrowseSheet || melodicAlbumSheet || melodicArtistShare },
             held = state.browseMenuOrigin,
             hazeState = state.hazeState,
             onDismiss = actions.onDismissBrowseActions,
@@ -2111,7 +2238,7 @@ internal fun GlobalSheetsHost(
             browseMenuBody(target)
         }
         IosMenuPopover(
-            item = state.browseActions?.takeIf { !melodicBrowseSheet && state.browseMenuOrigin == null && !state.browseRenameInSheet },
+            item = state.browseActions?.takeIf { !melodicBrowseSheet && !melodicAlbumSheet && !melodicArtistShare && state.browseMenuOrigin == null && !state.browseRenameInSheet },
             anchor = state.browseMenuAnchor,
             onDismiss = actions.onDismissBrowseActions,
             backdrop = state.pageBackdrop,
