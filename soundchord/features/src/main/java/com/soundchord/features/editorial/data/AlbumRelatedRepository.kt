@@ -230,11 +230,38 @@ object AlbumRelatedRepository {
             }
         }
 
+        val artistAvatarUrl = artistPage?.thumbnailUrl?.let(::cleanThumbnailUrl)
+        val similarArtists = artistPage?.sections.orEmpty()
+            .firstOrNull { shelf ->
+                shelf.title.contains("similar", ignoreCase = true) ||
+                    shelf.title.contains("related", ignoreCase = true) ||
+                    (shelf.items.isNotEmpty() && shelf.items.count { it.browseId?.startsWith("UC") == true } * 2 >= shelf.items.size)
+            }
+            ?.items
+            .orEmpty()
+            .mapNotNull { item ->
+                val cleanArt = cleanThumbnailUrl(item.thumbnailUrl) ?: return@mapNotNull null
+                item.copy(thumbnailUrl = cleanArt)
+            }
+        val releaseShelfWithMore = artistPage?.sections.orEmpty()
+            .firstOrNull { shelf ->
+                (shelf.title.contains("Album", ignoreCase = true) ||
+                    shelf.title.contains("Álbum", ignoreCase = true) ||
+                    shelf.title.contains("Single", ignoreCase = true) ||
+                    shelf.title.contains("Sencillo", ignoreCase = true)) &&
+                    !shelf.moreBrowseId.isNullOrBlank()
+            }
+
         val completed = AlbumRelatedSections(
             musicVideos = resolvedVideos,
             moreByArtist = resolvedMore,
             appearsOn = resolvedAppears,
             youMightAlsoLike = resolvedLike,
+            similarArtists = similarArtists,
+            artistAvatarUrl = artistAvatarUrl,
+            artistBrowseId = resolvedArtistId,
+            moreByArtistBrowseId = releaseShelfWithMore?.moreBrowseId,
+            moreByArtistParams = releaseShelfWithMore?.moreParams,
             isLoaded = true,
         )
         cache[cacheKey] = completed

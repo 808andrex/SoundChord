@@ -8091,7 +8091,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         inFlightAlbumRelated[cacheKey] = viewModelScope.launch(Dispatchers.IO) {
             try {
-                AlbumRelatedRepository.getAlbumRelatedSections(
+                val completed = AlbumRelatedRepository.getAlbumRelatedSections(
                     browseId = browseId,
                     albumTitle = title,
                     artistName = primaryArtist,
@@ -8145,7 +8145,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _detailStack.update { stack ->
                     stack.map { page ->
                         if (page.browseId == browseId) {
-                            page.copy(albumRelated = page.albumRelated.copy(isLoaded = true))
+                            page.copy(
+                                albumRelated = completed,
+                            )
                         } else page
                     }
                 }

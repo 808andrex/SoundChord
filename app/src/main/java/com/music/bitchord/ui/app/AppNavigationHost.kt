@@ -183,6 +183,7 @@ import com.music.bitchord.ui.screens.SpotifyLibraryScreen
 import com.music.bitchord.ui.screens.WearOsScreen
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import com.music.bitchord.ui.melodic.MelodicAlbumScreen
 import com.music.bitchord.ui.melodic.MelodicArtistScreen
 import com.music.bitchord.ui.melodic.MelodicArtistShelfScreen
 import com.soundchord.features.radio.data.RadioFavoritesStore
@@ -1927,6 +1928,104 @@ internal fun AppNavigationHost(
                             }
                             navigator.push(AppRoute.ArtistShelf(page.browseId, shelf))
                         },
+                    )
+                } else if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK && page.type == BrowseType.ALBUM && !states.isLocalDetail) {
+                    MelodicAlbumScreen(
+                        page = page,
+                        currentSong = states.player.song,
+                        listState = pageDetailListState,
+                        contentPadding = states.listPadding,
+                        releaseLibrary = states.releaseLibrary,
+                        onBack = { viewModel.closeDetail() },
+                        onPlay = { songs ->
+                            if (songs.isNotEmpty()) {
+                                QueueShuffle.disableForNextQueue()
+                                playDetailSongs(songs, 0)
+                            }
+                        },
+                        onShuffle = { songs ->
+                            if (songs.isNotEmpty()) {
+                                QueueShuffle.enableForNextQueue()
+                                playDetailSongs(songs, songs.indices.random())
+                            }
+                        },
+                        onSongClick = ::playDetailSongs,
+                        onSongLongPress = { actions.onOpenSongMenu(withAlbum(it)) },
+                        onArtistClick = { id, name ->
+                            viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST)
+                        },
+                        onLoadReleaseLibrary = viewModel::loadReleaseLibrary,
+                        onToggleReleaseLibrary = if (states.signedIn) {
+                            viewModel::toggleReleaseLibrary
+                        } else {
+                            null
+                        },
+                        onDownloadRelease = { songs ->
+                            val target = DownloadTarget(
+                                id = page.browseId,
+                                title = page.title,
+                                subtitle = page.subtitle,
+                                thumbnailUrl = page.thumbnailUrl,
+                                playlist = page.type == BrowseType.PLAYLIST,
+                                hasMore = page.continuation != null,
+                            )
+                            actions.onStartDownload(songs, target)
+                        },
+                        onDownloadDeleted = { viewModel.refreshLocalFolders() },
+                        onLoadAlbumRelated = { p ->
+                            val songs = (p.songs as? UiState.Success)?.data.orEmpty()
+                            val rawArtist = songs.firstOrNull { it.artist.isNotBlank() }?.artist ?: p.subtitle
+                            val primaryArtist = AlbumRelatedRepository.extractPrimaryArtist(rawArtist)
+                            val artistId = songs.firstOrNull { !it.artistId.isNullOrBlank() }?.artistId
+                            viewModel.loadAlbumRelatedSections(
+                                browseId = p.browseId,
+                                title = p.title,
+                                artistName = primaryArtist,
+                                songs = songs,
+                                artistBrowseId = artistId,
+                            )
+                        },
+                        onSectionItemClick = { item ->
+                            val video = shelfSong(item)?.takeIf { item.browseId == null }
+                            if (video != null) {
+                                actions.onPlayRadio(video, QueueSource(page.title, PlaybackSourceType.BROWSE, page.browseId))
+                            } else {
+                                item.browseId?.let { id ->
+                                    val targetType = when {
+                                        id.startsWith("UC", ignoreCase = true) -> BrowseType.ARTIST
+                                        id.startsWith(APPLE_MUSIC_PAGE_PREFIX) ||
+                                            id.startsWith("VL") || id.startsWith("PL") || id.startsWith("RD") -> BrowseType.PLAYLIST
+                                        else -> BrowseType.ALBUM
+                                    }
+                                    viewModel.openDetail(
+                                        browseId = id,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        thumbnailUrl = item.thumbnailUrl,
+                                        type = targetType,
+                                    )
+                                }
+                            }
+                        },
+                        onMoreByArtistSeeAll = { artistId, shelf ->
+                            viewModel.expandArtistShelfForMore(shelf, page.title)
+                            navigator.push(AppRoute.ArtistShelf(artistId, shelf))
+                        },
+                        onMoreOptions = { songs ->
+                            actions.onOpenBrowseMenu(
+                                BrowseTarget(
+                                    browseId = page.browseId,
+                                    title = page.title,
+                                    subtitle = page.subtitle,
+                                    thumbnailUrl = page.thumbnailUrl,
+                                    type = page.type,
+                                    songs = songs.map { withAlbum(it) },
+                                    fromCard = false,
+                                    downloadId = Downloads.recordIdOf(page.browseId) ?: page.browseId,
+                                ),
+                            )
+                        },
+                        onRetry = { viewModel.reloadDetail(page.browseId) },
                     )
                 } else DetailScreen(
                     page = page,

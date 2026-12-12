@@ -963,6 +963,11 @@ data class AlbumRelatedSections(
     val moreByArtist: List<ShelfItem> = emptyList(),
     val appearsOn: List<ShelfItem> = emptyList(),
     val youMightAlsoLike: List<ShelfItem> = emptyList(),
+    val similarArtists: List<ShelfItem> = emptyList(),
+    val artistAvatarUrl: String? = null,
+    val artistBrowseId: String? = null,
+    val moreByArtistBrowseId: String? = null,
+    val moreByArtistParams: String? = null,
     val isLoaded: Boolean = false,
 )
 

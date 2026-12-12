@@ -45,6 +45,11 @@ data class CachedAlbumRelated(
     val moreByArtist: List<CachedShelfItem> = emptyList(),
     val appearsOn: List<CachedShelfItem> = emptyList(),
     val youMightAlsoLike: List<CachedShelfItem> = emptyList(),
+    val similarArtists: List<CachedShelfItem> = emptyList(),
+    val artistAvatarUrl: String? = null,
+    val artistBrowseId: String? = null,
+    val moreByArtistBrowseId: String? = null,
+    val moreByArtistParams: String? = null,
     val timestamp: Long = System.currentTimeMillis(),
 ) {
     fun toAlbumRelatedSections() = AlbumRelatedSections(
@@ -52,6 +57,11 @@ data class CachedAlbumRelated(
         moreByArtist = moreByArtist.map { it.toShelfItem() },
         appearsOn = appearsOn.map { it.toShelfItem() },
         youMightAlsoLike = youMightAlsoLike.map { it.toShelfItem() },
+        similarArtists = similarArtists.map { it.toShelfItem() },
+        artistAvatarUrl = artistAvatarUrl,
+        artistBrowseId = artistBrowseId,
+        moreByArtistBrowseId = moreByArtistBrowseId,
+        moreByArtistParams = moreByArtistParams,
         isLoaded = true,
     )
 
@@ -61,6 +71,11 @@ data class CachedAlbumRelated(
             moreByArtist = sections.moreByArtist.map { CachedShelfItem.from(it) },
             appearsOn = sections.appearsOn.map { CachedShelfItem.from(it) },
             youMightAlsoLike = sections.youMightAlsoLike.map { CachedShelfItem.from(it) },
+            similarArtists = sections.similarArtists.map { CachedShelfItem.from(it) },
+            artistAvatarUrl = sections.artistAvatarUrl,
+            artistBrowseId = sections.artistBrowseId,
+            moreByArtistBrowseId = sections.moreByArtistBrowseId,
+            moreByArtistParams = sections.moreByArtistParams,
             timestamp = System.currentTimeMillis(),
         )
     }

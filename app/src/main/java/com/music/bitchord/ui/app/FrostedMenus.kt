@@ -848,12 +848,14 @@ internal fun BitChordChrome(
         state.selectedTab == TAB_SEARCH
     val isMelodicArtistPage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         state.route == null && state.detail?.type == BrowseType.ARTIST
+    val isMelodicAlbumPage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        state.route == null && state.detail?.type == BrowseType.ALBUM && !state.isLocalDetail
     val isMelodicSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (state.route is AppRoute.MoodGenreDetail || state.route is AppRoute.LibraryShowAll || state.selectedMoodGenre != null || isMelodicArtistPage)
+        (state.route is AppRoute.MoodGenreDetail || state.route is AppRoute.LibraryShowAll || state.selectedMoodGenre != null || isMelodicArtistPage || isMelodicAlbumPage)
     val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
     val isMelodicStandaloneSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History)
+        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || isMelodicAlbumPage)
 
     Box(modifier) {
         if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicStandaloneSubpage) {
