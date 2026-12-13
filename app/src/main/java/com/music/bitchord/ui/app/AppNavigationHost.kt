@@ -2166,6 +2166,8 @@ internal fun AppNavigationHost(
                         )
                     },
                     artistAppleMusicPlaylists = artistApplePlaylists[page.browseId].orEmpty(),
+                    playlistOwnerName = states.account?.name,
+                    playlistOwnerAvatarUrl = states.account?.thumbnailUrl,
                     onLoadArtistAppleMusicPlaylists = {
                         viewModel.loadArtistAppleMusicPlaylists(page.browseId, page.title)
                     },

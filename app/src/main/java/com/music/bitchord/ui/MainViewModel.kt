@@ -6919,6 +6919,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
              * looking at a card that already said this.
              */
             var credit: String? = null
+            var creatorName: String? = null
+            var creatorThumbnailUrl: String? = null
             /** Set when the track list carries on past its first response. */
             var more: String? = null
             /** Tracks YouTube offers to round the playlist out — see [DetailPage.suggestedSongs]. */
@@ -6952,6 +6954,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (localPlaylist != null) {
                 name = localPlaylist.title
                 val author = localPlaylist.author ?: (if (localPlaylist.applePlaylistId != null) "Apple Music" else null)
+                creatorName = author
                 val countStr = getApplication<Application>().resources.getQuantityString(
                     R.plurals.song_count_plural,
                     localPlaylist.songs.size,
@@ -7017,6 +7020,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             // title is what the user just tapped, and must not
                             // be swapped for the header's wording underneath them.
                             page.header?.let { header ->
+                                creatorName = header.creatorName
+                                creatorThumbnailUrl = header.creatorThumbnailUrl
                                 if (title.isBlank()) name = header.title
                                 // Album cards often only carry the artist, while
                                 // the page header also carries the release year.
@@ -7117,6 +7122,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             ?: artwork ?: it.thumbnailUrl,
                         title = name ?: it.title,
                         subtitle = credit ?: it.subtitle,
+                        creatorName = creatorName ?: it.creatorName,
+                        creatorThumbnailUrl = creatorThumbnailUrl ?: it.creatorThumbnailUrl,
                         suggestedSongs = suggested,
                         continuation = more,
                         library = library,

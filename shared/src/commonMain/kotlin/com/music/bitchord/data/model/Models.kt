@@ -952,6 +952,10 @@ data class DetailPage(
      * Related editorial and catalogue sections for an Album detail page (Apple Music style).
      */
     val albumRelated: AlbumRelatedSections = AlbumRelatedSections(),
+    /** Playlist owner shown in collection detail headers when the source provides it. */
+    val creatorName: String? = null,
+    /** Owner/channel avatar from the playlist header, when provided by the source. */
+    val creatorThumbnailUrl: String? = null,
 )
 
 /**

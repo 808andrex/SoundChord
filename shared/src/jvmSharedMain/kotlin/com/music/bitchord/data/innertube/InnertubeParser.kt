@@ -1166,6 +1166,8 @@ object InnertubeParser {
         /** The line under it — "Album • Artist • 2024", or a playlist's blurb. */
         val subtitle: String,
         val thumbnailUrl: String?,
+        val creatorName: String? = null,
+        val creatorThumbnailUrl: String? = null,
     )
 
     /**
@@ -1199,6 +1201,9 @@ object InnertubeParser {
             // Header shapes drift — a cropped square here, a plain thumbnail
             // there — so the first image under the header is the cover.
             thumbnailUrl = collectRenderers(header, "musicThumbnailRenderer").firstOrNull()
+                .o("thumbnail").a("thumbnails").best(),
+            creatorName = header.o("straplineTextOne").runs().takeIf { it.isNotBlank() },
+            creatorThumbnailUrl = header.o("straplineThumbnail").o("musicThumbnailRenderer")
                 .o("thumbnail").a("thumbnails").best(),
         )
     }

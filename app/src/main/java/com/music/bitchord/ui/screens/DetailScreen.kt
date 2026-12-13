@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -76,7 +77,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import com.music.bitchord.data.model.LibraryState
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
@@ -102,6 +104,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -124,6 +127,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -247,6 +251,8 @@ private const val SLEEVE_MAX_HEIGHT = 0.5f
 
 private val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
 private val SLEEVE_SHADOW = 18.dp
+private val MELODIC_PLAYLIST_BLACK = Color(0xFF0D0D0D)
+private val MELODIC_PLAYLIST_RED = Color(0xFFE52421)
 
 /**
  * The tallest a full-bleed sleeve may be, as a fraction of the page's height.
@@ -468,7 +474,10 @@ fun DetailScreen(
     /** Apple Music editorial playlists linked from this artist's profile. */
     artistAppleMusicPlaylists: List<ShelfItem> = emptyList(),
     onLoadArtistAppleMusicPlaylists: (() -> Unit)? = null,
+    playlistOwnerName: String? = null,
+    playlistOwnerAvatarUrl: String? = null,
 ) {
+    val context = LocalContext.current
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
     val motionStoreMap by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
@@ -711,6 +720,7 @@ fun DetailScreen(
 
     val visualConfig = LocalSoundChordVisualConfig.current
     val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val isMelodicPlaylist = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK && page.type == BrowseType.PLAYLIST
     val latestOnSongClick by rememberUpdatedState(onSongClick)
     val latestOnSongLongPress by rememberUpdatedState(onSongLongPress)
     val latestOnSongSwipe by rememberUpdatedState(onSongSwipe)
@@ -751,7 +761,11 @@ fun DetailScreen(
                 !isArtist &&
                 folder == null &&
                 (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST || hasHeaderArtwork)
-            val pageColor = if (isArtist || isLiquidGlassReleaseHero) palette.wash else palette.background
+            val pageColor = when {
+                isMelodicPlaylist -> MELODIC_PLAYLIST_BLACK
+                isArtist || isLiquidGlassReleaseHero -> palette.wash
+                else -> palette.background
+            }
             BoxWithConstraints(Modifier.fillMaxSize().background(pageColor)) {
                 val artHeight = (maxWidth / ARTIST_PHOTO_RATIO).coerceAtMost(maxHeight * 0.6f)
                 val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
@@ -769,16 +783,17 @@ fun DetailScreen(
                     { (listOverscroll as? PullDownOverscrollEffect)?.pullDownPx ?: 0f }
                 }
 
-                if (isArtist) {
+                if (isArtist || isMelodicPlaylist) {
                     PageBackground(
                         page = page,
                         palette = palette,
                         canvas = canvas,
-                        artHeight = artHeight,
+                        artHeight = if (isMelodicPlaylist) sleeveSize * 1.15f else artHeight,
                         listState = listState,
                         heroUrl = appleArt?.heroUrl,
                         pull = pullProvider,
                         isNavigationTransitioning = isNavigationTransitioning,
+                        melodicDark = isMelodicPlaylist,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -792,7 +807,38 @@ fun DetailScreen(
                     contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
                 ) {
             item(key = "header", contentType = "header") {
-                if (isArtist) {
+                if (isMelodicPlaylist) {
+                    MelodicPlaylistHeader(
+                        page = page,
+                        songs = songs,
+                        coverUrl = effectiveThumbnailUrl,
+                        palette = palette,
+                        ownerName = if (isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:")) {
+                            playlistOwnerName?.takeIf(String::isNotBlank)
+                                ?: stringResource(R.string.default_youtube_profile)
+                        } else {
+                            page.creatorName?.takeIf(String::isNotBlank)
+                                ?: page.subtitle.substringBefore(" • ").takeIf(String::isNotBlank)
+                                ?: stringResource(R.string.default_youtube_profile)
+                        },
+                        ownerAvatarUrl = if (isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:")) {
+                            playlistOwnerAvatarUrl
+                        } else {
+                            page.creatorThumbnailUrl
+                        },
+                        isUserCreated = isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:"),
+                        onBack = onBack,
+                        onShare = { sharePlaylist(context, page) },
+                        onMore = { latestOnSectionItemLongPress?.invoke(ShelfItem(page.title, page.subtitle, effectiveThumbnailUrl, null, page.browseId)) },
+                        onToggleLibrary = onToggleLibrary,
+                        onDownload = { onDownloadRelease?.invoke(songs, DownloadTarget(page.browseId, page.title, page.subtitle, effectiveThumbnailUrl, true, page.continuation != null)) },
+                        onShuffle = { onShuffle(songs) },
+                        onPlay = { onPlay(songs) },
+                        isInLibrary = page.library?.saved == true || page.isEditableUserPlaylist,
+                        isDownloading = false,
+                        isDownloaded = false,
+                    )
+                } else if (isArtist) {
                     ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
                 } else {
                     ReleaseHeader(
@@ -854,6 +900,20 @@ fun DetailScreen(
             }
 
             val description = page.description
+
+            if (isMelodicPlaylist && (page.songs as? UiState.Success) != null) {
+                itemsIndexed(
+                    items = songs,
+                    key = { index, song -> "melodic-playlist-${page.browseId}-$index-${song.videoId}" },
+                    contentType = { _, _ -> "melodic_playlist_track" },
+                ) { index, song ->
+                    MelodicPlaylistTrackRow(
+                        song = song,
+                        onClick = { latestOnSongClick(songs, index) },
+                        onLongClick = { latestOnSongLongPress(song) },
+                    )
+                }
+            }
 
             if (songs.isNotEmpty() && isArtist) {
                 item(key = "actions", contentType = "actions") {
@@ -1184,7 +1244,11 @@ fun DetailScreen(
                             .padding(top = 28.dp, bottom = 44.dp),
                     ) {
                         SectionHeading(
-                            title = stringResource(R.string.you_might_also_like),
+                            title = if (isMelodicPlaylist) {
+                                songs.firstOrNull()?.artist?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
+                                    ?.let { stringResource(R.string.more_by_artist, it) }
+                                    ?: stringResource(R.string.you_might_also_like)
+                            } else stringResource(R.string.you_might_also_like),
                             palette = palette,
                             horizontalPadding = PAGE_GUTTER,
                         )
@@ -1210,6 +1274,50 @@ fun DetailScreen(
                                     onClick = onItemClick,
                                     onLongPress = onItemLongPress,
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isMelodicPlaylist) {
+                val similarArtists = page.albumRelated.similarArtists
+                if (similarArtists.isNotEmpty()) {
+                    item(key = "melodic-similar-artists", contentType = "carousel") {
+                        Column(Modifier.padding(top = 26.dp, bottom = 36.dp)) {
+                            SectionHeading(
+                                title = stringResource(R.string.similar_artists),
+                                palette = palette,
+                                horizontalPadding = PAGE_GUTTER,
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            ) {
+                                itemsIndexed(similarArtists, key = { i, item -> "melodic-artist-$i-${item.browseId ?: item.title}" }) { _, item ->
+                                    Column(
+                                        modifier = Modifier.width(96.dp).clickable {
+                                            item.browseId?.let { onArtistClick(it, item.title) }
+                                        },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        AsyncImage(
+                                            model = item.thumbnailUrl,
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(76.dp).clip(CircleShape).background(Color(0xFF222226)),
+                                        )
+                                        Text(
+                                            text = item.title,
+                                            modifier = Modifier.padding(top = 8.dp).padding(horizontal = 2.dp),
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -2227,6 +2335,229 @@ private fun ReleaseHeader(
     }
 }
 
+@Composable
+private fun MelodicPlaylistHeader(
+    page: DetailPage,
+    songs: List<Song>,
+    coverUrl: String?,
+    palette: ArtworkPalette,
+    ownerName: String,
+    ownerAvatarUrl: String?,
+    isUserCreated: Boolean,
+    onBack: () -> Unit,
+    onShare: () -> Unit,
+    onMore: () -> Unit,
+    onToggleLibrary: (() -> Unit)?,
+    onDownload: () -> Unit,
+    onShuffle: () -> Unit,
+    onPlay: () -> Unit,
+    isInLibrary: Boolean,
+    isDownloading: Boolean,
+    isDownloaded: Boolean,
+) {
+    val metadata = page.headerLines(songs.size, songs.playtime()).second
+    val dominant = lerp(palette.background, palette.accent, 0.54f).copy(alpha = 0.94f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to dominant,
+                    0.58f to lerp(dominant, MELODIC_PLAYLIST_BLACK, 0.70f),
+                    1f to MELODIC_PLAYLIST_BLACK,
+                ),
+            )
+            .padding(bottom = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MelodicTopAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!page.browseId.startsWith("local:")) {
+                    MelodicTopAction(Icons.Rounded.Share, stringResource(R.string.share), onShare)
+                }
+                MelodicTopAction(Icons.Rounded.MoreVert, stringResource(R.string.more), onMore)
+            }
+        }
+        Box(
+            Modifier
+                .padding(top = 14.dp)
+                .size(250.dp)
+                .shadow(18.dp, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF202024)),
+        ) {
+            if (coverUrl != null) AsyncImage(
+                model = coverUrl,
+                contentDescription = page.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text(
+            text = page.title,
+            modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 22.dp),
+            color = Color.White,
+            fontSize = 29.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF29292E)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!ownerAvatarUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = ownerAvatarUrl,
+                        contentDescription = ownerName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = Color(0xFFB0B0B7), modifier = Modifier.size(17.dp))
+                }
+            }
+            Text(
+                text = ownerName,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 9.dp).weight(1f),
+            )
+        }
+        if (metadata.isNotBlank()) {
+            Text(
+                text = metadata,
+                color = Color(0xFFB0B0B7),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (!isUserCreated) {
+                Text(
+                    text = stringResource(if (isInLibrary) R.string.saved else R.string.save),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xFF202024))
+                        .clickable(enabled = onToggleLibrary != null) { onToggleLibrary?.invoke() }
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onDownload, enabled = !isDownloading && !isDownloaded) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_melodic_download),
+                    contentDescription = stringResource(R.string.download),
+                    tint = Color.White,
+                )
+            }
+            IconButton(onClick = onShuffle) {
+                Icon(painterResource(R.drawable.ic_melodic_shuffle), stringResource(R.string.shuffle), tint = Color.White)
+            }
+            Box(
+                Modifier.size(58.dp).clip(CircleShape).background(MELODIC_PLAYLIST_RED).clickable(onClick = onPlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_melodic_play_outline),
+                    contentDescription = stringResource(R.string.play),
+                    tint = Color.White,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicTopAction(icon: ImageVector, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(38.dp).clip(CircleShape)
+            .background(Color(0xFF1F1F23).copy(alpha = 0.86f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = Color.White, modifier = Modifier.size(21.dp))
+    }
+}
+
+@Composable
+private fun MelodicPlaylistTrackRow(
+    song: Song,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(66.dp).clickable(onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = song.thumbnailUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF222226)),
+        )
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(song.title, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (song.isExplicit == true) {
+                    Text(
+                        text = "E",
+                        modifier = Modifier.padding(start = 5.dp),
+                        color = Color(0xFFB0B0B7),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = listOf(song.artist, song.durationText.orEmpty()).filter(String::isNotBlank).joinToString(" • "),
+                    color = Color(0xFF9E9EA6),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(onClick = onLongClick) {
+            Icon(Icons.Rounded.MoreVert, stringResource(R.string.more), tint = Color(0xFFB0B0B7))
+        }
+    }
+    HorizontalDivider(Modifier.padding(start = 78.dp, end = 18.dp), color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
+}
+
+private fun sharePlaylist(context: android.content.Context, page: DetailPage) {
+    val shareUrl = "https://music.youtube.com/playlist?list=${page.browseId.removePrefix("VL")}"
+    val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(android.content.Intent.EXTRA_TEXT, shareUrl)
+    }
+    context.startActivity(android.content.Intent.createChooser(sendIntent, page.title).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 /**
  * The filter box, shown under the header while the top bar's search button is on.
  *
@@ -2539,6 +2870,7 @@ private fun PageBackground(
     heroUrl: String? = null,
     pull: () -> Float = { 0f },
     isNavigationTransitioning: Boolean = false,
+    melodicDark: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -2612,10 +2944,10 @@ private fun PageBackground(
                     .background(
                         Brush.verticalGradient(
                             0.45f to Color.Transparent,
-                            0.65f to palette.wash.copy(alpha = 0.30f),
-                            0.82f to palette.wash.copy(alpha = 0.72f),
-                            0.94f to palette.wash.copy(alpha = 0.95f),
-                            1.00f to palette.wash,
+                            0.65f to (if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash).copy(alpha = 0.30f),
+                            0.82f to (if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash).copy(alpha = 0.72f),
+                            0.94f to (if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash).copy(alpha = 0.95f),
+                            1.00f to if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash,
                         ),
                     ),
             )

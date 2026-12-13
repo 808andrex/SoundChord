@@ -850,12 +850,14 @@ internal fun BitChordChrome(
         state.route == null && state.detail?.type == BrowseType.ARTIST
     val isMelodicAlbumPage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         state.route == null && state.detail?.type == BrowseType.ALBUM && !state.isLocalDetail
+    val isMelodicPlaylistPage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        state.route == null && state.detail?.type == BrowseType.PLAYLIST
     val isMelodicSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.route is AppRoute.LibraryShowAll || state.selectedMoodGenre != null || isMelodicArtistPage || isMelodicAlbumPage)
     val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
     val isMelodicStandaloneSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || isMelodicAlbumPage)
+        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || isMelodicAlbumPage || isMelodicPlaylistPage)
 
     Box(modifier) {
         if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicStandaloneSubpage) {
