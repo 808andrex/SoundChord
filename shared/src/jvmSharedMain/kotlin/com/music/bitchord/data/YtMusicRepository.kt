@@ -2238,6 +2238,11 @@ object YtMusicRepository {
         }
     }
 
+    /** Resolves only the channel image for a playlist owner without loading its catalogue. */
+    suspend fun artistThumbnail(browseId: String): Result<String?> = call("artist-thumbnail:$browseId") {
+        InnertubeParser.parseArtistThumbnail(Innertube.browse(browseId))
+    }
+
     /** Load all items behind an artist shelf's YouTube Music "More" endpoint. */
     suspend fun expandArtistShelf(shelf: HomeShelf, artistName: String? = null): Result<HomeShelf> = call("artistShelf:${shelf.title}") {
         val browseId = shelf.moreBrowseId

@@ -83,7 +83,7 @@ fun MelodicAlbumActionsBottomSheet(
                     Icon(
                         imageVector = if (saved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = null,
-                        tint = if (saved) Color(0xFFE52421) else Color.White,
+                        tint = if (saved) MaterialTheme.colorScheme.primary else Color.White,
                     )
                 }
             }

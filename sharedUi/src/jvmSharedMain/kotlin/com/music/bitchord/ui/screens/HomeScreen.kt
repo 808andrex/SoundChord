@@ -89,6 +89,7 @@ import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.melodic.MelodicHomeScreen
+import com.music.bitchord.ui.melodic.MelodicDownloadStatus
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import java.util.Locale
@@ -373,9 +374,11 @@ fun HomeScreen(
     onLibraryItemClick: ((ShelfItem) -> Unit)? = null,
     onOpenLibrary: (() -> Unit)? = null,
     onPlayAll: ((List<ShelfItem>, String) -> Unit)? = null,
+    melodicDownloadStatuses: Map<String, MelodicDownloadStatus> = emptyMap(),
 ) {
     if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
         MelodicHomeScreen(
+            downloadStatuses = melodicDownloadStatuses,
             state = state,
             listState = listState,
             onItemClick = onItemClick,

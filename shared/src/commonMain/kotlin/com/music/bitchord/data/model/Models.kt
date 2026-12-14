@@ -956,6 +956,8 @@ data class DetailPage(
     val creatorName: String? = null,
     /** Owner/channel avatar from the playlist header, when provided by the source. */
     val creatorThumbnailUrl: String? = null,
+    /** Linked YouTube channel id for resolving the playlist creator avatar when needed. */
+    val creatorBrowseId: String? = null,
 )
 
 /**

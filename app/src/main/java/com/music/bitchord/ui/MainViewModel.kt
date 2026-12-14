@@ -6921,6 +6921,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var credit: String? = null
             var creatorName: String? = null
             var creatorThumbnailUrl: String? = null
+            var creatorBrowseId: String? = null
             /** Set when the track list carries on past its first response. */
             var more: String? = null
             /** Tracks YouTube offers to round the playlist out — see [DetailPage.suggestedSongs]. */
@@ -7022,6 +7023,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             page.header?.let { header ->
                                 creatorName = header.creatorName
                                 creatorThumbnailUrl = header.creatorThumbnailUrl
+                                creatorBrowseId = header.creatorBrowseId
                                 if (title.isBlank()) name = header.title
                                 // Album cards often only carry the artist, while
                                 // the page header also carries the release year.
@@ -7124,6 +7126,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         subtitle = credit ?: it.subtitle,
                         creatorName = creatorName ?: it.creatorName,
                         creatorThumbnailUrl = creatorThumbnailUrl ?: it.creatorThumbnailUrl,
+                        creatorBrowseId = creatorBrowseId ?: it.creatorBrowseId,
                         suggestedSongs = suggested,
                         continuation = more,
                         library = library,

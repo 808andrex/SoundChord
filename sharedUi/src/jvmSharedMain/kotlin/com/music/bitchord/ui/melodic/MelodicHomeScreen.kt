@@ -380,6 +380,7 @@ fun MelodicHomeScreen(
     playlistsForYou: List<TopPick>? = null,
     onPlaylistClick: ((TopPick, String) -> Unit)? = onTopPickClick,
     editorialEnabled: Boolean = true,
+    downloadStatuses: Map<String, MelodicDownloadStatus> = emptyMap(),
 ) {
     val visibleShelves = remember(state) {
         (state as? UiState.Success)?.data.orEmpty()
@@ -753,6 +754,7 @@ fun MelodicHomeScreen(
                                 },
                                 onTrackClick = { item -> onItemClick(item, sectionTitle) },
                                 onTrackLongPress = onItemLongPress,
+                                downloadStatuses = downloadStatuses,
                             )
                         }
                     }
@@ -812,6 +814,7 @@ fun MelodicHomeScreen(
                                         val cardItem = card.toActionShelfItem()
                                         MelodicAmbientFeaturedCard(
                                             card = card,
+                                            downloadStatuses = downloadStatuses,
                                             isSaved = isSaved,
                                             currentSong = currentSong,
                                             isPlaying = isPlaying,
@@ -865,6 +868,7 @@ fun MelodicHomeScreen(
                                 },
                                 onTrackClick = { item -> onItemClick(item, quickPicksSource?.title ?: sectionTitle) },
                                 onTrackLongPress = onItemLongPress,
+                                downloadStatuses = downloadStatuses,
                             )
                         }
                     }
@@ -968,6 +972,7 @@ fun MelodicHomeScreen(
                                         val cardItem = card.toActionShelfItem()
                                         MelodicAmbientFeaturedCard(
                                             card = card,
+                                            downloadStatuses = downloadStatuses,
                                             isSaved = isSaved,
                                             currentSong = currentSong,
                                             isPlaying = isPlaying,
@@ -1286,7 +1291,7 @@ private fun MelodicSectionHeader(
         Text(
             text = title,
             style = melodicTextStyle(
-                fontSize = 20.sp,
+                fontSize = MelodicScale.sectionTitleSize,
                 fontWeight = FontWeight.Bold,
                 lineHeight = 26.sp,
             ),
@@ -1298,27 +1303,10 @@ private fun MelodicSectionHeader(
                 .padding(end = 12.dp),
         )
         if (onMoreClick != null) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MelodicSurface)
-                    .border(width = 1.dp, color = MelodicBorderSubtle, shape = CircleShape)
-                    .clickable(onClick = onMoreClick)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = actionLabel ?: stringResource(Res.string.more),
-                    style = melodicTextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 16.sp,
-                    ),
-                    color = MelodicTextPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            MelodicSectionMorePill(
+                label = actionLabel ?: stringResource(Res.string.more),
+                onClick = onMoreClick,
+            )
         }
     }
 }
@@ -1333,6 +1321,7 @@ private fun MelodicTrackListSection(
     onMoreClick: (() -> Unit)?,
     onTrackClick: (ShelfItem) -> Unit,
     onTrackLongPress: ((ShelfItem) -> Unit)?,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         MelodicSectionHeader(title = title, onMoreClick = onMoreClick)
@@ -1350,6 +1339,7 @@ private fun MelodicTrackListSection(
                     isPlaying = isCurrent && isPlaying,
                     onClick = { onTrackClick(item) },
                     onLongPress = onTrackLongPress?.let { cb -> { cb(item) } },
+                    downloadStatuses = downloadStatuses,
                 )
             }
         }
@@ -1367,6 +1357,7 @@ private fun MelodicSongMixesSection(
     onPlayAllClick: () -> Unit,
     onTrackClick: (ShelfItem) -> Unit,
     onTrackLongPress: ((ShelfItem) -> Unit)?,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         MelodicSectionHeader(
@@ -1397,6 +1388,7 @@ private fun MelodicSongMixesSection(
                         onClick = { onTrackClick(item) },
                         onLongPress = onTrackLongPress?.let { cb -> { cb(item) } },
                         modifier = Modifier.width(columnWidth),
+                        downloadStatuses = downloadStatuses,
                     )
                 }
             }
@@ -1413,10 +1405,11 @@ private fun MelodicSongMixRow(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
 ) {
     Row(
         modifier = modifier
-            .height(54.dp)
+            .height(MelodicScale.trackRowHeight)
             .clip(RoundedCornerShape(10.dp))
             .combinedClickable(
                 onClick = onClick,
@@ -1426,8 +1419,8 @@ private fun MelodicSongMixRow(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(MelodicScale.trackArtworkSize)
+                .clip(MelodicScale.trackArtworkShape)
                 .background(MelodicSurface),
             contentAlignment = Alignment.Center,
         ) {
@@ -1458,26 +1451,31 @@ private fun MelodicSongMixRow(
             Text(
                 text = item.title,
                 style = melodicTextStyle(
-                    fontSize = 15.sp,
+                    fontSize = MelodicScale.songTitleSize,
                     fontWeight = FontWeight.SemiBold,
-                    lineHeight = 19.sp,
+                    lineHeight = MelodicScale.songTitleLineHeight,
                 ),
                 color = MelodicTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (item.subtitle.isNotBlank()) {
-                Text(
+            val downloadStatus = item.videoId?.let { downloadStatuses[it] } ?: MelodicDownloadStatus.NONE
+            if (item.subtitle.isNotBlank() || item.isExplicit || downloadStatus != MelodicDownloadStatus.NONE) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    MelodicTrackStatusBadge(downloadStatus)
+                    if (item.isExplicit) MelodicExplicitBadge()
+                    Text(
                     text = item.subtitle,
                     style = melodicTextStyle(
-                        fontSize = 13.sp,
+                        fontSize = MelodicScale.songSubtitleSize,
                         fontWeight = FontWeight.Normal,
-                        lineHeight = 17.sp,
+                        lineHeight = MelodicScale.songSubtitleLineHeight,
                     ),
-                    color = MelodicTextSecondary,
+                    color = MelodicScale.songSubtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
+                    )
+                }
             }
         }
 
@@ -1505,10 +1503,10 @@ private fun MelodicCompactTrackRow(
     isPlaying: Boolean,
     onClick: () -> Unit,
     onLongPress: (() -> Unit)?,
-    artSize: Dp = 56.dp,
+    artSize: Dp = MelodicScale.trackArtworkSize,
     modifier: Modifier = Modifier,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
 ) {
-    val artShape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1517,13 +1515,14 @@ private fun MelodicCompactTrackRow(
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongPress,
-            ),
+            )
+            .padding(vertical = MelodicScale.trackRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(artSize)
-                .clip(artShape)
+                .clip(MelodicScale.trackArtworkShape)
                 .background(MelodicSurface),
             contentAlignment = Alignment.Center,
         ) {
@@ -1548,32 +1547,37 @@ private fun MelodicCompactTrackRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 14.dp, end = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+                .padding(start = 12.dp, end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = item.title,
                 style = melodicTextStyle(
-                    fontSize = 16.sp,
-                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                    lineHeight = 21.sp,
+                    fontSize = MelodicScale.songTitleSize,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = MelodicScale.songTitleLineHeight,
                 ),
                 color = MelodicTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (item.subtitle.isNotBlank()) {
-                Text(
+            val downloadStatus = item.videoId?.let { downloadStatuses[it] } ?: MelodicDownloadStatus.NONE
+            if (item.subtitle.isNotBlank() || item.isExplicit || downloadStatus != MelodicDownloadStatus.NONE) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    MelodicTrackStatusBadge(downloadStatus)
+                    if (item.isExplicit) MelodicExplicitBadge()
+                    Text(
                     text = item.subtitle,
                     style = melodicTextStyle(
-                        fontSize = 14.sp,
+                        fontSize = MelodicScale.songSubtitleSize,
                         fontWeight = FontWeight.Normal,
-                        lineHeight = 18.sp,
+                        lineHeight = MelodicScale.songSubtitleLineHeight,
                     ),
-                    color = MelodicTextSecondary,
+                    color = MelodicScale.songSubtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
+                    )
+                }
             }
         }
 
@@ -1640,7 +1644,7 @@ private fun MelodicSquareCarouselSection(
                     Text(
                         text = item.title,
                         style = melodicTextStyle(
-                            fontSize = 15.sp,
+                            fontSize = MelodicScale.cardTitleSize,
                             fontWeight = FontWeight.SemiBold,
                             lineHeight = 20.sp,
                         ),
@@ -1649,19 +1653,27 @@ private fun MelodicSquareCarouselSection(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 2.dp),
                     )
-                    if (item.subtitle.isNotBlank()) {
-                        Text(
-                            text = item.subtitle,
-                            style = melodicTextStyle(
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                lineHeight = 18.sp,
-                            ),
-                            color = MelodicTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (item.subtitle.isNotBlank() || item.isExplicit) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
-                        )
+                        ) {
+                            if (item.isExplicit) MelodicExplicitBadge()
+                            if (item.subtitle.isNotBlank()) {
+                                Text(
+                                    text = item.subtitle,
+                                    style = melodicTextStyle(
+                                        fontSize = MelodicScale.cardSubtitleSize,
+                                        fontWeight = FontWeight.Normal,
+                                        lineHeight = 18.sp,
+                                    ),
+                                    color = MelodicTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1723,8 +1735,8 @@ private fun MelodicLibraryGridSection(
                             Text(
                                 text = item.title,
                                 style = melodicTextStyle(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontSize = MelodicScale.cardTitleSize,
+                                    fontWeight = FontWeight.SemiBold,
                                     lineHeight = 18.sp,
                                 ),
                                 color = MelodicTextPrimary,
@@ -1736,7 +1748,7 @@ private fun MelodicLibraryGridSection(
                                 Text(
                                     text = item.subtitle,
                                     style = melodicTextStyle(
-                                        fontSize = 12.5.sp,
+                                        fontSize = MelodicScale.cardSubtitleSize,
                                         fontWeight = FontWeight.Normal,
                                         lineHeight = 16.sp,
                                     ),
@@ -1871,7 +1883,7 @@ private fun MelodicLatestVideosSection(
                     Text(
                         text = item.title,
                         style = melodicTextStyle(
-                            fontSize = 15.sp,
+                            fontSize = MelodicScale.cardTitleSize,
                             fontWeight = FontWeight.SemiBold,
                             lineHeight = 20.sp,
                         ),
@@ -1880,19 +1892,27 @@ private fun MelodicLatestVideosSection(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 2.dp),
                     )
-                    if (item.subtitle.isNotBlank()) {
-                        Text(
-                            text = item.subtitle,
-                            style = melodicTextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Normal,
-                                lineHeight = 18.sp,
-                            ),
-                            color = MelodicTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (item.subtitle.isNotBlank() || item.isExplicit) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
-                        )
+                        ) {
+                            if (item.isExplicit) MelodicExplicitBadge()
+                            if (item.subtitle.isNotBlank()) {
+                                Text(
+                                    text = item.subtitle,
+                                    style = melodicTextStyle(
+                                        fontSize = MelodicScale.cardSubtitleSize,
+                                        fontWeight = FontWeight.Normal,
+                                        lineHeight = 18.sp,
+                                    ),
+                                    color = MelodicTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1989,13 +2009,19 @@ private fun MelodicTrendingSongsSection(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = item.subtitle.ifBlank { "Canción" },
-                            color = Color(0xFF9E9EA4),
-                            fontSize = 13.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (item.isExplicit) MelodicExplicitBadge()
+                            Text(
+                                text = item.subtitle.ifBlank { "Canción" },
+                                color = Color(0xFF9E9EA4),
+                                fontSize = MelodicScale.songSubtitleSize,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -2007,6 +2033,7 @@ private fun MelodicTrendingSongsSection(
 @Composable
 private fun MelodicAmbientFeaturedCard(
     card: MelodicFeaturedPlaylistCard,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
     isSaved: Boolean,
     currentSong: Song?,
     isPlaying: Boolean,
@@ -2095,14 +2122,14 @@ private fun MelodicAmbientFeaturedCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp),
+                            .height(MelodicScale.trackRowHeight),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(MelodicScale.trackArtworkSize)
+                                .clip(MelodicScale.trackArtworkShape)
                                 .background(Color.White.copy(alpha = 0.08f)),
                         )
                         Column(
@@ -2132,6 +2159,7 @@ private fun MelodicAmbientFeaturedCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(vertical = MelodicScale.trackRowVerticalPadding)
                             .clip(RoundedCornerShape(10.dp))
                             .combinedClickable(
                                 onClick = { onTrackClick(track) },
@@ -2141,8 +2169,8 @@ private fun MelodicAmbientFeaturedCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(MelodicScale.trackArtworkSize)
+                                .clip(MelodicScale.trackArtworkShape)
                                 .background(MelodicSurfaceElevated),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -2172,7 +2200,7 @@ private fun MelodicAmbientFeaturedCard(
                             Text(
                                 text = track.title,
                                 style = melodicTextStyle(
-                                    fontSize = 15.sp,
+                                    fontSize = MelodicScale.songTitleSize,
                                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                                     lineHeight = 20.sp,
                                 ),
@@ -2180,18 +2208,25 @@ private fun MelodicAmbientFeaturedCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (track.subtitle.isNotBlank()) {
-                                Text(
-                                    text = track.subtitle,
-                                    style = melodicTextStyle(
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        lineHeight = 18.sp,
-                                    ),
-                                    color = Color.White.copy(alpha = 0.70f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            val downloadStatus = track.videoId?.let { downloadStatuses[it] } ?: MelodicDownloadStatus.NONE
+                            if (track.subtitle.isNotBlank() || track.isExplicit || downloadStatus != MelodicDownloadStatus.NONE) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    MelodicTrackStatusBadge(downloadStatus)
+                                    if (track.isExplicit) MelodicExplicitBadge()
+                                    if (track.subtitle.isNotBlank()) {
+                                        Text(
+                                            text = track.subtitle,
+                                            style = melodicTextStyle(
+                                                fontSize = MelodicScale.songSubtitleSize,
+                                                fontWeight = FontWeight.Normal,
+                                                lineHeight = MelodicScale.songSubtitleLineHeight,
+                                            ),
+                                            color = MelodicScale.songSubtitleColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (onTrackLongPress != null) {

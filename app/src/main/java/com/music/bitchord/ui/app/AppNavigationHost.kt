@@ -110,6 +110,7 @@ import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.data.sources.SourceConfig
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.SavedCollection
 import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.playback.AudioCache
@@ -186,6 +187,7 @@ import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.melodic.MelodicAlbumScreen
 import com.music.bitchord.ui.melodic.MelodicArtistScreen
 import com.music.bitchord.ui.melodic.MelodicArtistShelfScreen
+import com.music.bitchord.ui.melodic.MelodicDownloadStatus
 import com.soundchord.features.radio.data.RadioFavoritesStore
 import com.soundchord.features.radio.data.RadioStation
 import com.soundchord.features.radio.ui.RadioScreen
@@ -468,6 +470,7 @@ data class AppNavigationScreenActions(
     val onPlayRadio: (Song, QueueSource) -> Unit,
     val onPlayFrom: (List<Song>, Int, QueueSource, Boolean, String?) -> Unit,
     val onTogglePlayPause: () -> Unit,
+    val onToggleShuffle: () -> Unit,
     val onPlayRecognizedSong: (RecognitionResult) -> Unit,
     val onPlayRecognitionHistoryEntry: (RecognitionHistoryEntry) -> Unit,
     val onStartRadio: (Song) -> Unit,
@@ -522,6 +525,8 @@ data class AppNavigationScreenActions(
     val onDetailSearchingChange: (Boolean) -> Unit,
     val onReorderTargetChange: (UserPlaylist?) -> Unit,
     val onReorderSavingChange: (Boolean) -> Unit,
+    val onEditPlaylistTargetChange: (UserPlaylist?) -> Unit,
+    val onStartReorderPlaylist: (UserPlaylist) -> Unit,
     val onFolderSortOf: (String) -> LocalMusicSort,
     val onFolderViewTypeOf: (String) -> LibraryViewType,
     val onLibraryLinks: @Composable () -> List<LibraryLink>,
@@ -546,6 +551,7 @@ internal fun rememberAppNavigationScreenActions(
     onPlayRadio: (Song, QueueSource) -> Unit,
     onPlayFrom: (List<Song>, Int, QueueSource, Boolean, String?) -> Unit,
     onTogglePlayPause: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onPlayRecognizedSong: (RecognitionResult) -> Unit,
     onPlayRecognitionHistoryEntry: (RecognitionHistoryEntry) -> Unit,
     onStartRadio: (Song) -> Unit,
@@ -600,6 +606,8 @@ internal fun rememberAppNavigationScreenActions(
     onDetailSearchingChange: (Boolean) -> Unit,
     onReorderTargetChange: (UserPlaylist?) -> Unit,
     onReorderSavingChange: (Boolean) -> Unit,
+    onEditPlaylistTargetChange: (UserPlaylist?) -> Unit,
+    onStartReorderPlaylist: (UserPlaylist) -> Unit,
     onFolderSortOf: (String) -> LocalMusicSort,
     onFolderViewTypeOf: (String) -> LibraryViewType,
     onLibraryLinks: @Composable () -> List<LibraryLink>,
@@ -621,6 +629,7 @@ internal fun rememberAppNavigationScreenActions(
     onPlayRadio = onPlayRadio,
     onPlayFrom = onPlayFrom,
     onTogglePlayPause = onTogglePlayPause,
+    onToggleShuffle = onToggleShuffle,
     onPlayRecognizedSong = onPlayRecognizedSong,
     onPlayRecognitionHistoryEntry = onPlayRecognitionHistoryEntry,
     onStartRadio = onStartRadio,
@@ -675,6 +684,8 @@ internal fun rememberAppNavigationScreenActions(
     onDetailSearchingChange = onDetailSearchingChange,
     onReorderTargetChange = onReorderTargetChange,
     onReorderSavingChange = onReorderSavingChange,
+    onEditPlaylistTargetChange = onEditPlaylistTargetChange,
+    onStartReorderPlaylist = onStartReorderPlaylist,
     onFolderSortOf = onFolderSortOf,
     onFolderViewTypeOf = onFolderViewTypeOf,
     onLibraryLinks = onLibraryLinks,
@@ -728,6 +739,24 @@ internal fun AppNavigationHost(
 ) {
     val context = LocalContext.current
     val visualConfig = LocalSoundChordVisualConfig.current
+    val activeDownloads by Downloads.active.collectAsStateWithLifecycle()
+    val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+    val shuffleEnabled by QueueShuffle.enabled.collectAsStateWithLifecycle()
+    val melodicDownloadStatuses = remember(activeDownloads, savedDownloads) {
+        buildMap {
+            savedDownloads.keys.forEach { put(it, MelodicDownloadStatus.DOWNLOADED) }
+            activeDownloads.forEach { (id, download) ->
+                if (id !in savedDownloads) put(
+                    id,
+                    when (download) {
+                        is DownloadState.Queued -> MelodicDownloadStatus.QUEUED
+                        is DownloadState.Running -> MelodicDownloadStatus.DOWNLOADING
+                        is DownloadState.Failed -> MelodicDownloadStatus.NONE
+                    },
+                )
+            }
+        }
+    }
     val melodicSearchMoodGenres by viewModel.melodicSearchMoodGenres.collectAsStateWithLifecycle()
     LaunchedEffect(context) {
         withContext(Dispatchers.IO) {
@@ -1895,11 +1924,21 @@ internal fun AppNavigationHost(
                     val artistAboutPhotos by viewModel.artistAboutPhotos.collectAsStateWithLifecycle()
                     MelodicArtistScreen(
                         page = page,
+                        downloadStatuses = melodicDownloadStatuses,
+                        shuffleEnabled = shuffleEnabled,
                         contentPadding = states.listPadding,
                         onBack = { viewModel.closeDetail() },
                         onToggleSubscription = if (states.signedIn) ({ viewModel.toggleSubscription(page.browseId) }) else null,
                         onPlay = { songs -> if (songs.isNotEmpty()) { QueueShuffle.disableForNextQueue(); playDetailSongs(songs, 0) } },
-                        onShuffle = { songs -> if (songs.isNotEmpty()) { QueueShuffle.enableForNextQueue(); playDetailSongs(songs, songs.indices.random()) } },
+                        onShuffle = { songs ->
+                            if (songs.isNotEmpty()) {
+                                if (QueueShuffle.enabled.value) actions.onToggleShuffle()
+                                else {
+                                    QueueShuffle.enableForNextQueue()
+                                    playDetailSongs(songs, songs.indices.random())
+                                }
+                            }
+                        },
                         onSongClick = ::playDetailSongs,
                         onSongLongPress = { actions.onOpenSongMenu(withAlbum(it)) },
                         libraryItems = remember(states.libraryState, states.downloadedReleases) {
@@ -1950,8 +1989,11 @@ internal fun AppNavigationHost(
                         onPlayPause = actions.onTogglePlayPause,
                         onShuffle = { songs ->
                             if (songs.isNotEmpty()) {
-                                QueueShuffle.enableForNextQueue()
-                                playDetailSongs(songs, songs.indices.random())
+                                if (QueueShuffle.enabled.value) actions.onToggleShuffle()
+                                else {
+                                    QueueShuffle.enableForNextQueue()
+                                    playDetailSongs(songs, songs.indices.random())
+                                }
                             }
                         },
                         onSongClick = ::playDetailSongs,
@@ -2053,8 +2095,11 @@ internal fun AppNavigationHost(
                     onSongSwipe = { actions.onSongSwipe(withAlbum(it)) },
                     onShuffle = { songs ->
                         if (songs.isNotEmpty()) {
-                            QueueShuffle.enableForNextQueue()
-                            playDetailSongs(songs, songs.indices.random())
+                            if (QueueShuffle.enabled.value) actions.onToggleShuffle()
+                            else {
+                                QueueShuffle.enableForNextQueue()
+                                playDetailSongs(songs, songs.indices.random())
+                            }
                         }
                     },
                     onSectionItemClick = { item ->
@@ -2092,6 +2137,9 @@ internal fun AppNavigationHost(
                         editablePlaylist != null -> ({ AddSongsRequest.showForPlaylist(editablePlaylist) })
                         else -> null
                     },
+                    editablePlaylist = editablePlaylist,
+                    onEditPlaylist = actions.onEditPlaylistTargetChange,
+                    onReorderPlaylist = actions.onStartReorderPlaylist,
                     isEditableUserPlaylist = isEditableUserPlaylist,
                     onToggleLibrary = { viewModel.toggleLibrary(page.browseId) },
                     onToggleSubscription = if (states.signedIn) {
@@ -2258,6 +2306,7 @@ internal fun AppNavigationHost(
                         }
                     }
                     HomeScreen(
+                        melodicDownloadStatuses = melodicDownloadStatuses,
                         state = states.visibleHomeState,
                         listState = lists.homeListState,
                         currentSong = states.player.song,
@@ -2481,6 +2530,7 @@ internal fun AppNavigationHost(
                         )
                     } else {
                         MelodicSearchScreen(
+                            downloadStatuses = melodicDownloadStatuses,
                             query = states.query,
                             onQueryChange = viewModel::onQueryChange,
                             scrollResetTrigger = states.searchScrollReset,

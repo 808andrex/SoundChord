@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,13 +98,14 @@ import com.music.bitchord.sharedui.resources.see_more
 import com.music.bitchord.sharedui.resources.artist_bio_source_wikipedia
 import com.music.bitchord.sharedui.resources.share_artist_title
 
-private val MelodicBase = Color(0xFF0A0A0B)
-private val MelodicAccent = Color(0xFFFA3D5A)
+private val MelodicBase = Color(0xFF0D0D0D)
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun MelodicArtistScreen(
     page: DetailPage,
+    downloadStatuses: Map<String, MelodicDownloadStatus> = emptyMap(),
+    shuffleEnabled: Boolean = false,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onToggleSubscription: (() -> Unit)?,
@@ -184,23 +187,24 @@ fun MelodicArtistScreen(
             exit = if (reduceAnimation) ExitTransition.None else fadeOut(animationSpec = tween(100)),
         ) {
             LazyColumn(
+                overscrollEffect = null,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 28.dp),
             ) {
             item {
-                Box(Modifier.fillMaxWidth().height(410.dp)) {
+                Box(Modifier.fillMaxWidth().height(350.dp)) {
                     AsyncImage(
                         model = page.thumbnailUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
+                        alignment = BiasAlignment(0f, -0.25f),
                         modifier = Modifier.fillMaxSize(),
                     )
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.14f),
-                            0.42f to dominantColor.copy(alpha = 0.10f),
-                            0.72f to dominantColor.copy(alpha = 0.55f),
+                            0.0f to Color.Transparent,
+                            0.60f to Color.Transparent,
+                            0.82f to MelodicBase.copy(alpha = 0.68f),
                             1.0f to MelodicBase,
                         ),
                     )))
@@ -214,8 +218,8 @@ fun MelodicArtistScreen(
                                 color = Color.White,
                                 modifier = Modifier.clip(CircleShape).background(dominantColor.copy(alpha = 0.26f).compositeOver(Color(0xFF1C1C20))).clickable(enabled = onToggleSubscription != null) { onToggleSubscription?.invoke() }.padding(horizontal = 20.dp, vertical = 11.dp),
                             )
-                            RoundControl(MelodicArtistIcons.Shuffle, "Shuffle", dominantColor.copy(alpha = 0.26f).compositeOver(Color(0xFF1C1C20))) { onShuffle(songs) }
-                            RoundControl(MelodicArtistIcons.Play, "Play", MelodicAccent, 50.dp) { onPlay(songs) }
+                            RoundControl(MelodicArtistIcons.Shuffle, "Shuffle", dominantColor.copy(alpha = 0.26f).compositeOver(Color(0xFF1C1C20)), iconTint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else Color.White) { onShuffle(songs) }
+                            RoundControl(MelodicArtistIcons.Play, "Play", MaterialTheme.colorScheme.primary, 50.dp, iconTint = MaterialTheme.colorScheme.onPrimary) { onPlay(songs) }
                         }
                     }
                 }
@@ -236,7 +240,7 @@ fun MelodicArtistScreen(
                         .clickable { onSectionItemClick(release) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(Res.string.artist_latest_release).uppercase(), color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp, letterSpacing = 0.8.sp)
-                            Text(release.title, color = Color(0xFFF2F2F5), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(release.title, color = Color(0xFFF2F2F5), fontSize = MelodicScale.cardTitleSize, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 if (releaseYear != null) "$releaseType • $releaseYear" else releaseType,
                                 color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -256,11 +260,15 @@ fun MelodicArtistScreen(
                         if (canShowMore) onSectionMore(popularShelf)
                     }
                     popular.forEachIndexed { index, song ->
-                        Row(Modifier.fillMaxWidth().clickable { onSongClick(popular, index) }.padding(horizontal = 20.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Art(song.thumbnailUrl, 48.dp)
+                        Row(Modifier.fillMaxWidth().clickable { onSongClick(popular, index) }.padding(horizontal = 20.dp, vertical = MelodicScale.trackRowVerticalPadding), verticalAlignment = Alignment.CenterVertically) {
+                            Art(song.thumbnailUrl, MelodicScale.trackArtworkSize, MelodicScale.trackArtworkShape)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(song.artist, color = Color(0xFFB3B3B8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(song.title, color = Color.White, fontSize = MelodicScale.songTitleSize, lineHeight = MelodicScale.songTitleLineHeight, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    MelodicTrackStatusBadge(downloadStatuses[song.videoId] ?: MelodicDownloadStatus.NONE)
+                                    if (song.isExplicit == true) MelodicExplicitBadge()
+                                    Text(song.artist, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, lineHeight = MelodicScale.songSubtitleLineHeight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                             Text("⋮", color = Color.White, fontSize = 23.sp, modifier = Modifier.clickable { onSongLongPress(song) }.padding(horizontal = 12.dp))
                         }
@@ -423,9 +431,9 @@ fun MelodicArtistScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundControl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Color.Black.copy(alpha = 0.32f), 38.dp, onBack)
+            RoundControl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", Color.Black.copy(alpha = 0.32f), 38.dp, onClick = onBack)
             Spacer(Modifier.weight(1f))
-            RoundControl(Icons.Rounded.Share, "Share", Color.Black.copy(alpha = 0.32f), 38.dp) {
+            RoundControl(MelodicNowPlayingIcons.Share, "Share", Color.Black.copy(alpha = 0.32f), 38.dp) {
                 showShareSheet = true
             }
         }
@@ -483,8 +491,8 @@ fun MelodicArtistShelfScreen(
                     pair.forEach { item ->
                         Column(Modifier.weight(1f).clickable { onItemClick(item) }) {
                             AsyncImage(item.thumbnailUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)))
-                            Text(item.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-                            Text(item.subtitle, color = Color(0xFFB3B3B8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.title, color = Color.White, fontSize = MelodicScale.cardTitleSize, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                            Text(item.subtitle, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.cardSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -492,7 +500,7 @@ fun MelodicArtistShelfScreen(
             }
         } else {
             itemsIndexed(shelf.items) { index, item ->
-                Row(Modifier.fillMaxWidth().clickable { onPlayItems(shelf.items, index) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { onPlayItems(shelf.items, index) }.padding(horizontal = 20.dp, vertical = MelodicScale.trackRowVerticalPadding), verticalAlignment = Alignment.CenterVertically) {
                     if (shelf.layout == com.music.bitchord.data.model.ShelfLayout.VIDEO || item.isVideo) {
                         Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF242428))) {
                             AsyncImage(item.thumbnailUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -500,11 +508,11 @@ fun MelodicArtistShelfScreen(
                                 Icon(MelodicArtistIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                             }
                         }
-                    } else Art(item.thumbnailUrl, 48.dp)
+                    } else Art(item.thumbnailUrl, MelodicScale.trackArtworkSize, MelodicScale.trackArtworkShape)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(item.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.title, color = Color.White, fontSize = MelodicScale.songTitleSize, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val subtitle = if (item.durationText != null) "${item.subtitle} • ${item.durationText}" else item.subtitle
-                        Text(subtitle, color = Color(0xFFB3B3B8), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(subtitle, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text("⋮", color = Color.White, fontSize = 23.sp, modifier = Modifier.clickable { onItemLongPress(item) }.padding(horizontal = 12.dp))
                 }
@@ -570,13 +578,14 @@ private fun ShelfBlock(
                     Text(
                         item.title,
                         color = Color.White,
-                        fontSize = if (video) 15.sp else 13.sp,
+                        fontSize = if (video) MelodicScale.songTitleSize else MelodicScale.cardTitleSize,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = if (video) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = if (circular) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
                         modifier = Modifier.fillMaxWidth().padding(top = if (video) 9.dp else 7.dp),
                     )
-                    if (!circular) Text(item.subtitle, color = Color(0xFFB3B3B8), fontSize = if (video) 13.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!circular) Text(item.subtitle, color = MelodicScale.songSubtitleColor, fontSize = if (video) MelodicScale.songSubtitleSize else MelodicScale.cardSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -586,8 +595,8 @@ private fun ShelfBlock(
 @Composable
 private fun SectionHeading(title: String, more: String?, onMore: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        if (more != null) Text(more, color = Color.White, fontSize = 13.sp, modifier = Modifier.clip(CircleShape).background(Color(0xFF242428)).clickable(onClick = onMore).padding(horizontal = 14.dp, vertical = 8.dp))
+        Text(title, color = Color.White, fontSize = MelodicScale.sectionTitleSize, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        if (more != null) MelodicSectionMorePill(label = more, onClick = onMore)
     }
 }
 
@@ -597,9 +606,9 @@ private fun Art(url: String?, size: androidx.compose.ui.unit.Dp, shape: androidx
 }
 
 @Composable
-private fun RoundControl(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, color: Color, size: androidx.compose.ui.unit.Dp = 46.dp, onClick: () -> Unit) {
+private fun RoundControl(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, color: Color, size: androidx.compose.ui.unit.Dp = 46.dp, iconTint: Color = Color.White, onClick: () -> Unit) {
     Box(Modifier.size(size).clip(CircleShape).background(color).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(when {
+        Icon(icon, contentDescription = description, tint = iconTint, modifier = Modifier.size(when {
             size == 38.dp -> 20.dp
             description == "Play" || description == "Shuffle" -> 24.dp
             else -> 22.dp

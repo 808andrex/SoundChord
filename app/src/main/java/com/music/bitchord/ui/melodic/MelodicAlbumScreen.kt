@@ -18,11 +18,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -42,8 +45,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAddCheck
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,10 +75,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import com.music.bitchord.R
 import com.music.bitchord.data.LocalGroups
 import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.PlaylistCovers
+import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeShelf
@@ -87,10 +91,10 @@ import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.durationMillis
+import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.Downloads
-import com.music.bitchord.ui.components.ExplicitBadge
 import com.music.bitchord.ui.components.LiquidGlassDialog
 import com.music.bitchord.ui.components.LiquidGlassDialogButton
 import com.music.bitchord.ui.components.LiquidGlassDialogDivider
@@ -101,6 +105,7 @@ import com.music.bitchord.sharedui.resources.Res as SharedRes
 import com.music.bitchord.sharedui.resources.share_album_title
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 private val MelodicAlbumBackground = Color(0xFF0D0D0D)
@@ -108,7 +113,6 @@ private val MelodicAlbumPillSurface = Color(0xFF1A1A1D)
 private val MelodicAlbumTopButtonSurface = Color(0xFF1F1F23)
 private val MelodicAlbumBorder = Color.White.copy(alpha = 0.12f)
 private val MelodicAlbumMuted = Color(0xFF9E9EA6)
-private val MelodicAlbumPlayRed = Color(0xFFE52421)
 private val MelodicAlbumDivider = Color.White.copy(alpha = 0.08f)
 private val MelodicAlbumCoverShape = RoundedCornerShape(12.dp)
 private val MelodicAlbumCardShape = RoundedCornerShape(10.dp)
@@ -139,12 +143,15 @@ fun MelodicAlbumScreen(
     onRetry: () -> Unit,
 ) {
     val context = LocalContext.current
+    val imageContext = LocalPlatformContext.current
+    val activeShuffle by com.music.bitchord.playback.QueueShuffle.enabled.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val artworkPalette = rememberArtworkPalette(page.thumbnailUrl, dark = true)
     val albumTopColor = lerp(artworkPalette.background, artworkPalette.accent, 0.48f)
         .copy(alpha = 0.72f)
     val albumMidColor = lerp(albumTopColor, MelodicAlbumBackground, 0.66f)
+    val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     LaunchedEffect(page.browseId) {
         onLoadReleaseLibrary(page.browseId)
@@ -177,7 +184,35 @@ fun MelodicAlbumScreen(
             ?: songs.firstOrNull { !it.artistId.isNullOrBlank() }?.artistId
             ?: songs.flatMap { it.artists }.firstOrNull { !it.browseId.isNullOrBlank() }?.browseId
     }
-    val artistAvatarUrl = related.artistAvatarUrl ?: page.thumbnailUrl
+    var artistAvatarUrl by remember(page.browseId, primaryArtistName) {
+        mutableStateOf(
+            related.artistAvatarUrl
+                ?: ArtistFacts.validArtistImageFor(primaryArtistName)
+        )
+    }
+
+    LaunchedEffect(page.browseId, primaryArtistName, primaryArtistId, related.artistAvatarUrl) {
+        val cachedAvatar = ArtistFacts.cachedArtistImageFor(primaryArtistName)
+        val pageAvatar = related.artistAvatarUrl
+        val immediateAvatar = pageAvatar ?: cachedAvatar
+        if (!immediateAvatar.isNullOrBlank()) {
+            artistAvatarUrl = immediateAvatar
+            if (pageAvatar != null) {
+                ArtistFacts.rememberArtistImage(primaryArtistName, primaryArtistId, pageAvatar)
+            }
+            return@LaunchedEffect
+        }
+
+        val browseId = primaryArtistId?.takeIf(ArtistFacts::isValidArtistBrowseId)
+            ?: ArtistFacts.browseIdFor(primaryArtistName)
+                ?.takeIf(ArtistFacts::isValidArtistBrowseId)
+            ?: return@LaunchedEffect
+        val fetchedAvatar = withTimeoutOrNull(4_000L) {
+            YtMusicRepository.artistThumbnail(browseId).getOrNull()
+        }?.takeIf { !it.isNullOrBlank() } ?: return@LaunchedEffect
+        artistAvatarUrl = fetchedAvatar
+        ArtistFacts.rememberArtistImage(primaryArtistName, browseId, fetchedAvatar)
+    }
 
     val releaseYear = remember(page.subtitle) {
         page.subtitle.split("•", "·")
@@ -219,11 +254,11 @@ fun MelodicAlbumScreen(
     val isDownloading = page.browseId in activeCollectionDownloads ||
         collectionRecordId in activeCollectionDownloads ||
         collectionDownloadStates.any { it is DownloadState.Queued || it is DownloadState.Running }
-    val downloadProgress = if (requestedIds.isEmpty()) 0f else {
+    val downloadProgress = if (requestedIds.isEmpty()) null else {
         requestedIds.sumOf { id ->
             when (val state = downloadActive[id]) {
                 is DownloadState.Running -> state.fraction.toDouble()
-                else -> 0.0
+                else -> if (id in downloadedSongs) 1.0 else 0.0
             }
         }.toFloat() / requestedIds.size
     }
@@ -372,6 +407,7 @@ fun MelodicAlbumScreen(
         ) {
             LazyColumn(
                 state = listState,
+                overscrollEffect = null,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = 0.dp,
@@ -395,18 +431,17 @@ fun MelodicAlbumScreen(
                                 ),
                             ),
                     ) {
-                        Column {
+                        Column(Modifier.padding(top = statusBarInset)) {
                     // 1. Centered album artwork (below top bar)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .statusBarsPadding()
                                 .padding(top = 60.dp, bottom = 20.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(268.dp)
+                                    .size(MelodicScale.detailArtworkSize)
                                     .clip(MelodicAlbumCoverShape)
                                     .coverSharedElement(page.browseId, MelodicAlbumCoverShape)
                                     .background(Color(0xFF1C1C20)),
@@ -455,9 +490,9 @@ fun MelodicAlbumScreen(
                             Text(
                                 text = page.title,
                                 color = Color.White,
-                                fontSize = 26.sp,
+                                fontSize = MelodicScale.detailTitleSize,
                                 fontWeight = FontWeight.Bold,
-                                lineHeight = 31.sp,
+                                lineHeight = MelodicScale.detailTitleLineHeight,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -481,8 +516,14 @@ fun MelodicAlbumScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (!artistAvatarUrl.isNullOrBlank()) {
+                                            val avatarRequest = remember(artistAvatarUrl) {
+                                                ImageRequest.Builder(imageContext)
+                                                    .data(artistAvatarUrl)
+                                                    .size(96)
+                                                    .build()
+                                            }
                                             AsyncImage(
-                                                model = artistAvatarUrl,
+                                                model = avatarRequest,
                                                 contentDescription = primaryArtistName,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize(),
@@ -523,92 +564,84 @@ fun MelodicAlbumScreen(
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (isAlbumExplicit) {
-                                        ExplicitBadge(color = MelodicAlbumMuted)
+                                        MelodicExplicitBadge()
                                     }
                                 }
                             }
                         }
 
-                    // 3. Action bar: Save pill on left; Download, Shuffle and Play on right
+                    // 3. Action bar: Save, Download and Share on the left; Shuffle and Play on the right.
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 18.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // Save pill
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 if (onToggleReleaseLibrary != null && !isDeviceReleasePage) {
-                                    MelodicAlbumActionPill(
-                                        label = stringResource(if (isInLibrary) R.string.saved else R.string.save),
-                                        onClick = { onToggleReleaseLibrary(page.browseId) },
-                                        leading = {
-                                            Icon(
-                                                imageVector = if (isInLibrary) {
-                                                    Icons.Rounded.PlaylistAddCheck
-                                                } else {
-                                                    Icons.AutoMirrored.Rounded.PlaylistAdd
-                                                },
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        },
-                                    )
+                                    Box(
+                                        modifier = Modifier.size(MelodicScale.actionTouchTarget)
+                                            .clickable { onToggleReleaseLibrary(page.browseId) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isInLibrary) MelodicMenuIcons.HeartFilled else MelodicMenuIcons.HeartOutline,
+                                            contentDescription = stringResource(
+                                                if (isInLibrary) R.string.remove_from_library else R.string.add_to_library,
+                                            ),
+                                            tint = if (isInLibrary) MaterialTheme.colorScheme.primary else Color.White,
+                                            modifier = Modifier.size(MelodicScale.actionIconSize),
+                                        )
+                                    }
+                                }
+                                MelodicDownloadActionButton(
+                                    downloading = isDownloading,
+                                    downloaded = isDownloaded,
+                                    progress = downloadProgress,
+                                    onClick = {
+                                        when {
+                                            isDownloaded -> showDownloadRemovalDialog = true
+                                            songs.isNotEmpty() -> onDownloadRelease(songs)
+                                        }
+                                    },
+                                    modifier = Modifier.size(MelodicScale.actionTouchTarget),
+                                )
+                                if (canShare) {
+                                    Box(
+                                        modifier = Modifier.size(MelodicScale.actionTouchTarget).clickable(onClick = onShare),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = MelodicMenuIcons.Share,
+                                            contentDescription = stringResource(R.string.share),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(MelodicScale.actionIconSize),
+                                        )
+                                    }
                                 }
                             }
-
-                            Spacer(Modifier.weight(1f))
 
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                // Download icon only; its indicator continues to reflect collection state.
-                                IconButton(
-                                    onClick = {
-                                        when {
-                                            isDownloaded -> showDownloadRemovalDialog = true
-                                            !isDownloading && songs.isNotEmpty() -> onDownloadRelease(songs)
-                                        }
-                                    },
-                                    enabled = isDownloaded || !isDownloading && songs.isNotEmpty(),
-                                    modifier = Modifier.size(42.dp),
-                                ) {
-                                    when {
-                                        isDownloading -> CircularProgressIndicator(
-                                            progress = { downloadProgress.coerceIn(0.05f, 1f) },
-                                            modifier = Modifier.size(21.dp),
-                                            color = Color.White,
-                                            strokeWidth = 1.8.dp,
-                                        )
-                                        isDownloaded -> Icon(
-                                            imageVector = Icons.Rounded.DownloadDone,
-                                            contentDescription = stringResource(R.string.downloaded),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(23.dp),
-                                        )
-                                        else -> Icon(
-                                            imageVector = MelodicMenuIcons.Download,
-                                            contentDescription = stringResource(R.string.download),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(23.dp),
-                                        )
-                                    }
-                                }
 
                                 // Shuffle without a surface or outline.
                                 Box(
                                     modifier = Modifier
-                                        .size(42.dp)
+                                        .size(MelodicScale.actionTouchTarget)
                                         .clickable(enabled = songs.isNotEmpty()) { onShuffle(songs) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = MelodicMenuIcons.Shuffle,
                                         contentDescription = stringResource(R.string.shuffle),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp),
+                                        tint = if (activeShuffle) MaterialTheme.colorScheme.primary else Color.White,
+                                        modifier = Modifier.size(MelodicScale.actionIconSize),
                                     )
                                 }
 
@@ -617,7 +650,7 @@ fun MelodicAlbumScreen(
                                     modifier = Modifier
                                         .size(52.dp)
                                         .clip(CircleShape)
-                                        .background(MelodicAlbumPlayRed)
+                                        .background(MaterialTheme.colorScheme.primary)
                                         .clickable(enabled = songs.isNotEmpty()) {
                                             val currentTrackIsFromAlbum = currentSong?.videoId?.let { currentId ->
                                                 songs.any { it.videoId == currentId }
@@ -635,8 +668,8 @@ fun MelodicAlbumScreen(
                                                 R.string.pause
                                             } else R.string.play,
                                         ),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(28.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(MelodicScale.actionIconSize),
                                     )
                                 }
                             }
@@ -657,6 +690,8 @@ fun MelodicAlbumScreen(
                         isCurrent = isCurrent,
                         onClick = { onSongClick(songs, index) },
                         onMoreClick = { onSongLongPress(song) },
+                        downloadState = downloadActive,
+                        downloadedSongs = downloadedSongs,
                     )
                     if (index < songs.lastIndex) {
                         HorizontalDivider(
@@ -798,7 +833,7 @@ fun MelodicAlbumScreen(
             is UiState.Success -> Unit
         }
 
-        // Top Bar: Back on left; Share & More (three vertical dots) on right
+        // Top Bar: Back on left; More (three vertical dots) on right.
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -815,23 +850,11 @@ fun MelodicAlbumScreen(
                 onClick = onBack,
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (canShare) {
-                    MelodicTopCircleButton(
-                        icon = Icons.Rounded.Share,
-                        contentDescription = stringResource(R.string.share),
-                        onClick = onShare,
-                    )
-                }
-                MelodicTopCircleButton(
-                    icon = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.more),
-                    onClick = { onMoreOptions(songs) },
-                )
-            }
+            MelodicTopCircleButton(
+                icon = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.more),
+                onClick = { onMoreOptions(songs) },
+            )
         }
     }
 }
@@ -861,48 +884,16 @@ private fun MelodicTopCircleButton(
 }
 
 @Composable
-private fun MelodicAlbumActionPill(
-    label: String,
-    onClick: () -> Unit,
-    leading: @Composable () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .height(38.dp)
-            .clip(CircleShape)
-            .background(MelodicAlbumPillSurface)
-            .border(0.8.dp, MelodicAlbumBorder, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        leading()
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-@Composable
 private fun MelodicAlbumTrackRow(
     trackNumber: Int,
     song: Song,
     isCurrent: Boolean,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
+    downloadState: Map<String, DownloadState>,
+    downloadedSongs: Map<String, String>,
 ) {
-    val subtitleText = remember(song.artist, song.durationText) {
-        listOfNotNull(
-            song.artist.takeIf { it.isNotBlank() },
-            song.durationText?.takeIf { it.isNotBlank() },
-        ).joinToString(" • ")
-    }
+    val subtitleText = remember(song.artist) { song.artist }
 
     Row(
         modifier = Modifier
@@ -911,15 +902,16 @@ private fun MelodicAlbumTrackRow(
                 onClick = onClick,
                 onLongClick = onMoreClick,
             )
-            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 20.dp, end = 8.dp, top = MelodicScale.numberedTrackRowVerticalPadding, bottom = MelodicScale.numberedTrackRowVerticalPadding)
+            .heightIn(min = MelodicScale.numberedTrackRowMinHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = trackNumber.toString(),
-            color = if (isCurrent) MelodicAlbumPlayRed else MelodicAlbumMuted,
+            color = if (isCurrent) MaterialTheme.colorScheme.primary else MelodicAlbumMuted,
             fontSize = 14.sp,
             fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.width(28.dp),
+            modifier = Modifier.width(MelodicScale.trackNumberColumnWidth),
         )
 
         Column(
@@ -927,26 +919,30 @@ private fun MelodicAlbumTrackRow(
         ) {
             Text(
                 text = song.title,
-                color = if (isCurrent) MelodicAlbumPlayRed else Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.White,
+                fontSize = MelodicScale.songTitleSize,
+                lineHeight = MelodicScale.songTitleLineHeight,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitleText.isNotBlank() || song.isExplicit == true) {
+            val downloadStatus = melodicDownloadStatus(song.videoId, downloadState, downloadedSongs)
+            if (subtitleText.isNotBlank() || song.isExplicit == true || downloadStatus != MelodicDownloadStatus.NONE) {
                 Spacer(Modifier.height(2.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                    MelodicTrackDownloadBadge(song.videoId, downloadState, downloadedSongs)
                     if (song.isExplicit == true) {
-                        ExplicitBadge(color = MelodicAlbumMuted)
+                        MelodicExplicitBadge()
                     }
                     if (subtitleText.isNotBlank()) {
                         Text(
                             text = subtitleText,
-                            color = MelodicAlbumMuted,
-                            fontSize = 12.sp,
+                            color = MelodicScale.songSubtitleColor,
+                            fontSize = MelodicScale.songSubtitleSize,
+                            lineHeight = MelodicScale.songSubtitleLineHeight,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -987,7 +983,7 @@ private fun MelodicAlbumSectionHeader(
         Text(
             text = title,
             color = Color.White,
-            fontSize = 20.sp,
+            fontSize = MelodicScale.sectionTitleSize,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1000,9 +996,10 @@ private fun MelodicAlbumSectionHeader(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
+                    .height(MelodicScale.secondaryPillHeight)
                     .clip(CircleShape)
                     .clickable(onClick = onActionClick)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp),
             )
         }
     }
@@ -1035,8 +1032,8 @@ private fun MelodicAlbumReleaseCard(
         Text(
             text = item.title,
             color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = MelodicScale.cardTitleSize,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
@@ -1046,7 +1043,7 @@ private fun MelodicAlbumReleaseCard(
             Text(
                 text = year,
                 color = MelodicAlbumMuted,
-                fontSize = 12.sp,
+                fontSize = MelodicScale.cardSubtitleSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -1079,8 +1076,8 @@ private fun MelodicSimilarArtistCard(
         Text(
             text = item.title,
             color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = MelodicScale.cardTitleSize,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

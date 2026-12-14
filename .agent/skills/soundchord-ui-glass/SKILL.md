@@ -7,6 +7,30 @@ description: Estética Apple Music/iOS, modo Liquid Glass, menús esmerilados, a
 
 Reglas y patrones visuales obligatorios para el desarrollo y diseño de cualquier pantalla, modal, menú contextual, alerta o acción dentro de SoundChord.
 
+## Escala Universal y Tokenización Visual (Melodic Dark)
+
+Regla obligatoria para toda pantalla Melodic Dark: reutilizar `MelodicScale` (`sharedUi/.../ui/melodic/MelodicScale.kt`) y mantener Inicio, Buscar, Artista, Álbum y Playlist en la misma escala. Esta sección aplica solo a Melodic Dark; no ajustar `LIQUID_GLASS` por estos valores.
+
+- **Tipografía:** título de detalle (Álbum/Playlist) `24.sp` Bold, `lineHeight = 28.sp`, máximo 2 líneas; encabezados de sección `20.sp` Bold; título de canción `16.sp` Medium/SemiBold, `lineHeight = 20.sp`, una línea con ellipsis; subtítulo de artista `14.sp` Normal, `lineHeight = 18.sp`, `Color.White.copy(alpha = 0.65f)`, una línea; título de tarjeta en carrusel `14.sp` SemiBold y subtítulo `12.sp` Normal.
+- **Filas de canciones con miniatura (Inicio, Playlist, Artista y Buscar):** portada cuadrada `48.dp`, `RoundedCornerShape(8.dp)`, `6.dp` de padding vertical y altura total uniforme de aproximadamente `60.dp`.
+- **Filas numeradas de Álbum:** altura uniforme de aproximadamente `56.dp`–`60.dp`, columna de número `28.dp` y `6.dp` de padding vertical.
+- **Píldoras secundarias:** altura `36.dp`, texto `13.sp` Medium. La píldora Guardado en detalle mide `40.dp`.
+- **Píldora «Más» de encabezado (Inicio y Artista):** reutilizar `MelodicSectionMorePill`, altura exacta `30.dp`, `CircleShape`, padding horizontal `12.dp` y vertical `0.dp`, contenido en `Alignment.Center`; texto `12.sp`–`13.sp` Medium centrado y sin `includeFontPadding` adicional.
+- **Acciones de detalle (Álbum/Playlist):** Guardado `40.dp`; Descargar y Shuffle con icono `24.dp` en área táctil `40.dp`; Play circular rojo de `52.dp`.
+- **Carátula principal del detalle (Álbum/Playlist):** `240.dp` cuadrada con `RoundedCornerShape(12.dp)`.
+- **Hero de Artista en Melodic Dark:** usar una altura de `350.dp`, `ContentScale.Crop` con `BiasAlignment(0f, -0.25f)` y un degradado superior transparente hasta el `60%`; oscurecer gradualmente solo el `40%` inferior para mantener visible el rostro y legibles el título y los controles.
+- **Badge explícito en Melodic Dark:** reutilizar `MelodicExplicitBadge` en filas de Artista, Álbum, Playlist, Inicio y Buscar. Medidas `16.dp × 14.dp`, `RoundedCornerShape(3.dp)`, fondo `Color.White.copy(alpha = 0.72f)` y letra `E` oscura (`#0D0D0D`), `9.sp` Bold. No crear variantes locales por pantalla. Esta regla no modifica los badges de otros temas.
+- **Área segura superior:** cabeceras y controles fijados deben aplicar `statusBarsPadding()` y el contenido desplazable debe mantener su inset; al desplazarse nunca deben quedar bajo la status bar.
+- **Icono estándar de Descargar en Melodic Dark:** usar el vector de trazo de `ic_melodic_download` (círculo `M22 12...` con flecha hacia abajo `M16 12.5...`) en controles de Playlist/Álbum, menús Mochy y accesos rápidos del reproductor. Mantener los estados de progreso y descarga completada con sus indicadores específicos; no sustituir iconos de Liquid Glass ni pantallas de otros temas.
+- **Estado visual de descarga en detalles Melodic Dark:** reutilizar `MelodicDownloadActionButton` y `MelodicTrackDownloadBadge` en Álbum y Playlist, conectados a `Downloads.active`, `Downloads.requested`, `Downloads.collections` y `Downloads.saved`. Mostrar anillo/progreso y animar la flecha durante la descarga; identificar pistas en cola, activas y guardadas sin reservar espacio cuando no hay estado.
+- **Badge de descarga por canción:** en todas las filas de canción de Inicio, Buscar, Artista, Álbum y Playlist, ubicar el indicador en la segunda línea antes del badge `E` y del nombre del artista (sin ocupar espacio si no hay estado). Usar `MelodicTrackStatusBadge`, diámetro `12.dp`, anillo de progreso `1.5.dp` y separación horizontal de `4.dp`–`5.dp`.
+- **Color de acento dinámico:** toda acción activa de Melodic Dark (Shuffle activo, botón Play, descarga completada/en progreso, badge descargado e iconos/píldoras de acción resaltados) debe usar `MaterialTheme.colorScheme.primary`, nunca un rojo hardcodeado. Los iconos dentro de superficies rellenas de acento usan `MaterialTheme.colorScheme.onPrimary` para mantener contraste incluso con acentos claros. Esta regla no cambia Liquid Glass.
+- **Icono estándar de Compartir en Melodic Dark:** usar el vector lineal `MelodicMenuIcons.Share` / `MelodicNowPlayingIcons.Share` (nodo de compartir superior `M8 7...` y bandeja `M8 11...`) en cabeceras, pantallas, botones del reproductor y hojas Mochy. Mantener intactos los iconos de Liquid Glass.
+- **Barra de acciones de Álbum Melodic Dark:** la barra superior muestra Atrás a la izquierda y solo Más a la derecha. En la fila principal, el grupo izquierdo contiene Corazón (SVG `M2 8.69444...`; contorno blanco sin guardar y relleno `MaterialTheme.colorScheme.primary` al guardar), Descargar animado y Compartir conectado a la hoja de compartir; a la derecha quedan Shuffle y Play/Pausa. Liquid Glass conserva su barra y acciones propias.
+- **Fondo superior de Playlist Melodic Dark:** no renderizar `PageBackground`, portada/collage duplicado ni copia desenfocada detrás de la lista. El fondo dinámico debe empezar en `y = 0.dp`, por detrás de la status bar, con el color dominante de la carátula; mantener ese mismo tono en el borde de overscroll y desvanecerlo a `#0D0D0D` antes de las canciones. Aplicar `statusBarsPadding()` al contenido desplazable, nunca al fondo.
+
+No variar estos tokens por pantalla. Si un componente compartido necesita otro tamaño por su función (p. ej. portada de carrusel o avatar), no tratarlo como fila de canción.
+
 ---
 
 ## 0. Arquitectura Visual Dual v1.4 (`EDITORIAL_MINIMAL` vs `LIQUID_GLASS`)

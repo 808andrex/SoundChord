@@ -657,6 +657,7 @@
     <string name="scrobbling_paused_footer">Last.fm y ListenBrainz están pausados en esta versión y volverán más adelante. Las conexiones existentes seguirán guardadas.</string>
     <string name="search_this_folder">Buscar en esta carpeta</string>
     <string name="search_this_list">Buscar en esta lista</string>
+    <string name="search_in_playlist">Buscar en la playlist</string>
     <string name="second_button">Segundo botón</string>
     <string name="share">Compartir</string>
     <string name="share_album_title">Compartir álbum</string>
@@ -1276,6 +1277,8 @@
     <string name="sort_songs">Ordenar canciones</string>
 
     <string name="sort_default">Orden predeterminado</string>
+    <string name="sort_by">Clasificar por</string>
+    <string name="playlist_classify">Clasificar</string>
 
     <string name="unsubscribe">Cancelar suscripción</string>
 

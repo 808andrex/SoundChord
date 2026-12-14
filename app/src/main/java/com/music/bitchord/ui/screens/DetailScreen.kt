@@ -19,6 +19,7 @@ import com.music.bitchord.R
 import com.soundchord.features.editorial.data.AlbumRelatedRepository
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.Canvas
@@ -87,11 +89,14 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -125,12 +130,18 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -143,6 +154,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
@@ -188,17 +200,26 @@ import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.SongSort
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.UserPlaylist
 import com.music.bitchord.data.model.SubscriptionState
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.QueueShuffle
+import com.music.bitchord.ui.melodic.MelodicShareLinkSheet
+import com.music.bitchord.ui.melodic.MelodicDownloadActionButton
+import com.music.bitchord.ui.melodic.MelodicTrackDownloadBadge
+import com.music.bitchord.ui.melodic.MelodicDownloadStatus
+import com.music.bitchord.ui.melodic.melodicDownloadStatus
 import com.music.bitchord.download.DownloadState
 import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.DownloadedBadge
 import com.music.bitchord.ui.components.ExplicitSongTitle
+import com.music.bitchord.ui.melodic.MelodicExplicitBadge
+import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
@@ -219,10 +240,12 @@ import com.music.bitchord.ui.components.trackColumnWidth
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.CanvasContentMode
+import com.music.bitchord.ui.melodic.MelodicScale
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.TransformOrigin
@@ -252,7 +275,6 @@ private const val SLEEVE_MAX_HEIGHT = 0.5f
 private val SLEEVE_SHAPE = RoundedCornerShape(12.dp)
 private val SLEEVE_SHADOW = 18.dp
 private val MELODIC_PLAYLIST_BLACK = Color(0xFF0D0D0D)
-private val MELODIC_PLAYLIST_RED = Color(0xFFE52421)
 
 /**
  * The tallest a full-bleed sleeve may be, as a fraction of the page's height.
@@ -430,6 +452,9 @@ fun DetailScreen(
     onAddSongs: (() -> Unit)? = null,
     /** True strictly for playlists created by the user; false for external playlists saved in library. */
     isEditableUserPlaylist: Boolean = false,
+    editablePlaylist: UserPlaylist? = null,
+    onEditPlaylist: ((UserPlaylist) -> Unit)? = null,
+    onReorderPlaylist: ((UserPlaylist) -> Unit)? = null,
     /**
      * Subscribes to this artist's channel, or unsubscribes —
      * [DetailPage.subscription] says which way round. The artist page's answer
@@ -478,6 +503,9 @@ fun DetailScreen(
     playlistOwnerAvatarUrl: String? = null,
 ) {
     val context = LocalContext.current
+    val shuffleEnabled by QueueShuffle.enabled.collectAsStateWithLifecycle()
+    val melodicDownloadActive by Downloads.active.collectAsStateWithLifecycle()
+    val melodicDownloadedSongs by Downloads.saved.collectAsStateWithLifecycle()
     val rawSongs = (page.songs as? UiState.Success)?.data.orEmpty()
     val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
     val motionStoreMap by com.music.bitchord.data.canvas.PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
@@ -602,6 +630,21 @@ fun DetailScreen(
         imageUrl = appleArt?.heroUrl ?: effectiveThumbnailUrl,
         keyColors = appleArt?.keyColors(),
     )
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val isMelodicDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        (isArtist || page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST)
+    val isMelodicPlaylist = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK && page.type == BrowseType.PLAYLIST
+    var resolvedPlaylistCreatorAvatar by remember(page.browseId, page.creatorThumbnailUrl) {
+        mutableStateOf(page.creatorThumbnailUrl)
+    }
+    LaunchedEffect(isMelodicPlaylist, page.browseId, page.creatorBrowseId, page.creatorThumbnailUrl) {
+        resolvedPlaylistCreatorAvatar = page.creatorThumbnailUrl
+        val channelId = page.creatorBrowseId?.takeIf { it.startsWith("UC") }
+        if (isMelodicPlaylist && resolvedPlaylistCreatorAvatar.isNullOrBlank() && channelId != null) {
+            resolvedPlaylistCreatorAvatar = YtMusicRepository.artistThumbnail(channelId).getOrNull()
+        }
+    }
 
     // Narrowing the running order in place — the release equivalent of the
     // filter box on the Local Music tab, and the one thing a long track list
@@ -610,15 +653,77 @@ fun DetailScreen(
     // on an album that was closed and reopened would be a page that appears to
     // have lost most of its tracks.
     var query by rememberSaveable(page.browseId) { mutableStateOf("") }
+    var melodicPlaylistSearchRevealed by rememberSaveable(page.browseId) { mutableStateOf(false) }
+    var melodicPlaylistSearchFocused by remember(page.browseId) { mutableStateOf(false) }
+    var melodicPlaylistSearchModeActive by rememberSaveable(page.browseId) { mutableStateOf(false) }
+    val playlistPullDistancePx = remember(page.browseId) { floatArrayOf(0f) }
+    val playlistSearchRevealThresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
     // Whether the field still owes the keyboard an appearance. Held here rather
     // than in the field, which is a row in a lazy list: scrolled out of sight it
     // is disposed, and a field that asks for focus every time it is composed
     // would throw the keyboard back up each time it scrolled into view.
     var focusSearch by remember(page.browseId) { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val closeSearch = { onSearchingChange(false) }
+    val closeMelodicPlaylistSearch = {
+        query = ""
+        focusSearch = false
+        melodicPlaylistSearchFocused = false
+        melodicPlaylistSearchModeActive = false
+        melodicPlaylistSearchRevealed = false
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        onSearchingChange(false)
+    }
+    val isMelodicPlaylistSearchActive = isMelodicPlaylist &&
+        (searching || query.isNotBlank() || melodicPlaylistSearchModeActive)
+    val showMelodicPlaylistSearch = isMelodicPlaylist &&
+        (melodicPlaylistSearchRevealed || searching || query.isNotBlank() || melodicPlaylistSearchFocused || melodicPlaylistSearchModeActive)
+    val playlistSearchNestedScroll = remember(listState, isMelodicPlaylist, playlistSearchRevealThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f) {
+                    playlistPullDistancePx[0] = 0f
+                    if (query.isBlank() && !melodicPlaylistSearchFocused && !melodicPlaylistSearchModeActive) {
+                        melodicPlaylistSearchRevealed = false
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (
+                    isMelodicPlaylist &&
+                    source == NestedScrollSource.UserInput &&
+                    available.y > 0f &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    playlistPullDistancePx[0] += available.y
+                    if (playlistPullDistancePx[0] >= playlistSearchRevealThresholdPx) {
+                        melodicPlaylistSearchRevealed = true
+                    }
+                } else if (available.y <= 0f) {
+                    playlistPullDistancePx[0] = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                playlistPullDistancePx[0] = 0f
+                return Velocity.Zero
+            }
+        }
+    }
     // Back closes the search first — this handler is registered after the one
     // that pops the page, so it is the one that answers while it's enabled.
-    BackHandler(enabled = searching) { closeSearch() }
+    BackHandler(enabled = searching || (isMelodicPlaylist && melodicPlaylistSearchModeActive)) {
+        if (isMelodicPlaylist) closeMelodicPlaylistSearch() else closeSearch()
+    }
+    BackHandler(
+        enabled = isMelodicPlaylist && melodicPlaylistSearchRevealed && !searching && !melodicPlaylistSearchFocused,
+    ) { closeMelodicPlaylistSearch() }
 
     // Each surviving row still knows where it sat in the full running order, so
     // an album's track numbers stay the album's rather than becoming positions
@@ -712,15 +817,20 @@ fun DetailScreen(
     LaunchedEffect(searching) {
         if (searching) {
             focusSearch = true
-            listState.animateScrollToItem(SEARCH_ITEM_INDEX, -searchStop)
+            if (isMelodicPlaylist) {
+                melodicPlaylistSearchModeActive = true
+                melodicPlaylistSearchRevealed = true
+            } else {
+                listState.animateScrollToItem(SEARCH_ITEM_INDEX, -searchStop)
+            }
         } else {
             query = ""
+            if (isMelodicPlaylist && !melodicPlaylistSearchFocused && !melodicPlaylistSearchModeActive) {
+                melodicPlaylistSearchRevealed = false
+            }
         }
     }
 
-    val visualConfig = LocalSoundChordVisualConfig.current
-    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
-    val isMelodicPlaylist = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK && page.type == BrowseType.PLAYLIST
     val latestOnSongClick by rememberUpdatedState(onSongClick)
     val latestOnSongLongPress by rememberUpdatedState(onSongLongPress)
     val latestOnSongSwipe by rememberUpdatedState(onSongSwipe)
@@ -771,7 +881,7 @@ fun DetailScreen(
                 val sleeveSize = (maxWidth * SLEEVE_FRACTION).coerceAtMost(maxHeight * SLEEVE_MAX_HEIGHT)
                 val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
-                val usesTopAnchoredOverscroll = isArtist ||
+                val usesTopAnchoredOverscroll = isArtist || isMelodicPlaylist ||
                     isLiquidGlassReleaseHero ||
                     (fullBleedSleeve && folder == null && hasHeaderArtwork)
                 val listOverscroll = if (usesTopAnchoredOverscroll) {
@@ -783,32 +893,66 @@ fun DetailScreen(
                     { (listOverscroll as? PullDownOverscrollEffect)?.pullDownPx ?: 0f }
                 }
 
-                if (isArtist || isMelodicPlaylist) {
+                if (isArtist) {
                     PageBackground(
                         page = page,
                         palette = palette,
                         canvas = canvas,
-                        artHeight = if (isMelodicPlaylist) sleeveSize * 1.15f else artHeight,
+                        artHeight = artHeight,
                         listState = listState,
                         heroUrl = appleArt?.heroUrl,
                         pull = pullProvider,
                         isNavigationTransitioning = isNavigationTransitioning,
-                        melodicDark = isMelodicPlaylist,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
 
-                if (reorder != null && !isCuratedPlaylist) {
+                if (isMelodicPlaylist && songsLoading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ThreeDotsLoadingIndicator()
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MelodicTopAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack)
+                        MelodicTopAction(Icons.Rounded.MoreVert, stringResource(R.string.more)) {
+                            latestOnSectionItemLongPress?.invoke(
+                                ShelfItem(page.title, page.subtitle, effectiveThumbnailUrl, null, page.browseId),
+                            )
+                        }
+                    }
+                } else if (reorder != null && !isCuratedPlaylist) {
                     reorder(palette)
                 } else LazyColumn(
                     state = listState,
-                    overscrollEffect = listOverscroll,
-                    modifier = Modifier.fillMaxSize(),
+                    overscrollEffect = if (isMelodicDetail) null else listOverscroll,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (isMelodicPlaylist) Modifier.nestedScroll(playlistSearchNestedScroll) else Modifier),
                     contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
                 ) {
             item(key = "header", contentType = "header") {
                 if (isMelodicPlaylist) {
-                    MelodicPlaylistHeader(
+                    if (isMelodicPlaylistSearchActive) {
+                        MelodicPlaylistSearchToolbar(
+                            palette = palette,
+                            query = query,
+                            onQueryChange = {
+                                query = it
+                                if (it.isNotBlank()) melodicPlaylistSearchModeActive = true
+                            },
+                            onBack = closeMelodicPlaylistSearch,
+                            onMore = { latestOnSectionItemLongPress?.invoke(ShelfItem(page.title, page.subtitle, effectiveThumbnailUrl, null, page.browseId)) },
+                            onFocusChanged = { focused ->
+                                melodicPlaylistSearchFocused = focused
+                                if (focused) melodicPlaylistSearchModeActive = true
+                            },
+                            autoFocusSearch = focusSearch,
+                            onAutoFocusConsumed = { focusSearch = false },
+                        )
+                    } else MelodicPlaylistHeader(
                         page = page,
                         songs = songs,
                         coverUrl = effectiveThumbnailUrl,
@@ -824,19 +968,39 @@ fun DetailScreen(
                         ownerAvatarUrl = if (isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:")) {
                             playlistOwnerAvatarUrl
                         } else {
-                            page.creatorThumbnailUrl
+                            resolvedPlaylistCreatorAvatar
                         },
                         isUserCreated = isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:"),
                         onBack = onBack,
-                        onShare = { sharePlaylist(context, page) },
                         onMore = { latestOnSectionItemLongPress?.invoke(ShelfItem(page.title, page.subtitle, effectiveThumbnailUrl, null, page.browseId)) },
                         onToggleLibrary = onToggleLibrary,
+                        onEditPlaylist = editablePlaylist?.takeIf { onEditPlaylist != null }?.let { playlist ->
+                            { onEditPlaylist?.invoke(playlist) }
+                        },
+                        onReorderPlaylist = editablePlaylist?.takeIf { onReorderPlaylist != null }?.let { playlist ->
+                            { onReorderPlaylist?.invoke(playlist) }
+                        },
                         onDownload = { onDownloadRelease?.invoke(songs, DownloadTarget(page.browseId, page.title, page.subtitle, effectiveThumbnailUrl, true, page.continuation != null)) },
+                        searchVisible = showMelodicPlaylistSearch,
+                        searchQuery = query,
+                        onSearchQueryChange = { query = it },
+                        onSearchFocusChanged = { focused ->
+                            melodicPlaylistSearchFocused = focused
+                            if (focused) {
+                                melodicPlaylistSearchModeActive = true
+                                focusSearch = true
+                                melodicPlaylistSearchRevealed = true
+                            }
+                        },
+                        autoFocusSearch = focusSearch,
+                        onAutoFocusConsumed = { focusSearch = false },
+                        onCloseSearch = closeMelodicPlaylistSearch,
                         onShuffle = { onShuffle(songs) },
+                        shuffleEnabled = shuffleEnabled,
+                        songSort = effectiveSongSort,
+                        onSongSortChange = { AppSettings.setDetailSongSort(page.browseId, it) },
                         onPlay = { onPlay(songs) },
                         isInLibrary = page.library?.saved == true || page.isEditableUserPlaylist,
-                        isDownloading = false,
-                        isDownloaded = false,
                     )
                 } else if (isArtist) {
                     ArtistHeader(page = page, palette = palette, artHeight = artHeight, appleArt = appleArt, signature = signature)
@@ -883,7 +1047,7 @@ fun DetailScreen(
                 }
             }
 
-            if (searching) {
+            if (searching && !isMelodicPlaylist) {
                 item(key = "search", contentType = "search") {
                     Box(Modifier.secondaryExitFade(100)) {
                         DetailSearchField(
@@ -902,15 +1066,23 @@ fun DetailScreen(
             val description = page.description
 
             if (isMelodicPlaylist && (page.songs as? UiState.Success) != null) {
+                if (matches.isEmpty() && songs.isNotEmpty()) {
+                    item(key = "melodic-playlist-no-matches", contentType = "message") {
+                        MessageState(stringResource(R.string.nothing_matches, query))
+                    }
+                }
                 itemsIndexed(
-                    items = songs,
-                    key = { index, song -> "melodic-playlist-${page.browseId}-$index-${song.videoId}" },
+                    items = matches,
+                    key = { _, entry -> "melodic-playlist-${page.browseId}-${entry.index}-${entry.value.videoId}" },
                     contentType = { _, _ -> "melodic_playlist_track" },
-                ) { index, song ->
+                ) { position, entry ->
+                    val song = entry.value
                     MelodicPlaylistTrackRow(
                         song = song,
-                        onClick = { latestOnSongClick(songs, index) },
+                        onClick = { latestOnSongClick(latestQueue, position) },
                         onLongClick = { latestOnSongLongPress(song) },
+                        downloadState = melodicDownloadActive,
+                        downloadedSongs = melodicDownloadedSongs,
                     )
                 }
             }
@@ -1062,7 +1234,7 @@ fun DetailScreen(
                             }
                         }
                     }
-                } else {
+                } else if (!isMelodicPlaylist) {
                     val numbered = page.type == BrowseType.ALBUM
                     val isCurrentRow = playingRowMatcher(matches.map { it.value }, currentSong)
                     if (matches.isEmpty() && state.data.isNotEmpty()) {
@@ -1236,7 +1408,7 @@ fun DetailScreen(
             if (isArtist) aboutItem()
 
             // Recommended related playlists ("You might also like" / "También te puede gustar")
-            if (page.type == BrowseType.PLAYLIST && page.relatedPlaylists.isNotEmpty()) {
+            if (!isMelodicPlaylistSearchActive && page.type == BrowseType.PLAYLIST && page.relatedPlaylists.isNotEmpty()) {
                 item(key = "related-playlists", contentType = "carousel") {
                     Column(
                         modifier = Modifier
@@ -1280,7 +1452,7 @@ fun DetailScreen(
                 }
             }
 
-            if (isMelodicPlaylist) {
+            if (isMelodicPlaylist && !isMelodicPlaylistSearchActive) {
                 val similarArtists = page.albumRelated.similarArtists
                 if (similarArtists.isNotEmpty()) {
                     item(key = "melodic-similar-artists", contentType = "carousel") {
@@ -2336,6 +2508,7 @@ private fun ReleaseHeader(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun MelodicPlaylistHeader(
     page: DetailPage,
     songs: List<Song>,
@@ -2345,18 +2518,71 @@ private fun MelodicPlaylistHeader(
     ownerAvatarUrl: String?,
     isUserCreated: Boolean,
     onBack: () -> Unit,
-    onShare: () -> Unit,
     onMore: () -> Unit,
     onToggleLibrary: (() -> Unit)?,
+    onEditPlaylist: (() -> Unit)?,
+    onReorderPlaylist: (() -> Unit)?,
     onDownload: () -> Unit,
+    searchVisible: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchFocusChanged: (Boolean) -> Unit,
+    autoFocusSearch: Boolean,
+    onAutoFocusConsumed: () -> Unit,
+    onCloseSearch: () -> Unit,
     onShuffle: () -> Unit,
+    shuffleEnabled: Boolean,
+    songSort: SongSort,
+    onSongSortChange: (SongSort) -> Unit,
     onPlay: () -> Unit,
     isInLibrary: Boolean,
-    isDownloading: Boolean,
-    isDownloaded: Boolean,
 ) {
+    var showSortSheet by remember(page.browseId) { mutableStateOf(false) }
+    var showShareSheet by remember(page.browseId) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val downloadActive by Downloads.active.collectAsStateWithLifecycle()
+    val downloadRequested by Downloads.requested.collectAsStateWithLifecycle()
+    val activeCollectionDownloads by Downloads.collectionDownloadsInProgress.collectAsStateWithLifecycle()
+    val downloadedSongs by Downloads.saved.collectAsStateWithLifecycle()
+    val downloadedCollections by Downloads.collections.collectAsStateWithLifecycle()
+    val collectionRecordId = Downloads.recordIdOf(page.browseId) ?: page.browseId
+    val requestedIds = downloadRequested[page.browseId] ?: downloadRequested[collectionRecordId].orEmpty()
+    val downloadProgress = if (requestedIds.isEmpty()) null else requestedIds.sumOf { id ->
+        when (val state = downloadActive[id]) {
+            is DownloadState.Running -> state.fraction.toDouble()
+            else -> if (id in downloadedSongs) 1.0 else 0.0
+        }
+    }.toFloat() / requestedIds.size
+    val isDownloading = page.browseId in activeCollectionDownloads || collectionRecordId in activeCollectionDownloads ||
+        requestedIds.mapNotNull(downloadActive::get).any { it is DownloadState.Queued || it is DownloadState.Running }
+    val downloadedCollection = downloadedCollections[page.browseId] ?: downloadedCollections[collectionRecordId]
+    val isDownloaded = page.continuation == null && (
+        downloadedCollection?.videoIds?.takeIf { it.isNotEmpty() }?.all { it in downloadedSongs }
+            ?: (songs.isNotEmpty() && songs.all { it.videoId in downloadedSongs })
+        )
+    val creatorPlatformIcon = when {
+        isUserCreated -> null
+        page.browseId.contains("apple", ignoreCase = true) ||
+            ownerName.contains("Apple Music", ignoreCase = true) ||
+            page.subtitle.contains("Apple Music", ignoreCase = true) ->
+            R.drawable.ic_platform_apple_music
+        page.browseId.contains("spotify", ignoreCase = true) ||
+            ownerName.equals("Spotify", ignoreCase = true) ||
+            page.subtitle.contains("Spotify", ignoreCase = true) ->
+            R.drawable.ic_platform_spotify
+        page.browseId.startsWith("VL") || page.browseId.startsWith("PL") || page.browseId.startsWith("RD") ||
+            page.creatorBrowseId?.startsWith("UC") == true || !page.browseId.startsWith("local:") ->
+            R.drawable.ic_platform_youtube_music
+        else -> null
+    }
+    var creatorAvatarFailed by remember(page.browseId, ownerAvatarUrl) { mutableStateOf(false) }
     val metadata = page.headerLines(songs.size, songs.playtime()).second
     val dominant = lerp(palette.background, palette.accent, 0.54f).copy(alpha = 0.94f)
+    val searchRevealHeight by animateDpAsState(
+        targetValue = if (searchVisible) 46.dp else 0.dp,
+        animationSpec = tween(220),
+        label = "melodic_playlist_search_reveal",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2377,18 +2603,31 @@ private fun MelodicPlaylistHeader(
         ) {
             MelodicTopAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!page.browseId.startsWith("local:")) {
-                    MelodicTopAction(Icons.Rounded.Share, stringResource(R.string.share), onShare)
-                }
                 MelodicTopAction(Icons.Rounded.MoreVert, stringResource(R.string.more), onMore)
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(searchRevealHeight).clipToBounds(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (searchRevealHeight > 0.dp) {
+                MelodicPlaylistSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    onFocusChanged = onSearchFocusChanged,
+                    autoFocus = autoFocusSearch,
+                    onAutoFocusConsumed = onAutoFocusConsumed,
+                    onClose = onCloseSearch,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 20.dp, end = 20.dp).height(38.dp),
+                )
             }
         }
         Box(
             Modifier
                 .padding(top = 14.dp)
-                .size(250.dp)
-                .shadow(18.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
+                .size(MelodicScale.detailArtworkSize)
+                .shadow(18.dp, MelodicScale.detailArtworkShape)
+                .clip(MelodicScale.detailArtworkShape)
                 .background(Color(0xFF202024)),
         ) {
             if (coverUrl != null) AsyncImage(
@@ -2400,38 +2639,46 @@ private fun MelodicPlaylistHeader(
         }
         Text(
             text = page.title,
-            modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 22.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp),
             color = Color.White,
-            fontSize = 29.sp,
-            lineHeight = 34.sp,
+            fontSize = MelodicScale.detailTitleSize,
+            lineHeight = MelodicScale.detailTitleLineHeight,
             fontWeight = FontWeight.Bold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF29292E)),
+                Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF29292E)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!ownerAvatarUrl.isNullOrBlank()) {
+                if (!ownerAvatarUrl.isNullOrBlank() && !creatorAvatarFailed) {
                     AsyncImage(
                         model = ownerAvatarUrl,
                         contentDescription = ownerName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                        onState = { creatorAvatarFailed = it is AsyncImagePainter.State.Error },
+                    )
+                } else if (creatorPlatformIcon != null) {
+                    Image(
+                        painter = painterResource(creatorPlatformIcon),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Icon(Icons.Rounded.Person, contentDescription = null, tint = Color(0xFFB0B0B7), modifier = Modifier.size(17.dp))
+                    Icon(Icons.Rounded.Person, contentDescription = null, tint = Color(0xFFB0B0B7), modifier = Modifier.size(13.dp))
                 }
             }
             Text(
                 text = ownerName,
                 color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 9.dp).weight(1f),
@@ -2440,53 +2687,214 @@ private fun MelodicPlaylistHeader(
         if (metadata.isNotBlank()) {
             Text(
                 text = metadata,
-                color = Color(0xFFB0B0B7),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                color = MelodicScale.songSubtitleColor,
+                fontSize = MelodicScale.songSubtitleSize,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (!isUserCreated) {
-                Text(
-                    text = stringResource(if (isInLibrary) R.string.saved else R.string.save),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color(0xFF202024))
-                        .clickable(enabled = onToggleLibrary != null) { onToggleLibrary?.invoke() }
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!isUserCreated && !page.browseId.startsWith("local:")) {
+                    Box(
+                        modifier = Modifier.size(MelodicScale.actionTouchTarget).clickable { onToggleLibrary?.invoke() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isInLibrary) {
+                                com.music.bitchord.ui.melodic.MelodicMenuIcons.HeartFilled
+                            } else {
+                                com.music.bitchord.ui.melodic.MelodicMenuIcons.HeartOutline
+                            },
+                            contentDescription = stringResource(
+                                if (isInLibrary) R.string.remove_from_library else R.string.add_to_library,
+                            ),
+                            tint = if (isInLibrary) MaterialTheme.colorScheme.primary else Color.White,
+                            modifier = Modifier.size(MelodicScale.actionIconSize),
+                        )
+                    }
+                }
+                MelodicDownloadActionButton(
+                    downloading = isDownloading,
+                    downloaded = isDownloaded,
+                    progress = downloadProgress,
+                    onClick = { if (!isDownloaded) onDownload() },
+                    modifier = Modifier.size(MelodicScale.actionTouchTarget),
                 )
+                if (!page.browseId.startsWith("local:")) MelodicPlaylistVectorAction(com.music.bitchord.ui.melodic.MelodicMenuIcons.Share, stringResource(R.string.share)) { showShareSheet = true }
             }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onDownload, enabled = !isDownloading && !isDownloaded) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_melodic_download),
-                    contentDescription = stringResource(R.string.download),
-                    tint = Color.White,
-                )
-            }
-            IconButton(onClick = onShuffle) {
-                Icon(painterResource(R.drawable.ic_melodic_shuffle), stringResource(R.string.shuffle), tint = Color.White)
-            }
-            Box(
-                Modifier.size(58.dp).clip(CircleShape).background(MELODIC_PLAYLIST_RED).clickable(onClick = onPlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_melodic_play_outline),
-                    contentDescription = stringResource(R.string.play),
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(MelodicScale.actionTouchTarget).clickable(onClick = onShuffle), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_melodic_shuffle), stringResource(R.string.shuffle), tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(MelodicScale.actionIconSize))
+                }
+                Box(Modifier.size(MelodicScale.detailPlayButtonSize).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clickable(onClick = onPlay), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_melodic_play_outline), stringResource(R.string.play), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(MelodicScale.actionIconSize))
+                }
             }
         }
+        if (isUserCreated) {
+            LazyRow(Modifier.fillMaxWidth().padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                onEditPlaylist?.let { item { MelodicActionPill(SfIcons.Pencil, stringResource(R.string.edit_playlist), it) } }
+                onReorderPlaylist?.let { item { MelodicActionPill(SfIcons.Reorder, stringResource(R.string.reorder_songs), it) } }
+                item { MelodicActionPill(null, stringResource(R.string.playlist_classify), onClick = { showSortSheet = true }, classify = true) }
+            }
+        }
+    }
+    if (showSortSheet) ModalBottomSheet(onDismissRequest = { showSortSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = Color(0xFF17171B), dragHandle = null) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Text(stringResource(R.string.sort_by), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
+            listOf(SongSort.DATE_ADDED_DESC to R.string.sort_date_added_toggle, SongSort.DEFAULT to R.string.sort_default, SongSort.TITLE_ASC to R.string.sort_title_ascending, SongSort.TITLE_DESC to R.string.sort_title_descending).forEach { (sort, label) ->
+                Row(Modifier.fillMaxWidth().height(48.dp).clickable { onSongSortChange(sort); showSortSheet = false }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(label), color = Color.White, fontSize = 15.sp)
+                    if (songSort == sort) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+    if (showShareSheet) MelodicShareLinkSheet(title = page.title, url = "https://music.youtube.com/playlist?list=${page.browseId.removePrefix("VL")}", onShareApp = { sharePlaylist(context, page) }, onCopyLink = { showShareSheet = false }, onDismiss = { showShareSheet = false })
+}
+
+@Composable
+private fun MelodicPlaylistSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    autoFocus: Boolean,
+    onAutoFocusConsumed: () -> Unit,
+    onClose: () -> Unit,
+    closeWhenEmpty: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            focusRequester.requestFocus()
+            onAutoFocusConsumed()
+        }
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = BitChordIcons.Search,
+            contentDescription = stringResource(R.string.search),
+            tint = Color.White.copy(alpha = 0.78f),
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, color = Color.White),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onFocusChanged(it.isFocused) },
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.search_in_playlist),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        Box(
+            modifier = Modifier.size(28.dp).clip(CircleShape).clickable {
+                if (query.isEmpty()) {
+                    if (closeWhenEmpty) onClose()
+                } else onQueryChange("")
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(if (query.isEmpty()) R.string.close_search else R.string.clear_search),
+                tint = Color.White.copy(alpha = 0.78f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MelodicPlaylistSearchToolbar(
+    palette: ArtworkPalette,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onMore: () -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    autoFocusSearch: Boolean,
+    onAutoFocusConsumed: () -> Unit,
+) {
+    val dominant = lerp(palette.background, palette.accent, 0.54f).copy(alpha = 0.94f)
+    Column(
+        Modifier.fillMaxWidth().background(
+            Brush.verticalGradient(
+                0f to dominant,
+                0.45f to lerp(dominant, MELODIC_PLAYLIST_BLACK, 0.72f),
+                1f to MELODIC_PLAYLIST_BLACK,
+            ),
+        ).padding(bottom = 10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MelodicTopAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back), onBack)
+            MelodicPlaylistSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                onFocusChanged = onFocusChanged,
+                autoFocus = autoFocusSearch,
+                onAutoFocusConsumed = onAutoFocusConsumed,
+                onClose = {},
+                closeWhenEmpty = false,
+                modifier = Modifier.weight(1f).height(38.dp),
+            )
+            MelodicTopAction(Icons.Rounded.MoreVert, stringResource(R.string.more), onMore)
+        }
+    }
+}
+
+@Composable
+private fun MelodicPlaylistVectorAction(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(MelodicScale.actionTouchTarget).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(MelodicScale.actionIconSize))
+    }
+}
+
+@Composable
+private fun MelodicPlaylistVectorAction(painter: androidx.compose.ui.graphics.painter.Painter, description: String, onClick: () -> Unit) {
+    Box(Modifier.size(MelodicScale.actionTouchTarget).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(painter, description, tint = Color.White, modifier = Modifier.size(MelodicScale.actionIconSize))
+    }
+}
+
+@Composable
+private fun MelodicActionPill(icon: ImageVector?, label: String, onClick: () -> Unit, classify: Boolean = false) {
+    Row(Modifier.height(36.dp).clip(CircleShape).background(Color(0xFF202024)).clickable(onClick = onClick).padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (classify) Icon(painterResource(R.drawable.ic_melodic_classify), null, tint = Color.White, modifier = Modifier.size(18.dp)) else icon?.let { Icon(it, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -2508,42 +2916,40 @@ private fun MelodicPlaylistTrackRow(
     song: Song,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    downloadState: Map<String, DownloadState>,
+    downloadedSongs: Map<String, String>,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(66.dp).clickable(onClick = onClick).padding(horizontal = 18.dp),
+        Modifier.fillMaxWidth().height(MelodicScale.trackRowHeight).clickable(onClick = onClick).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
             model = song.thumbnailUrl,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF222226)),
+            modifier = Modifier.size(MelodicScale.trackArtworkSize).clip(MelodicScale.trackArtworkShape).background(Color(0xFF222226)),
         )
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(song.title, color = Color.White, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (song.isExplicit == true) {
+            Text(song.title, color = Color.White, fontSize = MelodicScale.songTitleSize, lineHeight = MelodicScale.songTitleLineHeight, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val downloadStatus = melodicDownloadStatus(song.videoId, downloadState, downloadedSongs)
+            if (song.artist.isNotBlank() || song.isExplicit == true || downloadStatus != MelodicDownloadStatus.NONE) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                MelodicTrackDownloadBadge(song.videoId, downloadState, downloadedSongs)
+                if (song.isExplicit == true) MelodicExplicitBadge()
+                if (song.artist.isNotBlank()) {
                     Text(
-                        text = "E",
-                        modifier = Modifier.padding(start = 5.dp),
-                        color = Color(0xFFB0B0B7),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        text = song.artist,
+                        color = MelodicScale.songSubtitleColor,
+                        fontSize = MelodicScale.songSubtitleSize,
+                        lineHeight = MelodicScale.songSubtitleLineHeight,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = listOf(song.artist, song.durationText.orEmpty()).filter(String::isNotBlank).joinToString(" • "),
-                    color = Color(0xFF9E9EA6),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
-        IconButton(onClick = onLongClick) {
-            Icon(Icons.Rounded.MoreVert, stringResource(R.string.more), tint = Color(0xFFB0B0B7))
+        IconButton(onClick = onLongClick, modifier = Modifier.size(MelodicScale.actionTouchTarget)) {
+            Icon(Icons.Rounded.MoreVert, stringResource(R.string.more), tint = Color(0xFFB0B0B7), modifier = Modifier.size(20.dp))
         }
     }
     HorizontalDivider(Modifier.padding(start = 78.dp, end = 18.dp), color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
@@ -2870,7 +3276,6 @@ private fun PageBackground(
     heroUrl: String? = null,
     pull: () -> Float = { 0f },
     isNavigationTransitioning: Boolean = false,
-    melodicDark: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -2944,10 +3349,10 @@ private fun PageBackground(
                     .background(
                         Brush.verticalGradient(
                             0.45f to Color.Transparent,
-                            0.65f to (if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash).copy(alpha = 0.30f),
-                            0.82f to (if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash).copy(alpha = 0.72f),
-                            0.94f to (if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash).copy(alpha = 0.95f),
-                            1.00f to if (melodicDark) MELODIC_PLAYLIST_BLACK else palette.wash,
+                            0.65f to palette.wash.copy(alpha = 0.30f),
+                            0.82f to palette.wash.copy(alpha = 0.72f),
+                            0.94f to palette.wash.copy(alpha = 0.95f),
+                            1.00f to palette.wash,
                         ),
                     ),
             )

@@ -148,7 +148,7 @@ fun MelodicShareLinkSheet(
                 title = stringResource(Res.string.share_to_app),
                 subtitle = stringResource(Res.string.share_to_app_hint),
                 onClick = onShareApp,
-                icon = { Icon(Icons.Rounded.Share, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(26.dp)) },
+                icon = { Icon(MelodicNowPlayingIcons.Share, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(26.dp)) },
             )
             Box(
                 Modifier.fillMaxWidth().height(48.dp).clip(CircleShape)

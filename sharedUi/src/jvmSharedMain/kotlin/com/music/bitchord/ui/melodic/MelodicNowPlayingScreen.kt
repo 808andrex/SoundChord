@@ -674,17 +674,26 @@ internal fun MelodicNowPlayingScreen(
                                     showSongDetails = true
                                 },
                             )
-                            ArtistCreditsMarquee(
-                                text = resolvedArtistName,
-                                credits = artistCreditItems,
-                                style = TextStyle(fontSize = 15.sp),
-                                color = Color.White.copy(alpha = 0.72f),
-                                onOpenArtist = { id, name ->
-                                    selectedDetailsArtist = id to name
-                                    showSongDetails = true
-                                },
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
-                            )
+                            ) {
+                                if (song.isExplicit == true) {
+                                    MelodicExplicitBadge()
+                                }
+                                ArtistCreditsMarquee(
+                                    text = resolvedArtistName,
+                                    credits = artistCreditItems,
+                                    style = TextStyle(fontSize = 15.sp),
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    onOpenArtist = { id, name ->
+                                        selectedDetailsArtist = id to name
+                                        showSongDetails = true
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 18.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -894,13 +903,21 @@ internal fun MelodicNowPlayingScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    text = resolvedArtistName,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 13.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    if (song.isExplicit == true) {
+                                        MelodicExplicitBadge()
+                                    }
+                                    Text(
+                                        text = resolvedArtistName,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 13.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             val backDesc = stringResource(Res.string.close_lyrics)
                             Box(
@@ -2076,14 +2093,24 @@ private fun MelodicSubViewMiniPlayer(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (displayArtistName.isNotBlank()) {
-                            Text(
-                                text = displayArtistName,
-                                color = Color.White.copy(alpha = 0.62f),
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        if (displayArtistName.isNotBlank() || song.isExplicit == true) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (song.isExplicit == true) {
+                                    MelodicExplicitBadge()
+                                }
+                                if (displayArtistName.isNotBlank()) {
+                                    Text(
+                                        text = displayArtistName,
+                                        color = Color.White.copy(alpha = 0.62f),
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
                     Row(
@@ -2504,12 +2531,12 @@ internal object MelodicNowPlayingIcons {
     val Download: ImageVector by lazy {
         ImageVector.Builder("melodic_download", 24.dp, 24.dp, 24f, 24f).apply {
             addPath(
-                pathData = addPathNodes("M2.99969 17.0002C2.99969 17.9302 2.99969 18.3952 3.10192 18.7767C3.37932 19.8119 4.18796 20.6206 5.22324 20.898C5.60474 21.0002 6.06972 21.0002 6.99969 21.0002L16.9997 21.0002C17.9297 21.0002 18.3947 21.0002 18.7762 20.898C19.8114 20.6206 20.6201 19.8119 20.8975 18.7767C20.9997 18.3952 20.9997 17.9302 20.9997 17.0002"),
+                pathData = addPathNodes("M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z"),
                 fill = null, stroke = stroke, strokeLineWidth = 1.5f,
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
             )
             addPath(
-                pathData = addPathNodes("M16.4998 11.5002C16.4998 11.5002 13.1856 16.0002 11.9997 16.0002C10.8139 16.0002 7.49976 11.5002 7.49976 11.5002M11.9997 15.0002V3.00016"),
+                pathData = addPathNodes("M16 12.5C16 12.5 13.054 16.4999 12 16.4999C10.9459 16.4999 8 12.4999 8 12.4999M12 15.9999V7.49994"),
                 fill = null, stroke = stroke, strokeLineWidth = 1.5f,
                 strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
             )
@@ -2576,8 +2603,7 @@ internal object MelodicNowPlayingIcons {
             addPath(
                 pathData = addPathNodes("M8.06492 12.6258C8.31931 13.8374 9.67295 14.7077 12.3802 16.4481C15.3247 18.3411 16.797 19.2876 17.9895 18.9229C18.3934 18.7994 18.7654 18.5823 19.0777 18.2876C20 17.4178 20 15.6118 20 12C20 8.38816 20 6.58224 19.0777 5.71235C18.7654 5.41773 18.3934 5.20057 17.9895 5.07707C16.797 4.71243 15.3247 5.6589 12.3802 7.55186C9.67295 9.29233 8.31931 10.1626 8.06492 11.3742C7.97836 11.7865 7.97836 12.2135 8.06492 12.6258Z"),
                 fill = null, stroke = stroke, strokeLineWidth = 1.5f,
-                strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Round,
-            )
+                strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Round,            )
             addPath(
                 pathData = addPathNodes("M4 4L4 20"),
                 fill = null, stroke = stroke, strokeLineWidth = 1.5f,

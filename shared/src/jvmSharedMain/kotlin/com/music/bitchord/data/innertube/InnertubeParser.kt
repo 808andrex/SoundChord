@@ -1168,6 +1168,7 @@ object InnertubeParser {
         val thumbnailUrl: String?,
         val creatorName: String? = null,
         val creatorThumbnailUrl: String? = null,
+        val creatorBrowseId: String? = null,
     )
 
     /**
@@ -1203,10 +1204,22 @@ object InnertubeParser {
             thumbnailUrl = collectRenderers(header, "musicThumbnailRenderer").firstOrNull()
                 .o("thumbnail").a("thumbnails").best(),
             creatorName = header.o("straplineTextOne").runs().takeIf { it.isNotBlank() },
-            creatorThumbnailUrl = header.o("straplineThumbnail").o("musicThumbnailRenderer")
-                .o("thumbnail").a("thumbnails").best(),
+            creatorThumbnailUrl = listOf("straplineThumbnail", "authorThumbnail", "channelThumbnail", "ownerThumbnail", "avatar")
+                .firstNotNullOfOrNull { key ->
+                    val thumbnail = header.o(key)
+                    thumbnail.o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").best()
+                        ?: thumbnail.o("thumbnail").a("thumbnails").best()
+                        ?: thumbnail.a("thumbnails").best()
+                },
+            creatorBrowseId = header.o("straplineTextOne").a("runs").orEmpty()
+                .firstNotNullOfOrNull { run ->
+                    run.o("navigationEndpoint").o("browseEndpoint").s("browseId")
+                },
         )
     }
+
+    /** Avatar art for a linked playlist owner channel, when its browse page is available. */
+    fun parseArtistThumbnail(response: JsonObject): String? = artistThumbnail(response["header"])
 
     /**
      * The playlist that contains a catalogue album's complete track listing.

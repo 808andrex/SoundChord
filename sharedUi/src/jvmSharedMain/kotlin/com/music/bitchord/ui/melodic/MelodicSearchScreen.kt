@@ -170,6 +170,7 @@ fun MelodicSearchScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     browseListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    downloadStatuses: Map<String, MelodicDownloadStatus> = emptyMap(),
 ) {
     var active by rememberSaveable { mutableStateOf(query.isNotBlank()) }
     val focusRequester = remember { FocusRequester() }
@@ -281,6 +282,7 @@ fun MelodicSearchScreen(
                         onBrowseClick = onBrowseClick,
                         onHeroBrowsePlay = onHeroBrowsePlay,
                         onBrowseLongPress = onBrowseLongPress,
+                        downloadStatuses = downloadStatuses,
                         onHistoryClick = onHistoryClick,
                         onHistoryRemove = onHistoryRemove,
                         bottomPadding = contentPadding.calculateBottomPadding(),
@@ -543,7 +545,7 @@ private fun MelodicSearchBrowseContent(
                             Text(
                                 section.title,
                                 color = Color.White,
-                                fontSize = 22.sp,
+                                fontSize = MelodicScale.sectionTitleSize,
                                 lineHeight = 27.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -673,7 +675,7 @@ private fun MelodicSearchFilterRow(
             val selected = filter == item
             Box(
                 modifier = Modifier
-                    .height(36.dp)
+                    .height(MelodicScale.secondaryPillHeight)
                     .clip(CircleShape)
                     .background(if (selected) Color(0xFFF2F2F5) else MelodicSearchSurface)
                     .clickable { onFilterChange(item) }
@@ -683,7 +685,7 @@ private fun MelodicSearchFilterRow(
                 Text(
                     text = labels[item].orEmpty(),
                     color = if (selected) Color(0xFF121214) else Color.White,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
@@ -709,6 +711,7 @@ private fun MelodicSearchActiveContent(
     onBrowseClick: (BrowseItem) -> Unit,
     onHeroBrowsePlay: (BrowseItem) -> Unit,
     onBrowseLongPress: ((BrowseItem) -> Unit)?,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
     onHistoryClick: (SearchHistoryEntity) -> Unit,
     onHistoryRemove: (String) -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
@@ -740,13 +743,13 @@ private fun MelodicSearchActiveContent(
                 }
                 items(history, key = { "melodic-search-history-${it.id}" }) { entry ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onHistoryClick(entry) }).padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onHistoryClick(entry) }).padding(vertical = MelodicScale.trackRowVerticalPadding),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MelodicSearchResultArtwork(entry.artworkUrl, Modifier.padding(start = 16.dp))
                         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                             Text(entry.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(entry.subtitle, color = MelodicSearchSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(entry.subtitle, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { onHistoryRemove(entry.id) }, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.recent_search_remove, entry.title), tint = MelodicSearchSecondary, modifier = Modifier.size(19.dp))
@@ -783,6 +786,7 @@ private fun MelodicSearchActiveContent(
                         onSongSwipe = onSongSwipe,
                         onBrowseClick = onBrowseClick,
                         onBrowseLongPress = onBrowseLongPress,
+                        downloadStatuses = downloadStatuses,
                     )
                 }
             }
@@ -823,13 +827,13 @@ private fun MelodicSearchActiveContent(
                         if (songs.isNotEmpty()) {
                             item(key = "melodic-search-songs-header") { MelodicSearchSectionHeader(stringResource(Res.string.search_exact_matches), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp)) }
                             items(songs, key = { "melodic-search-song-${it.song.videoId}" }) { result ->
-                                MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress)
+                                MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress, downloadStatuses)
                             }
                         }
                         if (videos.isNotEmpty()) {
                             item(key = "melodic-search-videos-header") { MelodicSearchSectionHeader(stringResource(Res.string.filter_videos), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp)) }
                             items(videos, key = { "melodic-search-video-${it.song.videoId}" }) { result ->
-                                MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress)
+                                MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress, downloadStatuses)
                             }
                         }
                         MelodicSearchBrowseSection("albums", albumsLabel, albums, hero, onBrowseClick, onBrowseLongPress)
@@ -837,7 +841,7 @@ private fun MelodicSearchActiveContent(
                         MelodicSearchBrowseSection("playlists", playlistsLabel, playlists, hero, onBrowseClick, onBrowseLongPress)
                     } else {
                         itemsIndexed(rows, key = { index, result -> "melodic-search-result-$index-${result.hashCode()}" }) { _, result ->
-                            MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress)
+                            MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress, downloadStatuses)
                         }
                     }
                     if (loadingMore) {
@@ -891,6 +895,7 @@ private fun LazyListScope.MelodicSearchBrowseSection(
             onSongSwipe = {},
             onBrowseClick = onBrowseClick,
             onBrowseLongPress = onBrowseLongPress,
+            downloadStatuses = emptyMap(),
         )
     }
 }
@@ -979,11 +984,11 @@ private fun MelodicSearchHeroCard(
         if (song != null || (!artist && browse != null)) {
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp).size(48.dp).clip(CircleShape)
-                    .background(Color(0xFFF2F2F5))
+                    .background(MaterialTheme.colorScheme.primary)
                     .clickable { song?.let(onSongClick) ?: browse?.let(onBrowsePlay) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(32.dp))
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))
             }
         }
     }
@@ -1018,23 +1023,24 @@ private fun MelodicSearchResultRow(
     onSongSwipe: (Song) -> Unit,
     onBrowseClick: (BrowseItem) -> Unit,
     onBrowseLongPress: ((BrowseItem) -> Unit)?,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
 ) {
     when (result) {
-        is SearchResult.TopTrack -> MelodicSearchSongRow(result.song, onSongClick, onSongLongPress, onSongSwipe)
-        is SearchResult.Track -> MelodicSearchSongRow(result.song, onSongClick, onSongLongPress, onSongSwipe)
+        is SearchResult.TopTrack -> MelodicSearchSongRow(result.song, onSongClick, onSongLongPress, onSongSwipe, downloadStatuses)
+        is SearchResult.Track -> MelodicSearchSongRow(result.song, onSongClick, onSongLongPress, onSongSwipe, downloadStatuses)
         is SearchResult.Browse -> {
             val item = result.item
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                             .combinedClickable(onClick = { onBrowseClick(item) }, onLongClick = { onBrowseLongPress?.invoke(item) })
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = MelodicScale.trackRowVerticalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MelodicSearchResultArtwork(item.thumbnailUrl, Modifier.padding(start = 16.dp), circle = item.type == BrowseType.ARTIST)
                 Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                    Text(item.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.subtitle.ifBlank { browseTypeLabel(item.type) }, color = MelodicSearchSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.title, color = Color.White, fontSize = MelodicScale.songTitleSize, lineHeight = MelodicScale.songTitleLineHeight, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.subtitle.ifBlank { browseTypeLabel(item.type) }, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, lineHeight = MelodicScale.songSubtitleLineHeight, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (onBrowseLongPress != null && item.type != BrowseType.ARTIST) {
                     IconButton(onClick = { onBrowseLongPress(item) }, modifier = Modifier.size(44.dp)) {
@@ -1053,19 +1059,24 @@ private fun MelodicSearchSongRow(
     onClick: (Song) -> Unit,
     onLongPress: (Song) -> Unit,
     onSwipe: (Song) -> Unit,
+    downloadStatuses: Map<String, MelodicDownloadStatus>,
 ) {
     SwipeToQueueBox(onSwipeToQueue = { onSwipe(song) }, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(onClick = { onClick(song) }, onLongClick = { onLongPress(song) })
-                .padding(vertical = 6.dp),
+                .padding(vertical = MelodicScale.trackRowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MelodicSearchResultArtwork(song.thumbnailUrl, Modifier.padding(start = 16.dp))
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                Text(song.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artist, color = MelodicSearchSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.title, color = Color.White, fontSize = MelodicScale.songTitleSize, lineHeight = MelodicScale.songTitleLineHeight, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    MelodicTrackStatusBadge(downloadStatuses[song.videoId] ?: MelodicDownloadStatus.NONE)
+                    if (song.isExplicit == true) MelodicExplicitBadge()
+                    Text(song.artist, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, lineHeight = MelodicScale.songSubtitleLineHeight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             IconButton(onClick = { onLongPress(song) }, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(Res.string.more), tint = Color.White, modifier = Modifier.size(21.dp))
@@ -1077,7 +1088,7 @@ private fun MelodicSearchSongRow(
 @Composable
 private fun MelodicSearchResultArtwork(url: String?, modifier: Modifier = Modifier, circle: Boolean = false) {
     Box(
-        modifier = modifier.size(48.dp).clip(if (circle) CircleShape else RoundedCornerShape(10.dp)).background(Color(0xFF242428)),
+        modifier = modifier.size(MelodicScale.trackArtworkSize).clip(if (circle) CircleShape else MelodicScale.trackArtworkShape).background(Color(0xFF242428)),
         contentAlignment = Alignment.Center,
     ) {
         if (!url.isNullOrBlank()) {

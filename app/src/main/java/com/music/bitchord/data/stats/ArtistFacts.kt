@@ -194,6 +194,36 @@ object ArtistFacts {
         return cached.takeIf { isValidOfficialArtistImage(it, disallowedArtworkKeys) }
     }
 
+    /** Waits for the disk cache to load, then returns an already-known portrait. */
+    suspend fun cachedArtistImageFor(artist: String): String? {
+        if (ready && !loaded.isCompleted) runCatching { loaded.await() }
+        return validArtistImageFor(artist)
+    }
+
+    /** Stores a resolved portrait immediately in memory and persists it locally. */
+    suspend fun rememberArtistImage(artist: String, browseId: String?, imageUrl: String) {
+        if (ready && !loaded.isCompleted) runCatching { loaded.await() }
+        val normalizedName = artist.trim()
+        val normalizedKey = key(normalizedName)
+        val cleanUrl = sanitizeArtistAvatarUrl(imageUrl)
+            ?.takeIf { isValidOfficialArtistImage(it) }
+            ?: return
+        if (normalizedKey.isEmpty() || normalizedKey.length > MAX_NAME_LENGTH) return
+
+        withContext(Dispatchers.IO) {
+            val existing = known[normalizedKey] ?: StoredArtist(key = normalizedKey)
+            known[normalizedKey] = existing.copy(
+                image = cleanUrl,
+                browseId = browseId?.takeIf(::isValidArtistBrowseId) ?: existing.browseId,
+                cardAt = System.currentTimeMillis(),
+                avatarResolvedAt = System.currentTimeMillis(),
+            )
+            dirty = true
+            _revision.value++
+            save()
+        }
+    }
+
     /** The artist's page, so a chart row opens it without searching first. */
     fun browseIdFor(artist: String): String? = known[key(artist)]?.browseId
 
