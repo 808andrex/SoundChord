@@ -1035,15 +1035,6 @@ private fun BitChordApp(
     val haptics = com.music.bitchord.ui.haptics.rememberHaptics()
     val scrollScope = rememberCoroutineScope()
     var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val onActiveTabTap: () -> Unit = {
-        if (route == null && detail == null && selectedTab != TAB_SEARCH) {
-            haptics.play(com.music.bitchord.ui.haptics.Haptic.Select)
-            scrollJob?.cancel()
-            scrollJob = scrollScope.launch {
-                currentListState.animateScrollToItem(0)
-            }
-        }
-    }
 
     val homePull = rememberPullToRefreshState()
     val explorePull = rememberPullToRefreshState()
@@ -1141,6 +1132,23 @@ private fun BitChordApp(
         if (index == TAB_SEARCH) {
             viewModel.onQueryChange("")
             sheetHolder.searchFocusRequested = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+        }
+    }
+
+    val onActiveTabTap: () -> Unit = {
+        if (route != null ||
+            detail != null ||
+            sheetHolder.recognitionOpen ||
+            selectedMoodGenre != null ||
+            sheetHolder.radioSubpageBack != null
+        ) {
+            onSelectTab(selectedTab)
+        } else if (selectedTab != TAB_SEARCH) {
+            haptics.play(com.music.bitchord.ui.haptics.Haptic.Select)
+            scrollJob?.cancel()
+            scrollJob = scrollScope.launch {
+                currentListState.animateScrollToItem(0)
+            }
         }
     }
 

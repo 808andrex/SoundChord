@@ -291,7 +291,12 @@ fun MelodicActionBottomSheet(
                             )
                         }
                         androidx.compose.material3.IconButton(onClick = onToggleLike) {
-                            Text(if (liked) "♥" else "♡", color = if (liked) Color.Red else Color.White, fontSize = 28.sp)
+                            Icon(
+                                imageVector = if (liked) MelodicMenuIcons.HeartFilled else MelodicMenuIcons.HeartOutline,
+                                contentDescription = null,
+                                tint = if (liked) androidx.compose.material3.MaterialTheme.colorScheme.primary else Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     }
                     if (featuredActions.isNotEmpty()) {

@@ -4,7 +4,9 @@ import com.music.bitchord.R
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,9 +15,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -23,8 +27,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,21 +44,34 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.playingRowMatcher
+import com.music.bitchord.download.DownloadState
+import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ROW_DIVIDER_INSET
+import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.SongRow
+import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.songListSkeleton
+import com.music.bitchord.ui.melodic.MelodicDownloadStatus
+import com.music.bitchord.ui.melodic.MelodicExplicitBadge
+import com.music.bitchord.ui.melodic.MelodicScale
+import com.music.bitchord.ui.melodic.MelodicTrackDownloadBadge
+import com.music.bitchord.ui.melodic.melodicDownloadStatus
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 
@@ -83,6 +104,8 @@ fun HistoryScreen(
     val isMelodicDark = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK
     if (isMelodicDark) {
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val downloadState by Downloads.active.collectAsStateWithLifecycle()
+        val downloadedSongs by Downloads.saved.collectAsStateWithLifecycle()
         val showCollapsedBar by remember(listState) {
             derivedStateOf {
                 listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 96
@@ -93,11 +116,10 @@ fun HistoryScreen(
             animationSpec = tween(durationMillis = 200),
             label = "melodic-history-top-bar",
         )
-        Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+        Box(modifier = modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(
                     top = statusTop + 56.dp,
                     bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -119,7 +141,16 @@ fun HistoryScreen(
                     }
                 }
                 when (state) {
-                    is UiState.Loading -> songListSkeleton(count = 10, keyPrefix = "skeleton:history")
+                    is UiState.Loading -> item(key = "melodic_history_loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillParentMaxHeight(0.65f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ThreeDotsLoadingIndicator()
+                        }
+                    }
 
                     is UiState.Error -> item(key = "history:message") {
                         MessageState(
@@ -133,24 +164,17 @@ fun HistoryScreen(
                         val songs = state.data
                         val isCurrentRow = playingRowMatcher(songs, currentSong)
                         itemsIndexed(songs) { index, song ->
-                            SongRow(
+                            val isRowCurrent = isCurrentRow(song)
+                            MelodicHistoryTrackRow(
                                 song = song,
+                                isCurrent = isRowCurrent,
+                                isPlaying = isRowCurrent && isPlaying,
                                 onClick = { onSongClick(songs, index) },
                                 onLongPress = { onSongLongPress(song) },
-                                onSwipeToQueue = { onSongSwipe(song) },
-                                rowBackground = Color.Black,
-                                isCurrent = isCurrentRow(song),
-                                isPlaying = isCurrentRow(song) && isPlaying,
-                                searchPlayingStyle = true,
-                                modifier = Modifier.padding(vertical = 2.dp),
+                                downloadState = downloadState,
+                                downloadedSongs = downloadedSongs,
+                                showDivider = index < songs.lastIndex,
                             )
-                            if (index < songs.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = ROW_DIVIDER_INSET, top = 12.dp),
-                                    thickness = 0.5.dp,
-                                    color = Color.White.copy(alpha = 0.08f),
-                                )
-                            }
                         }
                     }
                 }
@@ -249,3 +273,130 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexed(
     count = songs.size,
     key = { "${songs[it].videoId}:$it" },
 ) { index -> row(index, songs[index]) }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MelodicHistoryTrackRow(
+    song: Song,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+    downloadState: Map<String, DownloadState>,
+    downloadedSongs: Map<String, String>,
+    showDivider: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (song.isVideo) {
+                    Modifier.heightIn(min = MelodicScale.trackRowHeight).padding(horizontal = 18.dp, vertical = 6.dp)
+                } else {
+                    Modifier.height(MelodicScale.trackRowHeight).padding(horizontal = 18.dp)
+                },
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = if (song.isVideo) {
+                Modifier
+                    .width(128.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF242428))
+            } else {
+                Modifier
+                    .size(MelodicScale.trackArtworkSize)
+                    .clip(MelodicScale.trackArtworkShape)
+                    .background(Color(0xFF222226))
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = song.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (song.isVideo && !(isCurrent && isPlaying)) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+            if (isCurrent && isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SearchPlayingBars()
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(
+                text = song.title,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.White,
+                fontSize = MelodicScale.songTitleSize,
+                lineHeight = MelodicScale.songTitleLineHeight,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val downloadStatus = melodicDownloadStatus(song.videoId, downloadState, downloadedSongs)
+            if (song.artist.isNotBlank() || song.isExplicit == true || downloadStatus != MelodicDownloadStatus.NONE) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    MelodicTrackDownloadBadge(song.videoId, downloadState, downloadedSongs)
+                    if (song.isExplicit == true) MelodicExplicitBadge()
+                    if (song.artist.isNotBlank()) {
+                        Text(
+                            text = song.artist,
+                            color = MelodicScale.songSubtitleColor,
+                            fontSize = MelodicScale.songSubtitleSize,
+                            lineHeight = MelodicScale.songSubtitleLineHeight,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        IconButton(onClick = onLongPress, modifier = Modifier.size(MelodicScale.actionTouchTarget)) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = stringResource(R.string.more),
+                tint = Color(0xFFB0B0B7),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+    if (showDivider) {
+        HorizontalDivider(
+            modifier = Modifier.padding(start = if (song.isVideo) 158.dp else 78.dp, end = 18.dp),
+            color = Color.White.copy(alpha = 0.07f),
+            thickness = 0.5.dp,
+        )
+    }
+}

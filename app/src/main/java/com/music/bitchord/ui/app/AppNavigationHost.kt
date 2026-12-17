@@ -1502,6 +1502,7 @@ internal fun AppNavigationHost(
                                     artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                                     thumbnailUrl = item.thumbnailUrl,
                                     isVideo = item.isVideo,
+                                    isExplicit = item.isExplicit,
                                 ),
                                 QueueSource(mood.title, PlaybackSourceType.EXPLORE, mood.browseId),
                             )

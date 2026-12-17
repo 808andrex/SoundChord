@@ -154,6 +154,48 @@ private val MelodicBorderSubtle = Color.White.copy(alpha = 0.14f)
 private val MelodicTextPrimary = Color.White
 private val MelodicTextSecondary = Color(0xFF9E9EA4)
 
+private val MelodicHomeHeartOutline: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "melodic_home_heart_outline",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.addPathNodes(
+                "M2 8.69444C2 13.0348 7.58942 17.858 10.4107 19.9677C11.3601 20.6776 12.6399 20.6776 13.5893 19.9677C16.4106 17.858 22 13.0348 22 8.69444C22 5.82563 19.8947 3.5 17 3.5C15.5 3.5 14 4 12 6C10 4 8.5 3.5 7 3.5C4.10526 3.5 2 5.82563 2 8.69444Z",
+            ),
+            fill = null,
+            stroke = androidx.compose.ui.graphics.SolidColor(Color.White),
+            strokeLineWidth = 1.5f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+    }.build()
+}
+
+private val MelodicHomeHeartFilled: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "melodic_home_heart_filled",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.addPathNodes(
+                "M2 8.69444C2 13.0348 7.58942 17.858 10.4107 19.9677C11.3601 20.6776 12.6399 20.6776 13.5893 19.9677C16.4106 17.858 22 13.0348 22 8.69444C22 5.82563 19.8947 3.5 17 3.5C15.5 3.5 14 4 12 6C10 4 8.5 3.5 7 3.5C4.10526 3.5 2 5.82563 2 8.69444Z",
+            ),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.White),
+            stroke = androidx.compose.ui.graphics.SolidColor(Color.White),
+            strokeLineWidth = 1.5f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+    }.build()
+}
+
 @Composable
 private fun melodicTextStyle(
     fontSize: TextUnit,
@@ -2283,27 +2325,28 @@ private fun MelodicAmbientFeaturedCard(
                 }
 
                 if (onSaveClick != null) {
+                    val accentColor = MaterialTheme.colorScheme.primary
                     Box(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isSaved) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.12f),
+                                if (isSaved) accentColor.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.12f),
                             )
                             .border(
                                 width = 1.dp,
-                                color = if (isSaved) Color.White.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.18f),
+                                color = if (isSaved) accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.18f),
                                 shape = CircleShape,
                             )
                             .clickable(onClick = onSaveClick),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (isSaved) Icons.Rounded.Check else Icons.Rounded.Add,
+                            imageVector = if (isSaved) MelodicHomeHeartFilled else MelodicHomeHeartOutline,
                             contentDescription = stringResource(
                                 if (isSaved) Res.string.melodic_saved_in_library else Res.string.melodic_save_to_library,
                             ),
-                            tint = Color.White,
+                            tint = if (isSaved) accentColor else Color.White,
                             modifier = Modifier.size(22.dp),
                         )
                     }

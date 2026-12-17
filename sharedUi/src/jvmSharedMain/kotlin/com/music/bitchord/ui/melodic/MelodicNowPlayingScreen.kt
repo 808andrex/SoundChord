@@ -702,7 +702,7 @@ internal fun MelodicNowPlayingScreen(
                                 MelodicRoundAction(
                                     icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     description = stringResource(Res.string.like),
-                                    tint = if (likeStatus == LikeStatus.LIKE) Color(0xFFFF453A) else MelodicInk,
+                                    tint = if (likeStatus == LikeStatus.LIKE) MaterialTheme.colorScheme.primary else MelodicInk,
                                     onClick = {
                                         haptics.play(if (likeStatus == LikeStatus.LIKE) Haptic.ToggleOff else Haptic.ToggleOn)
                                         onToggleLike()
@@ -1993,7 +1993,7 @@ private fun MelodicSubViewMiniPlayer(
                 MelodicMiniRoundAction(
                     icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     description = stringResource(Res.string.like),
-                    tint = if (likeStatus == LikeStatus.LIKE) Color(0xFFFF453A) else MelodicInk,
+                    tint = if (likeStatus == LikeStatus.LIKE) MaterialTheme.colorScheme.primary else MelodicInk,
                     onClick = {
                         haptics.play(if (likeStatus == LikeStatus.LIKE) Haptic.ToggleOff else Haptic.ToggleOn)
                         onToggleLike()
