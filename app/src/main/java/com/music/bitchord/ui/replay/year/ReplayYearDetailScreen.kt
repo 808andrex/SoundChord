@@ -15,12 +15,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -31,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -77,6 +82,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -105,6 +111,7 @@ import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ReplayYearFluidPalette
 import com.music.bitchord.ui.components.SearchPlayingBars
 import com.music.bitchord.ui.components.ShimmerBox
+import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.longPressMenuClickable
 import com.music.bitchord.ui.components.rememberCoverTap
@@ -120,10 +127,14 @@ import com.music.bitchord.ui.replay.grouped
 import com.music.bitchord.ui.replay.replayInitials
 import com.music.bitchord.ui.screens.LocalArtworkMotion
 import com.music.bitchord.ui.screens.LocalArtworkScrolling
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -171,9 +182,11 @@ fun ReplayYearDetailScreen(
     onPlaylistLongPress: (ShelfItem) -> Unit,
     onDriveNoticeNeeded: () -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isMelodicDark = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK
+    val dark = isMelodicDark || MaterialTheme.colorScheme.background.luminance() < 0.5f
     val listState = rememberSaveable(targetYear, saver = LazyListState.Saver) { LazyListState() }
 
     // Ensure year data is available immediately even if navigated before Home's settle delay
@@ -185,8 +198,10 @@ fun ReplayYearDetailScreen(
             loadingStats = false
         } else {
             loadingStats = true
-            val data = ListeningStats.year(targetYear)
-            localYear = if (data.summary.isEmpty) null else ReplayYear(data)
+            localYear = withContext(Dispatchers.Default) {
+                val data = ListeningStats.year(targetYear)
+                if (data.summary.isEmpty) null else ReplayYear(data)
+            }
             loadingStats = false
         }
     }
@@ -209,7 +224,9 @@ fun ReplayYearDetailScreen(
     }
     LaunchedEffect(targetYear, topArtistSignature) {
         val currentSummary = localYear?.data?.summary ?: return@LaunchedEffect
-        val resolveRequests = buildReplayArtistResolveRequests(currentSummary)
+        val resolveRequests = withContext(Dispatchers.Default) {
+            buildReplayArtistResolveRequests(currentSummary)
+        }
         if (resolveRequests.isNotEmpty()) {
             ArtistFacts.resolveTopArtistsBatch(resolveRequests)
         }
@@ -219,19 +236,22 @@ fun ReplayYearDetailScreen(
         if (!hasLocalYear) return@LaunchedEffect
         ArtistFacts.revision.drop(1).collectLatest {
             delay(200L)
-            val refreshed = ListeningStats.year(targetYear)
-            if (!refreshed.summary.isEmpty) {
-                localYear = ReplayYear(refreshed)
+            val refreshedYear = withContext(Dispatchers.Default) {
+                val refreshed = ListeningStats.year(targetYear)
+                if (refreshed.summary.isEmpty) null else ReplayYear(refreshed)
+            }
+            if (refreshedYear != null) {
+                localYear = refreshedYear
             }
         }
     }
 
-    // Instant cached read + background refresh for Apple Music & YouTube Music 2026 playlists
+    // Non-blocking cached read + background refresh for Apple Music & YouTube Music 2026 playlists
     var editorialContent by remember(displayYear) {
-        mutableStateOf(ReplayYearEditorialLoader.getCached(context, displayYear))
+        mutableStateOf(ReplayYearEditorialContent(emptyList(), emptyList()))
     }
     var editorialLoading by remember(displayYear) {
-        mutableStateOf(editorialContent.appleCharts.isEmpty() && editorialContent.ytMusicPlaylists.isEmpty())
+        mutableStateOf(true)
     }
     val sharedReplayChartsByYear by AppleMusicEditorialRepository.replayYearChartsFlow.collectAsStateWithLifecycle()
     val effectiveAppleCharts = remember(displayYear, sharedReplayChartsByYear, editorialContent.appleCharts) {
@@ -253,7 +273,16 @@ fun ReplayYearDetailScreen(
         fromSharedRepo.ifEmpty { editorialContent.appleCharts }
     }
     LaunchedEffect(displayYear) {
-        editorialLoading = effectiveAppleCharts.isEmpty() && editorialContent.ytMusicPlaylists.isEmpty()
+        delay(160L)
+        val cached = withContext(Dispatchers.IO) {
+            ReplayYearEditorialLoader.getCached(context, displayYear)
+        }
+        if (cached.appleCharts.isNotEmpty() || cached.ytMusicPlaylists.isNotEmpty()) {
+            editorialContent = cached
+            editorialLoading = false
+        } else {
+            editorialLoading = effectiveAppleCharts.isEmpty()
+        }
         val loaded = ReplayYearEditorialLoader.load(context, displayYear)
         editorialContent = loaded
         editorialLoading = false
@@ -269,15 +298,20 @@ fun ReplayYearDetailScreen(
     }
     val playlistTitle = remember(displayYear) { ReplayYearPlaylistSaver.playlistTitle(displayYear) }
     val scrollCheck = remember(listState) { { listState.isScrollInProgress } }
+    var transitionSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(220L)
+        transitionSettled = true
+    }
 
     CompositionLocalProvider(
-        LocalArtworkMotion provides artworkMotion,
+        LocalArtworkMotion provides (artworkMotion && transitionSettled),
         LocalArtworkScrolling provides scrollCheck,
     ) {
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
+                .background(if (isMelodicDark) Color(0xFF0D0D0D) else MaterialTheme.colorScheme.background),
         ) {
             // Subtle warm ambient glow at the top echoing Replay '26's signature amber/orange mood
             Box(
@@ -296,50 +330,71 @@ fun ReplayYearDetailScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = contentPadding,
+                contentPadding = if (isMelodicDark) {
+                    PaddingValues(
+                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp,
+                        bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                    )
+                } else {
+                    contentPadding
+                },
             ) {
-                // Page Title ("Replay")
-                item(key = "replay-detail-heading") {
-                    Text(
-                        text = stringResource(R.string.replay),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.W800,
-                            letterSpacing = (-0.6).sp,
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier
-                            .padding(horizontal = PAGE_GUTTER)
-                            .padding(top = 4.dp, bottom = 14.dp),
-                    )
-                }
-
-                // 1. Cabecera / Banner Hero superior ("Tu Replay del año" / "Replay your year")
-                item(key = "replay-detail-hero") {
-                    ReplayHeroBannerCard(
-                        year = displayYear,
-                        canOpenStories = effectiveYear != null,
-                        onWatchStories = onOpenStories,
-                        modifier = Modifier
-                            .padding(horizontal = PAGE_GUTTER)
-                            .padding(bottom = 28.dp),
-                    )
-                }
-
-                if (loadingStats && summary == null) {
-                    item(key = "replay-detail-loading") {
+                if (isMelodicDark && loadingStats && summary == null) {
+                    item(key = "replay-detail-melodic-loading") {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 40.dp),
+                                .fillParentMaxSize()
+                                .padding(bottom = contentPadding.calculateBottomPadding()),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(
-                                color = Color(0xFFFF9F0A),
-                                strokeWidth = 2.5.dp,
-                            )
+                            ThreeDotsLoadingIndicator(color = Color.White)
                         }
                     }
-                } else if (summary == null || summary.isEmpty) {
+                } else {
+                    // Page Title ("Replay")
+                    item(key = "replay-detail-heading") {
+                        Text(
+                            text = stringResource(R.string.replay),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontWeight = FontWeight.W800,
+                                letterSpacing = (-0.6).sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier
+                                .padding(horizontal = PAGE_GUTTER)
+                                .padding(top = 4.dp, bottom = 14.dp),
+                        )
+                    }
+
+                    // 1. Cabecera / Banner Hero superior ("Tu Replay del año" / "Replay your year")
+                    item(key = "replay-detail-hero") {
+                        ReplayHeroBannerCard(
+                            year = displayYear,
+                            canOpenStories = effectiveYear != null,
+                            onWatchStories = onOpenStories,
+                            isMelodicDark = isMelodicDark,
+                            shaderActive = transitionSettled,
+                            modifier = Modifier
+                                .padding(horizontal = PAGE_GUTTER)
+                                .padding(bottom = 28.dp),
+                        )
+                    }
+
+                    if (loadingStats && summary == null) {
+                        item(key = "replay-detail-loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFFFF9F0A),
+                                    strokeWidth = 2.5.dp,
+                                )
+                            }
+                        }
+                    } else if (summary == null || summary.isEmpty) {
                     item(key = "replay-detail-empty-stats") {
                         Text(
                             text = stringResource(R.string.replay_detail_empty_stats, yearStr),
@@ -433,6 +488,7 @@ fun ReplayYearDetailScreen(
                 }
 
                 // 7. Estante editorial "Top canciones de 2026" (Apple Music Charts)
+                if (!(isMelodicDark && loadingStats && summary == null)) {
                 if (effectiveAppleCharts.isNotEmpty()) {
                     item(key = "replay-detail-apple-charts") {
                         ReplayEditorialShelfSection(
@@ -494,6 +550,30 @@ fun ReplayYearDetailScreen(
                         )
                     }
                 }
+                }
+                }
+            }
+
+            if (isMelodicDark && onBack != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1C1C1F))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
@@ -506,6 +586,8 @@ private fun ReplayHeroBannerCard(
     year: Int,
     canOpenStories: Boolean,
     onWatchStories: () -> Unit,
+    isMelodicDark: Boolean = false,
+    shaderActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
@@ -516,29 +598,53 @@ private fun ReplayHeroBannerCard(
             .height(220.dp)
             .clip(HERO_BANNER_SHAPE)
             .thumbnailBorder(HERO_BANNER_SHAPE)
-            .background(Color(0xFFFF6B00))
+            .background(
+                if (isMelodicDark) {
+                    Color(0xFFD96B1C)
+                } else {
+                    Color(0xFFFF6B00)
+                },
+            )
             .clickable(enabled = canOpenStories) {
                 haptics.play(Haptic.Select)
                 onWatchStories()
             },
     ) {
-        OrganicFluidBackground(
-            modifier = Modifier.fillMaxSize(),
-            colors = ReplayYearFluidPalette,
-            animationSpeed = 0.9f,
-        )
+        if (!isMelodicDark) {
+            if (shaderActive) {
+                OrganicFluidBackground(
+                    modifier = Modifier.fillMaxSize(),
+                    colors = ReplayYearFluidPalette,
+                    animationSpeed = 0.9f,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFFF9F0A),
+                                    Color(0xFFFF6B00),
+                                    Color(0xFFE05200),
+                                ),
+                            ),
+                        ),
+                )
+            }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.08f),
-                        0.55f to Color.Black.copy(alpha = 0.16f),
-                        1.0f to Color.Black.copy(alpha = 0.42f),
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.08f),
+                            0.55f to Color.Black.copy(alpha = 0.16f),
+                            1.0f to Color.Black.copy(alpha = 0.42f),
+                        ),
                     ),
-                ),
-        )
+            )
+        }
 
         // SoundChord wave isotype in the top-right corner
         Icon(
@@ -637,11 +743,13 @@ private fun ReplayHeroBannerCard(
 // ── Section 2: Top Artists Carousel ──────────────────────────────────────────
 
 @Composable
-private fun ReplayTopArtistsSection(
+internal fun ReplayTopArtistsSection(
     title: String,
     artists: List<RankedEntry>,
     onOpenArtist: (browseId: String?, name: String) -> Unit,
     modifier: Modifier = Modifier,
+    cardWidth: Dp = ARTIST_CARD_WIDTH,
+    cardHeight: Dp = ARTIST_CARD_HEIGHT,
 ) {
     val rowState = rememberLazyListState()
     Column(modifier) {
@@ -659,6 +767,8 @@ private fun ReplayTopArtistsSection(
                     rank = index + 1,
                     artist = artist,
                     onClick = { onOpenArtist(artist.browseId, artist.title) },
+                    cardWidth = cardWidth,
+                    cardHeight = cardHeight,
                 )
             }
         }
@@ -670,6 +780,8 @@ private fun ReplayTopArtistCard(
     rank: Int,
     artist: RankedEntry,
     onClick: () -> Unit,
+    cardWidth: Dp = ARTIST_CARD_WIDTH,
+    cardHeight: Dp = ARTIST_CARD_HEIGHT,
 ) {
     val cardToken = remember { Any() }
     val openCard = rememberCoverTap(artist.browseId, cardToken, onClick)
@@ -692,8 +804,8 @@ private fun ReplayTopArtistCard(
 
     Box(
         modifier = Modifier
-            .width(ARTIST_CARD_WIDTH)
-            .height(ARTIST_CARD_HEIGHT)
+            .width(cardWidth)
+            .height(cardHeight)
             .clip(ARTIST_CARD_SHAPE)
             .coverSharedElement(artist.browseId, ARTIST_CARD_SHAPE, cardToken)
             .thumbnailBorder(ARTIST_CARD_SHAPE)
@@ -865,7 +977,7 @@ private fun ReplayArtistInitialsAvatar(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReplayTopSongsGridSection(
+internal fun ReplayTopSongsGridSection(
     title: String,
     songs: List<RankedSong>,
     currentSong: Song?,
@@ -1249,7 +1361,7 @@ private fun ReplayFeaturedPlaylistBlock(
 // ── Section 5: Top Albums Carousel ───────────────────────────────────────────
 
 @Composable
-private fun ReplayTopAlbumsSection(
+internal fun ReplayTopAlbumsSection(
     title: String,
     albums: List<RankedEntry>,
     onOpenAlbum: (browseId: String?, title: String, subtitle: String?, artworkUrl: String?) -> Unit,

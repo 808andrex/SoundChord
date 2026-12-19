@@ -99,6 +99,10 @@ enum class MelodicCollectionFilter {
     PLAYLISTS,
     ARTISTS,
     SONGS,
+    BY_YOU,
+    FROM_SPOTIFY,
+    FROM_SOUNDCHORD,
+    FROM_APPLE_MUSIC,
 }
 
 private enum class MelodicGridSortMode {
@@ -141,13 +145,26 @@ fun MelodicLibraryGridPage(
     val isLocalFilesShelf = shelf.title == MELODIC_LOCAL_FILES_SHELF
     val isArtistsGrid = shelf.title == YtMusicRepository.ARTISTS_SHELF
 
+    val sortSectionKey = when (shelf.title) {
+        YtMusicRepository.PLAYLISTS_SHELF -> "sort_order_playlists"
+        YtMusicRepository.ALBUMS_SHELF -> "sort_order_albums"
+        MELODIC_DOWNLOADS_SHELF -> "sort_order_downloads"
+        YtMusicRepository.PODCASTS_SHELF -> "sort_order_podcasts"
+        MELODIC_LOCAL_FILES_SHELF -> "sort_order_local_files"
+        YtMusicRepository.ARTISTS_SHELF -> "sort_order_followed_artists"
+        else -> "sort_order_${shelf.title.trim().lowercase()}"
+    }
+    val defaultSortMode = if (isPlaylistsShelf) MelodicGridSortMode.DEFAULT else MelodicGridSortMode.RECENT
+
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var isListView by rememberSaveable(shelf.title) { mutableStateOf(isLocalFilesShelf) }
     var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
     var activeFilter by rememberSaveable(shelf.title) { mutableStateOf(MelodicCollectionFilter.ALL) }
-    var sortMode by rememberSaveable(shelf.title) {
-        mutableStateOf(if (isPlaylistsShelf) MelodicGridSortMode.DEFAULT else MelodicGridSortMode.RECENT)
+    var sortMode by remember(sortSectionKey) {
+        val savedName = AppSettings.getMelodicSectionSort(sortSectionKey, defaultSortMode.name)
+        val initial = MelodicGridSortMode.entries.firstOrNull { it.name == savedName } ?: defaultSortMode
+        mutableStateOf(initial)
     }
 
     val displayTitle = when (shelf.title) {
@@ -173,6 +190,10 @@ fun MelodicLibraryGridPage(
                 if (MelodicCollectionFilter.PLAYLISTS in present) add(MelodicCollectionFilter.PLAYLISTS)
                 if (MelodicCollectionFilter.ARTISTS in present) add(MelodicCollectionFilter.ARTISTS)
                 if (MelodicCollectionFilter.SONGS in present) add(MelodicCollectionFilter.SONGS)
+                if (MelodicCollectionFilter.BY_YOU in present) add(MelodicCollectionFilter.BY_YOU)
+                if (MelodicCollectionFilter.FROM_SPOTIFY in present) add(MelodicCollectionFilter.FROM_SPOTIFY)
+                if (MelodicCollectionFilter.FROM_SOUNDCHORD in present) add(MelodicCollectionFilter.FROM_SOUNDCHORD)
+                if (MelodicCollectionFilter.FROM_APPLE_MUSIC in present) add(MelodicCollectionFilter.FROM_APPLE_MUSIC)
             }
         }
     }
@@ -278,6 +299,10 @@ fun MelodicLibraryGridPage(
                         MelodicCollectionFilter.PLAYLISTS -> stringResource(R.string.melodic_library_playlists)
                         MelodicCollectionFilter.ARTISTS -> stringResource(R.string.library_category_artists)
                         MelodicCollectionFilter.SONGS -> stringResource(R.string.library_category_songs)
+                        MelodicCollectionFilter.BY_YOU -> stringResource(R.string.melodic_filter_by_you)
+                        MelodicCollectionFilter.FROM_SPOTIFY -> stringResource(R.string.melodic_filter_spotify)
+                        MelodicCollectionFilter.FROM_SOUNDCHORD -> stringResource(R.string.melodic_filter_soundchord)
+                        MelodicCollectionFilter.FROM_APPLE_MUSIC -> stringResource(R.string.melodic_filter_apple_music)
                     }
                     Box(
                         modifier = Modifier
@@ -394,7 +419,10 @@ fun MelodicLibraryGridPage(
             title = stringResource(R.string.sort_by),
             options = sortOptions,
             selected = sortMode,
-            onSelect = { sortMode = it },
+            onSelect = { selectedMode ->
+                sortMode = selectedMode
+                AppSettings.setMelodicSectionSort(sortSectionKey, selectedMode.name)
+            },
             onDismiss = { sortSheetOpen = false },
         )
     }

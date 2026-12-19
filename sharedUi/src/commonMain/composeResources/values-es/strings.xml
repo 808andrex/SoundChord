@@ -494,4 +494,7 @@
     <string name="sort_date_added_toggle">Fecha añadida</string>
     <string name="sort_title_ascending">Alfabético (A a Z)</string>
     <string name="sort_title_descending">Alfabético (Z a A)</string>
+    <string name="melodic_greeting_morning">Buenos días</string>
+    <string name="melodic_greeting_afternoon">Buenas tardes</string>
+    <string name="melodic_greeting_evening">Buenas noches</string>
 </resources>

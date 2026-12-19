@@ -2066,4 +2066,17 @@
     <string name="melodic_replay_discover">Descubrir</string>
     <string name="melodic_replay_member_since">Miembro desde %1$s</string>
     <string name="melodic_replay_listener">Oyente</string>
+    <string name="melodic_replay_title">Tu Resumen</string>
+    <string name="melodic_replay_hero_eyebrow">TU EXPERIENCIA MUSICAL</string>
+    <string name="melodic_replay_period_week">Semana</string>
+    <string name="melodic_replay_period_month">Mes</string>
+    <string name="melodic_replay_period_year">Año</string>
+    <string name="melodic_replay_period_all">Siempre</string>
+    <string name="melodic_replay_this_month">Este mes</string>
+    <string name="melodic_replay_this_year">Este año</string>
+    <string name="melodic_replay_all_time">Desde siempre</string>
+    <string name="melodic_filter_by_you">Por ti</string>
+    <string name="melodic_filter_spotify">De Spotify</string>
+    <string name="melodic_filter_soundchord">De SoundChord</string>
+    <string name="melodic_filter_apple_music">De Apple Music</string>
 </resources>

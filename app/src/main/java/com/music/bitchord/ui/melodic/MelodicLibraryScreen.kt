@@ -47,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
@@ -137,6 +139,13 @@ fun MelodicLibraryScreen(
     val context = LocalContext.current
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+    val spotifyToken by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val cachedSpotifyPlaylists by com.music.bitchord.data.spotify.SpotifyLibrary.cachedPlaylists.collectAsStateWithLifecycle()
+    LaunchedEffect(spotifyToken) {
+        if (spotifyToken.isNotBlank()) {
+            runCatching { com.music.bitchord.data.spotify.SpotifyLibrary.refreshPlaylists() }
+        }
+    }
     val localFilesCount by produceState(initialValue = 0, context) {
         value = withContext(Dispatchers.IO) {
             runCatching { LocalMediaRepository.getLocalMusic(context).size }.getOrDefault(0)
@@ -161,11 +170,30 @@ fun MelodicLibraryScreen(
         }
     }
 
-    val playlistCards = remember(uiState.playlistsShelf.items, uiState.likedMusicCard.browseId) {
+    val playlistCards = remember(
+        uiState.playlistsShelf.items,
+        uiState.likedMusicCard.browseId,
+        cachedSpotifyPlaylists,
+        spotifyToken,
+    ) {
         val likedId = uiState.likedMusicCard.browseId
-        uiState.playlistsShelf.items.filterNot { item ->
+        val basePlaylists = uiState.playlistsShelf.items.filterNot { item ->
             likedId != null && item.browseId == likedId
         }
+        val spotifyItems = if (spotifyToken.isNotBlank()) {
+            cachedSpotifyPlaylists.map { playlist ->
+                ShelfItem(
+                    title = playlist.name,
+                    subtitle = playlist.owner ?: context.getString(R.string.spotify),
+                    thumbnailUrl = playlist.imageUrl,
+                    videoId = null,
+                    browseId = com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX + playlist.id,
+                )
+            }
+        } else {
+            emptyList()
+        }
+        (basePlaylists + spotifyItems).distinctBy { it.browseId ?: it.title }
     }
 
     val libraryAlbums = remember(uiState.albumsShelf.items) {
@@ -285,8 +313,6 @@ fun MelodicLibraryScreen(
                                     isReplay26Active = isReplay26Active,
                                     replay26Year = replay26Year,
                                     cards = replayCards,
-                                    holder = replayHolder,
-                                    memberSince = replayMemberSince,
                                     onOpenReplay26 = onOpenReplay26,
                                     onOpenReplayCard = onOpenReplayCard,
                                 )
@@ -878,17 +904,9 @@ private fun MelodicLibraryReplaySection(
     isReplay26Active: Boolean,
     replay26Year: Int,
     cards: List<ReplayHeroCard>,
-    holder: String,
-    memberSince: String?,
     onOpenReplay26: () -> Unit,
     onOpenReplayCard: (ReplayStoryPage) -> Unit,
 ) {
-    val holderDisplay = holder.ifBlank { stringResource(R.string.melodic_replay_listener) }
-    val metadataLine = if (!memberSince.isNullOrBlank()) {
-        "$holderDisplay • ${stringResource(R.string.melodic_replay_member_since, memberSince)}"
-    } else {
-        holderDisplay
-    }
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -910,7 +928,6 @@ private fun MelodicLibraryReplaySection(
         ) { card ->
             MelodicReplayStatCard(
                 card = card,
-                metadataLine = metadataLine,
                 onClick = { onOpenReplayCard(card.page) },
             )
         }
@@ -924,12 +941,20 @@ private fun MelodicReplayYearFeaturedCard(
 ) {
     val shape = RoundedCornerShape(20.dp)
     val shortYear = (year % 100).toString().padStart(2, '0')
+    val cardColor = Color(0xFFD96B1C)
+    val isLight = cardColor.luminance() > 0.5f
+    val contentColor = if (isLight) Color(0xFF141414) else Color.White
+    val secondaryColor = if (isLight) Color(0xFF141414).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.90f)
+    val badgeBg = if (isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f)
+    val buttonBg = if (isLight) Color(0xFF141414) else Color.White
+    val buttonContent = if (isLight) Color.White else Color(0xFF141414)
+
     Column(
         modifier = Modifier
             .width(292.dp)
             .height(176.dp)
             .clip(shape)
-            .background(Color(0xFFF3F3F6))
+            .background(cardColor)
             .clickable(onClick = onClick)
             .padding(18.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -942,12 +967,12 @@ private fun MelodicReplayYearFeaturedCard(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF0D0D0D))
+                    .background(badgeBg)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = stringResource(R.string.melodic_replay_badge, shortYear),
-                    color = Color.White,
+                    color = contentColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
@@ -956,14 +981,14 @@ private fun MelodicReplayYearFeaturedCard(
             Icon(
                 painter = org.jetbrains.compose.resources.painterResource(SharedRes.drawable.ic_logo),
                 contentDescription = null,
-                tint = Color(0xFF0D0D0D),
+                tint = contentColor,
                 modifier = Modifier.size(22.dp),
             )
         }
         Column {
             Text(
                 text = stringResource(R.string.melodic_replay_year_title, year),
-                color = Color(0xFF0D0D0D),
+                color = contentColor,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -972,7 +997,7 @@ private fun MelodicReplayYearFeaturedCard(
             Spacer(Modifier.height(3.dp))
             Text(
                 text = stringResource(R.string.melodic_replay_year_subtitle),
-                color = Color(0xFF0D0D0D).copy(alpha = 0.68f),
+                color = secondaryColor,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
                 maxLines = 2,
@@ -982,13 +1007,13 @@ private fun MelodicReplayYearFeaturedCard(
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .border(1.2.dp, Color(0xFF0D0D0D).copy(alpha = 0.85f), CircleShape)
+                .background(buttonBg)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 7.dp),
         ) {
             Text(
                 text = stringResource(R.string.melodic_replay_discover),
-                color = Color(0xFF0D0D0D),
+                color = buttonContent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -997,57 +1022,53 @@ private fun MelodicReplayYearFeaturedCard(
 }
 
 private val MelodicMinutesCuratedPalette = listOf(
-    Color(0xFF2B285C), // Índigo profundo
-    Color(0xFF184A38), // Verde esmeralda oscuro
-    Color(0xFF193D52), // Azul petróleo
-    Color(0xFF541C32), // Borgoña / vino oscuro
-    Color(0xFF3E2252), // Ciruela profundo
+    Color(0xFF353275), // Índigo profundo
+    Color(0xFF1D634A), // Verde esmeralda oscuro
+    Color(0xFF1E4F6B), // Azul petróleo
+    Color(0xFF702442), // Borgoña / vino oscuro
+    Color(0xFF522C6E), // Ciruela profundo
 )
 
 @Composable
 private fun MelodicReplayStatCard(
     card: ReplayHeroCard,
-    metadataLine: String,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
-    val baseDark = Color(0xFF1A1A1D)
-    val deepDark = Color(0xFF121215)
+    val baseSurface = Color(0xFF28282E)
 
-    val (targetTop, targetBottom) = if (!card.artworkUrl.isNullOrBlank()) {
+    val targetColor = if (!card.artworkUrl.isNullOrBlank()) {
         val palette = rememberArtworkPalette(
             imageUrl = card.artworkUrl,
             dark = true,
             artPx = CARD_ART_PX,
         )
-        lerp(baseDark, palette.accent, 0.36f) to lerp(deepDark, palette.wash, 0.42f)
+        lerp(baseSurface, palette.accent, 0.58f)
     } else {
         val slot = remember {
             val dayOfYear = java.time.LocalDate.now().dayOfYear
             (dayOfYear / 7) % MelodicMinutesCuratedPalette.size
         }
-        val curated = MelodicMinutesCuratedPalette[slot]
-        lerp(baseDark, curated, 0.65f) to lerp(deepDark, curated, 0.28f)
+        MelodicMinutesCuratedPalette[slot]
     }
 
-    val topColor by animateColorAsState(
-        targetValue = targetTop,
+    val solidColor by animateColorAsState(
+        targetValue = targetColor,
         animationSpec = tween(durationMillis = 420),
-        label = "melodic-replay-card-top",
+        label = "melodic-replay-card-solid",
     )
-    val bottomColor by animateColorAsState(
-        targetValue = targetBottom,
-        animationSpec = tween(durationMillis = 420),
-        label = "melodic-replay-card-bottom",
-    )
+
+    val isLight = solidColor.luminance() > 0.5f
+    val contentColor = if (isLight) Color(0xFF141414) else Color.White
+    val secondaryColor = if (isLight) Color(0xFF141414).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.88f)
+    val badgeBg = if (isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f)
 
     Column(
         modifier = Modifier
             .width(292.dp)
             .height(176.dp)
             .clip(shape)
-            .background(Brush.linearGradient(colors = listOf(topColor, bottomColor)))
-            .border(0.8.dp, Color.White.copy(alpha = 0.10f), shape)
+            .background(solidColor)
             .clickable(onClick = onClick)
             .padding(18.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -1057,49 +1078,49 @@ private fun MelodicReplayStatCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = card.label,
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(badgeBg)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = card.label.uppercase(java.util.Locale.getDefault()),
+                    color = contentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Icon(
                 painter = org.jetbrains.compose.resources.painterResource(SharedRes.drawable.ic_logo),
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.85f),
+                tint = contentColor,
                 modifier = Modifier.size(20.dp),
             )
         }
         Column {
             Text(
                 text = card.value,
-                color = Color.White,
+                color = contentColor,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!card.detail.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = card.detail,
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = secondaryColor,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Text(
-            text = metadataLine,
-            color = Color.White.copy(alpha = 0.50f),
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

@@ -1348,6 +1348,13 @@ object AppSettings {
         listenBrainzToken.value = secret(KEY_LISTENBRAINZ_TOKEN)
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
+        com.music.bitchord.data.spotify.SpotifyLibrary.cacheStore =
+            object : com.music.bitchord.data.spotify.SpotifyLibrary.CacheStore {
+                override fun read(): String? = prefs.getString(KEY_SPOTIFY_PLAYLISTS_CACHE, null)
+                override fun write(payload: String) {
+                    prefs.edit().putString(KEY_SPOTIFY_PLAYLISTS_CACHE, payload).apply()
+                }
+            }
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
         remoteReplay26Enabled.value = prefs.getBoolean(KEY_REMOTE_REPLAY26_ENABLED, false)
         remoteReplay26StartDate.value = prefs.getString(
@@ -2164,6 +2171,9 @@ object AppSettings {
         spotifySpdcToken.value = value
         putSecret(KEY_SPOTIFY_SPDC_TOKEN, value)
         SpotifyToken.invalidate()
+        if (value.isBlank()) {
+            com.music.bitchord.data.spotify.SpotifyLibrary.clearCache()
+        }
     }
 
     fun setLastfmScrobbleEnabled(value: Boolean) {
@@ -2399,6 +2409,19 @@ object AppSettings {
     fun setLibrarySort(value: LibrarySort) {
         librarySort.value = value
         prefs.edit().putString(KEY_LIBRARY_SORT, value.name).apply()
+    }
+
+    fun getMelodicSectionSort(sectionKey: String, default: String): String =
+        if (::prefs.isInitialized) {
+            prefs.getString("$KEY_MELODIC_SORT_PREFIX$sectionKey", null) ?: default
+        } else {
+            default
+        }
+
+    fun setMelodicSectionSort(sectionKey: String, value: String) {
+        if (::prefs.isInitialized) {
+            prefs.edit().putString("$KEY_MELODIC_SORT_PREFIX$sectionKey", value).apply()
+        }
     }
 
     fun setDetailSongSort(browseId: String, value: SongSort) {
@@ -2788,6 +2811,8 @@ object AppSettings {
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
     private const val KEY_LIBRARY_SORT = "library_sort"
+    private const val KEY_MELODIC_SORT_PREFIX = "melodic_sort_"
+    private const val KEY_SPOTIFY_PLAYLISTS_CACHE = "spotify_playlists_cache_v1"
     private const val KEY_DETAIL_SONG_SORTS = "detail_song_sorts"
     private const val KEY_LOCAL_MUSIC_VIEW_TYPE = "local_music_view_type"
     private const val KEY_DOWNLOADED_MUSIC_VIEW_TYPE = "downloaded_music_view_type"

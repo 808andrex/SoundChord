@@ -1942,4 +1942,17 @@
     <string name="melodic_replay_discover">Discover</string>
     <string name="melodic_replay_member_since">Member since %1$s</string>
     <string name="melodic_replay_listener">Listener</string>
+    <string name="melodic_replay_title">Your Replay</string>
+    <string name="melodic_replay_hero_eyebrow">YOUR MUSIC EXPERIENCE</string>
+    <string name="melodic_replay_period_week">Week</string>
+    <string name="melodic_replay_period_month">Month</string>
+    <string name="melodic_replay_period_year">Year</string>
+    <string name="melodic_replay_period_all">All time</string>
+    <string name="melodic_replay_this_month">This month</string>
+    <string name="melodic_replay_this_year">This year</string>
+    <string name="melodic_replay_all_time">All time</string>
+    <string name="melodic_filter_by_you">By you</string>
+    <string name="melodic_filter_spotify">From Spotify</string>
+    <string name="melodic_filter_soundchord">From SoundChord</string>
+    <string name="melodic_filter_apple_music">From Apple Music</string>
 </resources>

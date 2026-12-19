@@ -486,6 +486,8 @@ fun MelodicArtistShelfScreen(
     onBack: () -> Unit,
     onItemClick: (ShelfItem) -> Unit,
     isLoading: Boolean = false,
+    initialSortOrder: Int = 0,
+    onSortOrderChange: (Int) -> Unit = {},
     onPlayItems: (List<ShelfItem>, Int) -> Unit = { _, _ -> },
     onItemLongPress: (ShelfItem) -> Unit = {},
 ) {
@@ -496,7 +498,7 @@ fun MelodicArtistShelfScreen(
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var sortOrder by rememberSaveable(shelf.title) { mutableStateOf(0) } // 0 = default/recent, 1 = A-Z, 2 = Z-A
+    var sortOrder by remember(shelf.title, initialSortOrder) { mutableStateOf(initialSortOrder) } // 0 = default/recent, 1 = A-Z, 2 = Z-A
     var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
     var isListView by rememberSaveable(shelf.title) { mutableStateOf(isPopular || isVideoShelf) }
 
@@ -867,7 +869,10 @@ fun MelodicArtistShelfScreen(
             title = stringResource(Res.string.sort_by),
             options = sortOptions,
             selected = sortOrder,
-            onSelect = { sortOrder = it },
+            onSelect = { selected ->
+                sortOrder = selected
+                onSortOrderChange(selected)
+            },
             onDismiss = { sortSheetOpen = false },
         )
     }

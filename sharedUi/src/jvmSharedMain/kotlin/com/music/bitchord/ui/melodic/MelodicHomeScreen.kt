@@ -101,7 +101,10 @@ import com.music.bitchord.sharedui.resources.ic_logo
 import com.music.bitchord.sharedui.resources.melodic_featured_mix_subtitle
 import com.music.bitchord.sharedui.resources.melodic_forgotten_favorites
 import com.music.bitchord.sharedui.resources.melodic_from_your_library
+import com.music.bitchord.sharedui.resources.melodic_greeting_afternoon
+import com.music.bitchord.sharedui.resources.melodic_greeting_evening
 import com.music.bitchord.sharedui.resources.melodic_greeting_hello
+import com.music.bitchord.sharedui.resources.melodic_greeting_morning
 import com.music.bitchord.sharedui.resources.melodic_guest_name
 import com.music.bitchord.sharedui.resources.melodic_latest_videos
 import com.music.bitchord.sharedui.resources.melodic_moods_and_genres
@@ -1279,6 +1282,13 @@ private fun MelodicTopHeader(
             }
         }
 
+        val greetingRes = remember {
+            when (java.time.LocalTime.now().hour) {
+                in 5..11 -> Res.string.melodic_greeting_morning
+                in 12..18 -> Res.string.melodic_greeting_afternoon
+                else -> Res.string.melodic_greeting_evening
+            }
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -1286,18 +1296,18 @@ private fun MelodicTopHeader(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = listenerName?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.melodic_guest_name),
+                text = stringResource(greetingRes),
                 style = melodicTextStyle(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 22.sp,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 24.sp,
                 ),
                 color = MelodicTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(Res.string.melodic_greeting_hello),
+                text = listenerName?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.melodic_guest_name),
                 style = melodicTextStyle(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Normal,

@@ -2,7 +2,14 @@ package com.music.bitchord.data.spotify
 
 import com.music.bitchord.data.Http
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -24,6 +31,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** A Spotify playlist's page id in the detail stack: this plus the playlist id (or [SpotifyLibrary.LIKED_ID]). */
 const val SPOTIFY_PAGE_PREFIX = "spotify:playlist:"
 
+@Serializable
 data class SpotifyPlaylist(
     val id: String,
     val name: String,
@@ -56,6 +64,24 @@ object SpotifyLibrary {
     @Volatile
     var auth: Auth? = null
 
+    /** Optional persistent cache store installed by the host app (SharedPreferences/disk). */
+    interface CacheStore {
+        fun read(): String?
+        fun write(payload: String)
+    }
+
+    @Volatile
+    var cacheStore: CacheStore? = null
+
+    private val _cachedPlaylists = MutableStateFlow<List<SpotifyPlaylist>>(emptyList())
+    val cachedPlaylists: StateFlow<List<SpotifyPlaylist>> = _cachedPlaylists.asStateFlow()
+    private val refreshMutex = Mutex()
+    @Volatile
+    private var diskLoaded = false
+    @Volatile
+    private var lastFetchedAtMs = 0L
+    private const val CACHE_FRESH_MS = 60_000L
+
     private const val GQL = "https://api-partner.spotify.com/pathfinder/v2/query"
     private const val LIBRARY = "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3"
     private const val PLAYLIST = "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763"
@@ -71,6 +97,48 @@ object SpotifyLibrary {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
+    /** Loads persisted playlists into [cachedPlaylists] off the main thread. */
+    suspend fun loadCachedFromDisk() = withContext(Dispatchers.IO) {
+        if (diskLoaded) return@withContext
+        diskLoaded = true
+        val raw = runCatching { cacheStore?.read() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@withContext
+        val decoded = runCatching {
+            json.decodeFromString(ListSerializer(SpotifyPlaylist.serializer()), raw)
+        }.getOrNull()
+        if (!decoded.isNullOrEmpty() && _cachedPlaylists.value.isEmpty()) {
+            _cachedPlaylists.value = decoded
+        }
+    }
+
+    /** Clears both in-memory and persistent Spotify playlist caches (e.g. on sign out). */
+    fun clearCache() {
+        _cachedPlaylists.value = emptyList()
+        lastFetchedAtMs = 0L
+        diskLoaded = true
+        runCatching { cacheStore?.write("") }
+    }
+
+    /**
+     * Refreshes [cachedPlaylists] in the background without clearing existing items.
+     * Skips redundant network fetches within [CACHE_FRESH_MS] unless [force] is true.
+     */
+    suspend fun refreshPlaylists(force: Boolean = false): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
+        loadCachedFromDisk()
+        val now = System.currentTimeMillis()
+        val current = _cachedPlaylists.value
+        if (!force && current.isNotEmpty() && (now - lastFetchedAtMs) < CACHE_FRESH_MS) {
+            return@withContext current
+        }
+        refreshMutex.withLock {
+            val recheckNow = System.currentTimeMillis()
+            val recheck = _cachedPlaylists.value
+            if (!force && recheck.isNotEmpty() && (recheckNow - lastFetchedAtMs) < CACHE_FRESH_MS) {
+                return@withContext recheck
+            }
+            playlists()
+        }
+    }
+
     /** Every playlist in the library, however many pages it takes. */
     suspend fun playlists(): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
         val headers = authHeaders()
@@ -84,7 +152,15 @@ object SpotifyLibrary {
         }
         // Liked Songs is not a playlist to Spotify's library query, so it is
         // always offered first rather than depending on it turning up there.
-        listOf(SpotifyPlaylist(id = LIKED_ID, name = "Liked Songs", owner = null, imageUrl = LIKED_COVER)) + collected
+        val result = listOf(SpotifyPlaylist(id = LIKED_ID, name = "Liked Songs", owner = null, imageUrl = LIKED_COVER)) + collected
+        _cachedPlaylists.value = result
+        lastFetchedAtMs = System.currentTimeMillis()
+        diskLoaded = true
+        runCatching {
+            val encoded = json.encodeToString(ListSerializer(SpotifyPlaylist.serializer()), result)
+            cacheStore?.write(encoded)
+        }
+        result
     }
 
     /**

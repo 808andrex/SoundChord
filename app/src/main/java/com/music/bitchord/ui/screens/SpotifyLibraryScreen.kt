@@ -60,21 +60,20 @@ fun SpotifyLibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val cookie by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
-    var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
+    val playlists by SpotifyLibrary.cachedPlaylists.collectAsStateWithLifecycle()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(cookie) {
         if (cookie.isBlank()) {
-            playlists = emptyList()
+            SpotifyLibrary.clearCache()
             error = null
             return@LaunchedEffect
         }
-        loading = true
+        loading = playlists.isEmpty()
         error = null
-        runCatching { SpotifyLibrary.playlists() }
-            .onSuccess { playlists = it }
-            .onFailure { error = it.message }
+        runCatching { SpotifyLibrary.refreshPlaylists() }
+            .onFailure { if (playlists.isEmpty()) error = it.message }
         loading = false
     }
 
