@@ -325,6 +325,8 @@ private fun MelodicSearchHeader(
         ) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    MelodicSearchAvatar(avatarUrl, onOpenProfile, 36.dp)
+                    Spacer(Modifier.width(12.dp))
                     Text(
                         text = title,
                         color = Color.White,
@@ -335,13 +337,13 @@ private fun MelodicSearchHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    MelodicSearchAvatar(avatarUrl, onOpenProfile, 48.dp)
                 }
                 Spacer(Modifier.height(18.dp))
             }
         }
         if (active) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MelodicSearchAvatar(avatarUrl, onOpenProfile, 36.dp)
                 MelodicSearchPill(
                     placeholder = placeholder,
                     query = query,
@@ -354,7 +356,6 @@ private fun MelodicSearchHeader(
                     focusRequester = focusRequester,
                     modifier = Modifier.weight(1f),
                 )
-                MelodicSearchAvatar(avatarUrl, onOpenProfile, 44.dp)
             }
         } else {
             MelodicSearchPill(

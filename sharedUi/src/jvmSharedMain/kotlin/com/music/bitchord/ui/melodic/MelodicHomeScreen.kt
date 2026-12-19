@@ -1246,7 +1246,7 @@ private fun MelodicTopHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .background(Color.White)
                 .border(width = 1.dp, color = Color.White.copy(alpha = 0.20f), shape = CircleShape)

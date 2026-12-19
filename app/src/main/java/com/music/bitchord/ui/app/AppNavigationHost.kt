@@ -1347,19 +1347,58 @@ internal fun AppNavigationHost(
                 val expandedShowAllShelf by viewModel.expandedShowAllShelf.collectAsStateWithLifecycle()
                 val expandedShowAllLoading by viewModel.expandedShowAllLoading.collectAsStateWithLifecycle()
                 val isMelodicDownloadsShelf = pageRoute.shelf.title == com.music.bitchord.ui.melodic.MELODIC_DOWNLOADS_SHELF
+                val isMelodicLocalFilesShelf = pageRoute.shelf.title == com.music.bitchord.ui.melodic.MELODIC_LOCAL_FILES_SHELF
                 val isBuiltinLibraryShelf = pageRoute.shelf.title == YtMusicRepository.PLAYLISTS_SHELF ||
                     pageRoute.shelf.title == YtMusicRepository.ARTISTS_SHELF ||
                     pageRoute.shelf.title == YtMusicRepository.ALBUMS_SHELF ||
                     pageRoute.shelf.title == YtMusicRepository.PODCASTS_SHELF ||
-                    isMelodicDownloadsShelf
-                val melodicDownloadedSongs by produceState(initialValue = emptyList<Song>(), isMelodicDownloadsShelf, states.downloadedReleases) {
-                    value = if (isMelodicDownloadsShelf) {
+                    isMelodicDownloadsShelf ||
+                    isMelodicLocalFilesShelf
+                val melodicDownloadedSongs = emptyList<Song>()
+                val melodicLocalSongs by produceState(initialValue = emptyList<Song>(), isMelodicLocalFilesShelf) {
+                    value = if (isMelodicLocalFilesShelf) {
                         withContext(Dispatchers.IO) {
-                            runCatching { Downloads.getDownloadedSongs(context) }.getOrDefault(emptyList())
+                            runCatching { com.music.bitchord.data.LocalMediaRepository.getLocalMusic(context) }.getOrDefault(emptyList())
                         }
                     } else {
                         emptyList()
                     }
+                }
+                val melodicItemCategories = remember(
+                    isMelodicDownloadsShelf,
+                    isMelodicLocalFilesShelf,
+                    states.downloadedReleases,
+                    melodicDownloadedSongs,
+                    melodicLocalSongs,
+                ) {
+                    val map = HashMap<String, com.music.bitchord.ui.melodic.MelodicCollectionFilter>()
+                    if (isMelodicDownloadsShelf) {
+                        states.downloadedReleases.forEach { release ->
+                            val id = Downloads.pageIdFor(release.id)
+                            map[id] = if (release.playlist) {
+                                com.music.bitchord.ui.melodic.MelodicCollectionFilter.PLAYLISTS
+                            } else {
+                                com.music.bitchord.ui.melodic.MelodicCollectionFilter.ALBUMS
+                            }
+                        }
+                        melodicDownloadedSongs.forEach { song ->
+                            map[song.videoId] = com.music.bitchord.ui.melodic.MelodicCollectionFilter.SONGS
+                        }
+                    } else if (isMelodicLocalFilesShelf) {
+                        melodicLocalSongs.forEach { song ->
+                            map[song.videoId] = com.music.bitchord.ui.melodic.MelodicCollectionFilter.SONGS
+                            if (song.artist.isNotBlank()) {
+                                map[com.music.bitchord.data.LocalGroups.artistPageId("local:all", song.artist)] =
+                                    com.music.bitchord.ui.melodic.MelodicCollectionFilter.ARTISTS
+                            }
+                            val albumName = song.albumName.orEmpty()
+                            if (albumName.isNotBlank()) {
+                                map[com.music.bitchord.data.LocalGroups.albumPageId("local:all", albumName)] =
+                                    com.music.bitchord.ui.melodic.MelodicCollectionFilter.ALBUMS
+                            }
+                        }
+                    }
+                    map
                 }
                 val shelf = when (pageRoute.shelf.title) {
                     YtMusicRepository.PLAYLISTS_SHELF -> {
@@ -1392,22 +1431,51 @@ internal fun AppNavigationHost(
                                 browseId = Downloads.pageIdFor(release.id),
                             )
                         }
-                        val trackItems = if (releaseItems.isEmpty()) {
-                            melodicDownloadedSongs.map { song ->
-                                ShelfItem(
-                                    title = song.title,
-                                    subtitle = song.artist,
-                                    thumbnailUrl = song.thumbnailUrl,
-                                    videoId = song.videoId,
-                                    browseId = null,
-                                )
-                            }
-                        } else {
-                            emptyList()
-                        }
                         HomeShelf(
                             title = com.music.bitchord.ui.melodic.MELODIC_DOWNLOADS_SHELF,
-                            items = (releaseItems + trackItems).distinctBy { it.browseId ?: it.videoId ?: it.title },
+                            items = releaseItems.distinctBy { it.browseId ?: it.title },
+                        )
+                    }
+                    com.music.bitchord.ui.melodic.MELODIC_LOCAL_FILES_SHELF -> {
+                        val songItems = melodicLocalSongs.map { song ->
+                            ShelfItem(
+                                title = song.title,
+                                subtitle = song.artist,
+                                thumbnailUrl = song.thumbnailUrl,
+                                videoId = song.videoId,
+                                browseId = null,
+                            )
+                        }
+                        val albumItems = melodicLocalSongs
+                            .mapNotNull { song ->
+                                val albumName = song.albumName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                albumName to song
+                            }
+                            .distinctBy { (albumName, _) -> albumName.lowercase() }
+                            .map { (albumName, song) ->
+                                ShelfItem(
+                                    title = albumName,
+                                    subtitle = song.artist,
+                                    thumbnailUrl = song.thumbnailUrl,
+                                    videoId = null,
+                                    browseId = com.music.bitchord.data.LocalGroups.albumPageId("local:all", albumName),
+                                )
+                            }
+                        val artistItems = melodicLocalSongs
+                            .filter { it.artist.isNotBlank() }
+                            .distinctBy { it.artist.lowercase() }
+                            .map { song ->
+                                ShelfItem(
+                                    title = song.artist,
+                                    subtitle = "",
+                                    thumbnailUrl = song.thumbnailUrl,
+                                    videoId = null,
+                                    browseId = com.music.bitchord.data.LocalGroups.artistPageId("local:all", song.artist),
+                                )
+                            }
+                        HomeShelf(
+                            title = com.music.bitchord.ui.melodic.MELODIC_LOCAL_FILES_SHELF,
+                            items = (songItems + albumItems + artistItems).distinctBy { it.browseId ?: it.videoId ?: it.title },
                         )
                     }
                     YtMusicRepository.ARTISTS_SHELF -> {
@@ -1482,7 +1550,13 @@ internal fun AppNavigationHost(
                             onBack = { navigator.pop() },
                             onItemClick = { item ->
                                 val vid = item.videoId
-                                if (isMelodicDownloadsShelf && vid != null && item.browseId == null) {
+                                if ((isMelodicDownloadsShelf || isMelodicLocalFilesShelf) && vid != null && item.browseId == null) {
+                                    val sourceLabel = if (isMelodicLocalFilesShelf) {
+                                        context.getString(R.string.local_music)
+                                    } else {
+                                        context.getString(R.string.downloads)
+                                    }
+                                    val sourceId = if (isMelodicLocalFilesShelf) "local:all" else "local:downloads"
                                     actions.onPlayRadio(
                                         Song(
                                             videoId = vid,
@@ -1490,7 +1564,7 @@ internal fun AppNavigationHost(
                                             artist = item.subtitle,
                                             thumbnailUrl = item.thumbnailUrl,
                                         ),
-                                        QueueSource(context.getString(R.string.downloads), PlaybackSourceType.BROWSE, "local:downloads"),
+                                        QueueSource(sourceLabel, PlaybackSourceType.BROWSE, sourceId),
                                     )
                                 } else {
                                     actions.onLibraryItemClick(item)
@@ -1498,7 +1572,7 @@ internal fun AppNavigationHost(
                             },
                             onItemLongPress = { item ->
                                 val vid = item.videoId
-                                if (isMelodicDownloadsShelf && vid != null && item.browseId == null) {
+                                if ((isMelodicDownloadsShelf || isMelodicLocalFilesShelf) && vid != null && item.browseId == null) {
                                     actions.onOpenSongMenu(
                                         Song(
                                             videoId = vid,
@@ -1516,6 +1590,7 @@ internal fun AppNavigationHost(
                             } else {
                                 null
                             },
+                            itemCategories = melodicItemCategories,
                             refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
                             onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
                             pullState = lists.libraryPull,
@@ -2967,13 +3042,12 @@ internal fun AppNavigationHost(
                             )
                         },
                         onOpenLocalFiles = {
-                            onLibraryShelfClick(
-                                ShelfItem(
-                                    title = context.getString(R.string.local_music),
-                                    subtitle = context.getString(R.string.audio_files_on_device),
-                                    thumbnailUrl = null,
-                                    videoId = null,
-                                    browseId = "local:all",
+                            navigator.push(
+                                AppRoute.LibraryShowAll(
+                                    HomeShelf(
+                                        title = com.music.bitchord.ui.melodic.MELODIC_LOCAL_FILES_SHELF,
+                                        items = emptyList(),
+                                    ),
                                 ),
                             )
                         },

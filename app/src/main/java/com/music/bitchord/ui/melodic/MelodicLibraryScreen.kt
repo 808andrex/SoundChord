@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.melodic
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
@@ -72,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShelfItem
@@ -89,6 +92,7 @@ import com.music.bitchord.ui.components.rememberCoverTap
 import com.music.bitchord.ui.replay.ReplayHeroCard
 import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.screens.AppleMusicLibraryUiState
+import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -319,6 +323,31 @@ private fun MelodicLibraryHeader(
             .padding(top = 10.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF242428))
+                .clickable(onClick = onOpenProfile),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!avatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = stringResource(R.string.editorial_open_profile),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = stringResource(R.string.editorial_open_profile),
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
         Text(
             text = stringResource(R.string.library),
             color = Color.White,
@@ -354,30 +383,6 @@ private fun MelodicLibraryHeader(
                     tint = Color.White,
                     modifier = Modifier.size(23.dp),
                 )
-            }
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF242428))
-                    .clickable(onClick = onOpenProfile),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!avatarUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = avatarUrl,
-                        contentDescription = stringResource(R.string.editorial_open_profile),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = stringResource(R.string.editorial_open_profile),
-                        tint = Color.White,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
             }
         }
     }
@@ -658,19 +663,21 @@ private fun MelodicLibraryCollectionSection(
             },
         )
 
-        // 5. Archivos locales
-        MelodicCollectionRow(
-            title = stringResource(R.string.melodic_library_local_files),
-            count = localFilesCount,
-            onClick = onLocalFilesClick,
-            leading = {
-                MelodicCollectionThumb(
-                    imageUrl = null,
-                    fallbackIcon = Icons.Outlined.Folder,
-                    isCircle = false,
-                )
-            },
-        )
+        // 5. Archivos locales (solo si hay música local en el dispositivo)
+        if (localFilesCount > 0) {
+            MelodicCollectionRow(
+                title = stringResource(R.string.melodic_library_local_files),
+                count = localFilesCount,
+                onClick = onLocalFilesClick,
+                leading = {
+                    MelodicCollectionThumb(
+                        imageUrl = null,
+                        fallbackIcon = Icons.Outlined.Folder,
+                        isCircle = false,
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -989,6 +996,14 @@ private fun MelodicReplayYearFeaturedCard(
     }
 }
 
+private val MelodicMinutesCuratedPalette = listOf(
+    Color(0xFF2B285C), // Índigo profundo
+    Color(0xFF184A38), // Verde esmeralda oscuro
+    Color(0xFF193D52), // Azul petróleo
+    Color(0xFF541C32), // Borgoña / vino oscuro
+    Color(0xFF3E2252), // Ciruela profundo
+)
+
 @Composable
 private fun MelodicReplayStatCard(
     card: ReplayHeroCard,
@@ -996,13 +1011,43 @@ private fun MelodicReplayStatCard(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
+    val baseDark = Color(0xFF1A1A1D)
+    val deepDark = Color(0xFF121215)
+
+    val (targetTop, targetBottom) = if (!card.artworkUrl.isNullOrBlank()) {
+        val palette = rememberArtworkPalette(
+            imageUrl = card.artworkUrl,
+            dark = true,
+            artPx = CARD_ART_PX,
+        )
+        lerp(baseDark, palette.accent, 0.36f) to lerp(deepDark, palette.wash, 0.42f)
+    } else {
+        val slot = remember {
+            val dayOfYear = java.time.LocalDate.now().dayOfYear
+            (dayOfYear / 7) % MelodicMinutesCuratedPalette.size
+        }
+        val curated = MelodicMinutesCuratedPalette[slot]
+        lerp(baseDark, curated, 0.65f) to lerp(deepDark, curated, 0.28f)
+    }
+
+    val topColor by animateColorAsState(
+        targetValue = targetTop,
+        animationSpec = tween(durationMillis = 420),
+        label = "melodic-replay-card-top",
+    )
+    val bottomColor by animateColorAsState(
+        targetValue = targetBottom,
+        animationSpec = tween(durationMillis = 420),
+        label = "melodic-replay-card-bottom",
+    )
+
     Column(
         modifier = Modifier
             .width(292.dp)
             .height(176.dp)
             .clip(shape)
-            .background(Color(0xFF1A1A1D))
-            .border(0.8.dp, Color.White.copy(alpha = 0.08f), shape)
+            .background(Brush.linearGradient(colors = listOf(topColor, bottomColor)))
+            .border(0.8.dp, Color.White.copy(alpha = 0.10f), shape)
             .clickable(onClick = onClick)
             .padding(18.dp),
         verticalArrangement = Arrangement.SpaceBetween,

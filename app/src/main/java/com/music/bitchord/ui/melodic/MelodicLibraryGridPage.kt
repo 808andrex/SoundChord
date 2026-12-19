@@ -26,10 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -89,6 +91,15 @@ import com.music.bitchord.ui.components.rememberCoverTap
 import com.music.bitchord.ui.screens.pinnedFirst
 
 const val MELODIC_DOWNLOADS_SHELF = "melodic:downloads"
+const val MELODIC_LOCAL_FILES_SHELF = "melodic:local_files"
+
+enum class MelodicCollectionFilter {
+    ALL,
+    ALBUMS,
+    PLAYLISTS,
+    ARTISTS,
+    SONGS,
+}
 
 private enum class MelodicGridSortMode {
     RECENT,
@@ -114,6 +125,7 @@ fun MelodicLibraryGridPage(
     onItemClick: (ShelfItem) -> Unit,
     onItemLongPress: (ShelfItem) -> Unit,
     onNewPlaylist: (() -> Unit)? = null,
+    itemCategories: Map<String, MelodicCollectionFilter> = emptyMap(),
     refreshing: Boolean,
     onRefresh: () -> Unit,
     pullState: PullToRefreshState,
@@ -126,12 +138,14 @@ fun MelodicLibraryGridPage(
 
     val isPlaylistsShelf = shelf.title == YtMusicRepository.PLAYLISTS_SHELF
     val isDownloadsShelf = shelf.title == MELODIC_DOWNLOADS_SHELF
+    val isLocalFilesShelf = shelf.title == MELODIC_LOCAL_FILES_SHELF
     val isArtistsGrid = shelf.title == YtMusicRepository.ARTISTS_SHELF
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var isListView by rememberSaveable { mutableStateOf(false) }
+    var isListView by rememberSaveable(shelf.title) { mutableStateOf(isLocalFilesShelf) }
     var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var activeFilter by rememberSaveable(shelf.title) { mutableStateOf(MelodicCollectionFilter.ALL) }
     var sortMode by rememberSaveable(shelf.title) {
         mutableStateOf(if (isPlaylistsShelf) MelodicGridSortMode.DEFAULT else MelodicGridSortMode.RECENT)
     }
@@ -142,8 +156,28 @@ fun MelodicLibraryGridPage(
         YtMusicRepository.ALBUMS_SHELF -> stringResource(R.string.library_category_albums)
         YtMusicRepository.PODCASTS_SHELF -> stringResource(R.string.melodic_library_podcasts)
         MELODIC_DOWNLOADS_SHELF -> stringResource(R.string.melodic_library_downloaded_music)
+        MELODIC_LOCAL_FILES_SHELF -> stringResource(R.string.melodic_library_local_files)
         else -> shelf.title
     }
+
+    val availableFilters = remember(shelf.items, itemCategories) {
+        if (itemCategories.isEmpty() || shelf.items.isEmpty()) {
+            emptyList()
+        } else {
+            val present = shelf.items.mapNotNullTo(HashSet()) { item ->
+                itemCategories[item.browseId ?: item.videoId ?: "${item.title}_${item.subtitle}"]
+            }
+            buildList {
+                add(MelodicCollectionFilter.ALL)
+                if (MelodicCollectionFilter.ALBUMS in present) add(MelodicCollectionFilter.ALBUMS)
+                if (MelodicCollectionFilter.PLAYLISTS in present) add(MelodicCollectionFilter.PLAYLISTS)
+                if (MelodicCollectionFilter.ARTISTS in present) add(MelodicCollectionFilter.ARTISTS)
+                if (MelodicCollectionFilter.SONGS in present) add(MelodicCollectionFilter.SONGS)
+            }
+        }
+    }
+
+    val effectiveFilter = if (activeFilter in availableFilters) activeFilter else MelodicCollectionFilter.ALL
 
     val sortOptions = when {
         isPlaylistsShelf -> listOf(
@@ -169,9 +203,18 @@ fun MelodicLibraryGridPage(
         )
     }
 
-    val sortedItems = remember(shelf, pinnedPlaylists, recentTimestamps, sortMode, searchQuery) {
+    val sortedItems = remember(shelf, pinnedPlaylists, recentTimestamps, sortMode, searchQuery, effectiveFilter, itemCategories) {
         val base = shelf.pinnedFirst(pinnedPlaylists).items
             .distinctBy { it.browseId ?: it.videoId ?: "${it.title}_${it.subtitle}" }
+            .let { items ->
+                if (effectiveFilter == MelodicCollectionFilter.ALL || itemCategories.isEmpty()) {
+                    items
+                } else {
+                    items.filter { item ->
+                        itemCategories[item.browseId ?: item.videoId ?: "${item.title}_${item.subtitle}"] == effectiveFilter
+                    }
+                }
+            }
         val sorted = when (sortMode) {
             MelodicGridSortMode.DEFAULT -> base
             MelodicGridSortMode.RECENT -> if (recentTimestamps.isEmpty()) {
@@ -215,6 +258,50 @@ fun MelodicLibraryGridPage(
             onCycleSort = { sortSheetOpen = true },
             onToggleViewMode = { isListView = !isListView },
         )
+
+        if (availableFilters.size > 1) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 6.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowItems(
+                    items = availableFilters,
+                    key = { it.name },
+                ) { filter ->
+                    val selected = effectiveFilter == filter
+                    val label = when (filter) {
+                        MelodicCollectionFilter.ALL -> stringResource(R.string.melodic_filter_all)
+                        MelodicCollectionFilter.ALBUMS -> stringResource(R.string.library_category_albums)
+                        MelodicCollectionFilter.PLAYLISTS -> stringResource(R.string.melodic_library_playlists)
+                        MelodicCollectionFilter.ARTISTS -> stringResource(R.string.library_category_artists)
+                        MelodicCollectionFilter.SONGS -> stringResource(R.string.library_category_songs)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) Color.White else MelodicGridSurface)
+                            .then(
+                                if (selected) Modifier
+                                else Modifier.border(0.8.dp, MelodicGridBorder, CircleShape),
+                            )
+                            .clickable { activeFilter = filter }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) MelodicGridBackground else Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
 
         PullToRefresh(
             refreshing = refreshing,
