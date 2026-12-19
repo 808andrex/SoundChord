@@ -1957,4 +1957,15 @@
     <string name="melodic_filter_apple_music">From Apple Music</string>
     <string name="melodic_filter_youtube_music">From YouTube Music</string>
     <string name="melodic_sort_recently_played">Recently played</string>
+    <string name="melodic_library_artist_singles">Singles &amp; Other Songs</string>
+    <string name="melodic_library_artist_no_albums">No albums or songs found in your library</string>
+    <string name="melodic_playlist_customize">Customize</string>
+    <string name="melodic_playlist_create_cover">Create cover</string>
+    <string name="melodic_playlist_name_label">Name</string>
+    <string name="melodic_playlist_add_description">Add a description</string>
+    <string name="melodic_playlist_description_hint">Playlist description</string>
+    <string name="melodic_playlist_preferences">Preferences</string>
+    <string name="melodic_playlist_collaborative">Collaborative</string>
+    <string name="melodic_playlist_private">Private</string>
+    <string name="melodic_playlist_create_action">Create</string>
 </resources>

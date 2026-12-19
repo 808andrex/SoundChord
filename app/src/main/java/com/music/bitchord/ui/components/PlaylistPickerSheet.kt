@@ -28,6 +28,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.music.bitchord.data.PlaylistCoverChoice
+import com.music.bitchord.data.PlaylistCoverStore
+import com.music.bitchord.data.PlaylistCoverStyle
+import java.util.UUID
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -144,6 +150,7 @@ fun PlaylistPickerSheet(
     onOpenDriveBackup: (() -> Unit)? = null,
     headerTitle: String? = null,
     ownedPlaylists: Map<String, Boolean> = emptyMap(),
+    onCreateWithChoice: ((String, PlaylistPrivacy, PlaylistCoverChoice?) -> Unit)? = null,
 ) {
     var creating by remember { mutableStateOf(startCreating) }
     // By id rather than by value: the list is re-fetched under an open sheet,
@@ -207,15 +214,44 @@ fun PlaylistPickerSheet(
                 .statusBarsPadding(),
         ) {
             if (creating) {
-                NewPlaylistForm(
-                    // Nowhere to go back to when the sheet opened straight onto
-                    // the form, so that bar closes it instead.
-                    onBack = if (startCreating) null else ({ creating = false }),
-                    onClose = { closeAfter {} },
-                    onCreate = { name, privacy, cover -> closeAfter { onCreate(name, privacy, cover) } },
-                    offline = offline,
-                    onOpenDriveBackup = onOpenDriveBackup,
-                )
+                val isMelodicDark = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK
+                if (isMelodicDark) {
+                    com.music.bitchord.ui.melodic.MelodicCreatePlaylistForm(
+                        onBack = if (startCreating) null else ({ creating = false }),
+                        onClose = { closeAfter {} },
+                        onCreate = { name, privacy, choice ->
+                            closeAfter {
+                                if (onCreateWithChoice != null) {
+                                    onCreateWithChoice(name, privacy, choice)
+                                } else {
+                                    onCreate(name, privacy, (choice as? PlaylistCoverChoice.Picked)?.uri)
+                                }
+                            }
+                        },
+                        offline = offline,
+                        artworkUrl = song?.thumbnailUrl,
+                        onOpenDriveBackup = onOpenDriveBackup,
+                    )
+                } else {
+                    NewPlaylistForm(
+                        // Nowhere to go back to when the sheet opened straight onto
+                        // the form, so that bar closes it instead.
+                        onBack = if (startCreating) null else ({ creating = false }),
+                        onClose = { closeAfter {} },
+                        onCreate = { name, privacy, choice ->
+                            closeAfter {
+                                if (onCreateWithChoice != null) {
+                                    onCreateWithChoice(name, privacy, choice)
+                                } else {
+                                    onCreate(name, privacy, (choice as? PlaylistCoverChoice.Picked)?.uri)
+                                }
+                            }
+                        },
+                        offline = offline,
+                        artworkUrl = song?.thumbnailUrl,
+                        onOpenDriveBackup = onOpenDriveBackup,
+                    )
+                }
             } else {
                 SheetTopBar(
                     leadingIcon = SfIcons.Close,
@@ -464,20 +500,18 @@ private fun PlaylistRow(playlist: UserPlaylist, selected: Boolean, onClick: () -
 private fun NewPlaylistForm(
     onBack: (() -> Unit)?,
     onClose: () -> Unit,
-    onCreate: (String, PlaylistPrivacy, Uri?) -> Unit,
+    onCreate: (String, PlaylistPrivacy, PlaylistCoverChoice?) -> Unit,
     offline: Boolean,
+    artworkUrl: String? = null,
     onOpenDriveBackup: (() -> Unit)? = null,
 ) {
     var name by remember { mutableStateOf("") }
     var selectedPrivacy by remember { mutableStateOf(PlaylistPrivacy.PRIVATE) }
-    var cover by remember { mutableStateOf<Uri?>(null) }
-    var showCoverNotice by remember { mutableStateOf(false) }
-    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
-        if (picked != null) {
-            cover = picked
-            showCoverNotice = true
-        }
+    var coverChoice by remember {
+        mutableStateOf<PlaylistCoverChoice?>(PlaylistCoverChoice.Generated(PlaylistCoverStyle.GRADIENT_TOP))
     }
+    val previewSeed = remember { UUID.randomUUID().toString() }
+    var showCoverNotice by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
@@ -487,11 +521,15 @@ private fun NewPlaylistForm(
     val submit: () -> Unit = {
         if (name.isNotBlank()) {
             focusManager.clearFocus()
-            onCreate(name.trim(), selectedPrivacy, cover)
+            onCreate(
+                name.trim(),
+                selectedPrivacy,
+                coverChoice ?: PlaylistCoverChoice.Generated(PlaylistCoverStyle.GRADIENT_TOP),
+            )
         }
     }
 
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().imePadding()) {
         SheetTopBar(
             leadingIcon = if (onBack != null) SfIcons.ArrowBack else SfIcons.Close,
             leadingDescription = stringResource(if (onBack != null) R.string.back else R.string.close),
@@ -523,61 +561,43 @@ private fun NewPlaylistForm(
 
         val visualConfig = LocalSoundChordVisualConfig.current
         val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
-        val coverShape = remember { RoundedCornerShape(24.dp) }
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
-            contentAlignment = Alignment.Center,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Box(
-                    Modifier
-                        .size(176.dp)
-                        .liquidGlassControlSurface(
-                            shape = coverShape,
-                            preset = OpticalLensPreset.MENU_PANEL,
-                            useLightOnDarkVeil = visualConfig.darkTheme,
-                            darkFillAlpha = 0.42f,
-                            lightFillAlpha = 0.70f,
-                            editorialFallbackColor = MaterialTheme.colorScheme.surfaceVariant,
-                            editorialBorderColor = Color.Transparent,
-                        )
-                        .clickable {
-                            pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val selectedCover = cover
-                    if (selectedCover == null) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Rounded.AddPhotoAlternate, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text(stringResource(R.string.playlist_cover_add), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    } else {
-                        AsyncImage(selectedCover, stringResource(R.string.playlist_cover_change), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        IconButton(onClick = { pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.align(Alignment.BottomEnd)) {
-                            Icon(Icons.Rounded.Edit, stringResource(R.string.playlist_cover_change), tint = MaterialTheme.colorScheme.onPrimary)
-                        }
-                        IconButton(onClick = { cover = null }, modifier = Modifier.align(Alignment.TopEnd)) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.playlist_cover_remove), tint = MaterialTheme.colorScheme.onPrimary)
-                        }
-                    }
-                }
-            }
+            PlaylistCoverCarousel(
+                title = name.ifBlank { stringResource(R.string.new_playlist) },
+                seed = previewSeed,
+                artworkUrl = artworkUrl,
+                startPage = 1,
+                existingImage = null,
+                keepAllowed = false,
+                onChoice = { coverChoice = it },
+                onPickedPhoto = { showCoverNotice = true },
+                modifier = Modifier.padding(top = 20.dp),
+            )
 
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp).focusRequester(focusRequester),
-            placeholder = { Text(stringResource(R.string.playlist_name)) },
-            trailingIcon = if (name.isNotEmpty()) {
-                { IconButton(onClick = { name = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear_name)) } }
-            } else null,
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { submit() }),
-        )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp).focusRequester(focusRequester),
+                placeholder = { Text(stringResource(R.string.playlist_name)) },
+                trailingIcon = if (name.isNotEmpty()) {
+                    { IconButton(onClick = { name = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear_name)) } }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+            )
 
         if (!offline) {
             val privacyCardShape = remember(isLiquidGlass) {
@@ -681,6 +701,7 @@ private fun NewPlaylistForm(
                     },
                 )
             }
+        }
         }
 
     }
@@ -788,24 +809,42 @@ internal fun RenamePlaylistForm(
 internal fun EditPlaylistSheet(
     playlist: UserPlaylist,
     customCoverUri: Uri?,
+    topSongArtworkUrl: String? = null,
     onDismiss: () -> Unit,
-    onSave: (String, Uri?, Boolean) -> Unit,
+    onSave: (String, PlaylistCoverChoice?, Boolean) -> Unit,
     onOpenDriveBackup: (() -> Unit)? = null,
 ) {
     var name by remember(playlist.playlistId) { mutableStateOf(playlist.title) }
-    var selectedCover by remember(playlist.playlistId) { mutableStateOf<Uri?>(null) }
+    var selectedChoice by remember(playlist.playlistId) { mutableStateOf<PlaylistCoverChoice?>(null) }
     var removeCover by remember(playlist.playlistId) { mutableStateOf(false) }
     var showCoverNotice by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            selectedCover = uri
-            removeCover = false
-            showCoverNotice = true
+
+    val parsedGenerated = remember(playlist.playlistId, customCoverUri, playlist.thumbnailUrl) {
+        PlaylistCoverStore.parse(customCoverUri?.toString() ?: playlist.thumbnailUrl)
+    }
+    val startPage = remember(playlist.playlistId, parsedGenerated, customCoverUri) {
+        when {
+            parsedGenerated != null -> PlaylistCoverStyle.entries.indexOf(parsedGenerated.style) + 1
+            customCoverUri != null -> 0
+            else -> 1
         }
     }
+    val existingImage = remember(customCoverUri, playlist.thumbnailUrl, removeCover) {
+        if (removeCover) {
+            null
+        } else {
+            customCoverUri?.toString()
+                ?: playlist.thumbnailUrl?.takeIf { !PlaylistCoverStore.isManaged(it) }
+        }
+    }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val changed = name.trim().isNotEmpty() &&
-        (name.trim() != playlist.title || selectedCover != null || removeCover)
+        (name.trim() != playlist.title || selectedChoice != null || removeCover)
+
+    val visualConfig = LocalSoundChordVisualConfig.current
+    val isLiquidGlass = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS
+    val saveButtonShape = remember { RoundedCornerShape(28.dp) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -813,54 +852,48 @@ internal fun EditPlaylistSheet(
         shape = RoundedCornerShape(topStart = FLOATING_SHEET_CORNER, topEnd = FLOATING_SHEET_CORNER),
         containerColor = MaterialTheme.colorScheme.background,
     ) {
-        Column(Modifier.fillMaxWidth().imePadding()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 22.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onDismiss) {
-                    Icon(SfIcons.ArrowBack, stringResource(R.string.back))
+                    Icon(SfIcons.ArrowBack, stringResource(R.string.back), tint = MaterialTheme.colorScheme.onBackground)
                 }
                 Text(
                     stringResource(R.string.edit_playlist),
                     style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
             }
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-            Box(Modifier.fillMaxWidth().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(160.dp).clip(RoundedCornerShape(24.dp))) {
-                    val previewModel = selectedCover ?: if (removeCover) {
-                        playlist.thumbnailUrl?.takeUnless { it.startsWith("file:") }
-                    } else customCoverUri ?: playlist.thumbnailUrl
-                    AsyncImage(
-                        model = previewModel,
-                        contentDescription = stringResource(R.string.playlist_cover_change),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (previewModel == null) {
-                        Icon(
-                            Icons.Rounded.AddPhotoAlternate,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.Center).size(42.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                            .clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
-                    ) {
-                        Icon(Icons.Rounded.Edit, stringResource(R.string.playlist_cover_change), tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-            if (!removeCover && (customCoverUri != null || selectedCover != null)) {
+
+            PlaylistCoverCarousel(
+                title = name.ifBlank { playlist.title },
+                seed = playlist.playlistId,
+                artworkUrl = topSongArtworkUrl ?: playlist.thumbnailUrl?.takeUnless { PlaylistCoverStore.isManaged(it) },
+                startPage = startPage,
+                existingImage = existingImage,
+                keepAllowed = true,
+                onChoice = { choice ->
+                    selectedChoice = choice
+                    if (choice != null) removeCover = false
+                },
+                onPickedPhoto = { showCoverNotice = true },
+                modifier = Modifier.padding(top = 22.dp, bottom = 10.dp),
+            )
+
+            if (!removeCover && (customCoverUri != null || selectedChoice != null)) {
                 FilledTonalButton(
                     onClick = {
                         removeCover = true
-                        selectedCover = null
+                        selectedChoice = null
                     },
                     shape = RoundedCornerShape(24.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -868,7 +901,7 @@ internal fun EditPlaylistSheet(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp),
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -878,20 +911,69 @@ internal fun EditPlaylistSheet(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 trailingIcon = if (name.isNotEmpty()) {
                     { IconButton(onClick = { name = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear_name)) } }
                 } else null,
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                ),
             )
-            Button(
-                onClick = { onSave(name.trim(), selectedCover, removeCover) },
-                enabled = changed,
-                shape = RoundedCornerShape(28.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp).height(52.dp),
-            ) { Text(stringResource(R.string.save)) }
+
+            val saveSurface = when {
+                isLiquidGlass && changed && visualConfig.blurEnabled -> Modifier
+                    .clip(saveButtonShape)
+                    .background(MaterialTheme.colorScheme.primary, saveButtonShape)
+                    .opticalLiquidGlassLens(
+                        shape = saveButtonShape,
+                        preset = OpticalLensPreset.PLAYER_CONTROL,
+                        isLifted = true,
+                        tintOverride = Color.Transparent,
+                        enableRuntimeLens = false,
+                    )
+                isLiquidGlass -> Modifier.liquidGlassControlSurface(
+                    shape = saveButtonShape,
+                    preset = OpticalLensPreset.PLAYER_CONTROL,
+                    useLightOnDarkVeil = visualConfig.darkTheme,
+                    darkFillAlpha = 0.42f,
+                    lightFillAlpha = 0.68f,
+                    editorialFallbackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    editorialBorderColor = Color.Transparent,
+                )
+                else -> Modifier
+                    .clip(saveButtonShape)
+                    .background(
+                        if (changed) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                    )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 18.dp)
+                    .height(52.dp)
+                    .then(saveSurface)
+                    .clickable(enabled = changed) {
+                        onSave(name.trim(), selectedChoice, removeCover)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.save),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (changed) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                    },
+                )
+            }
             Spacer(Modifier.height(20.dp))
         }
     }

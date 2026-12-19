@@ -5,7 +5,15 @@ import com.music.bitchord.ui.components.InfoAlert
 import com.music.bitchord.ui.components.LiquidGlassDialog
 import com.music.bitchord.ui.components.LiquidGlassDialogButton
 import com.music.bitchord.ui.components.LiquidGlassDialogDivider
+import com.music.bitchord.data.CoverPalette
+import com.music.bitchord.data.PlaylistCoverEngine
+import com.music.bitchord.data.PlaylistCoverStore
+import com.music.bitchord.data.fluidAnimationSpeed
+import com.music.bitchord.data.toFluidColors
+import com.music.bitchord.ui.components.OrganicFluidBackground
 import com.music.bitchord.ui.components.Replay26AnimatedArtwork
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.produceState
 import com.music.bitchord.ui.components.replayYearFromPlaylistId
 import com.music.bitchord.data.canvas.PlaylistMotionStore
 import dev.chrisbanes.haze.HazeState
@@ -1941,6 +1949,29 @@ private fun ReleaseHeader(
     }
     val isReplayAnimatedHeader = (fullBleed || isLiquidGlass) && replayAnnualYear != null
     val isPlaylistWithMotion = (fullBleed || isLiquidGlass) && page.type == BrowseType.PLAYLIST && canvas != null
+    val generatedCoverMeta = remember(effectiveCover) {
+        if (page.type == BrowseType.PLAYLIST) PlaylistCoverStore.parse(effectiveCover) else null
+    }
+    val topSongArtForPalette = songs.firstOrNull()?.thumbnailUrl
+    val generatedFluidColors by produceState(
+        initialValue = generatedCoverMeta?.let {
+            CoverPalette.fromSeed(page.browseId).toFluidColors(it.style)
+        },
+        isLiquidGlass,
+        generatedCoverMeta,
+        topSongArtForPalette,
+        page.browseId,
+    ) {
+        val meta = generatedCoverMeta
+        if (!isLiquidGlass || meta == null) {
+            value = null
+            return@produceState
+        }
+        val artwork = PlaylistCoverEngine.loadArtwork(context, topSongArtForPalette)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            PlaylistCoverEngine.paletteFor(artwork, page.browseId).toFluidColors(meta.style)
+        }
+    }
     val cardCoverUrl = remember(effectiveCover) { effectiveCover?.artworkAt(CARD_ART_PX) }
     val headerCoverUrl = remember(effectiveCover) { effectiveCover?.artworkAt(HEADER_ART_PX) }
     val cardCoverRequest = remember(cardCoverUrl, platformContext) {
@@ -2348,32 +2379,46 @@ private fun ReleaseHeader(
                             .then(heroParallaxModifier)
                             .background(palette.elevated),
                     ) {
-                        if (cardCoverRequest != null) {
+                        val fluidColors = generatedFluidColors
+                        if (isLiquidGlass && generatedCoverMeta != null && fluidColors != null) {
+                            // Text-free animated fluid header for generated playlist covers in Liquid Glass.
+                            CompositionLocalProvider(
+                                LocalArtworkMotion provides (!isNavigationTransitioning && !visualConfig.reduceMotion),
+                            ) {
+                                OrganicFluidBackground(
+                                    modifier = Modifier.matchParentSize(),
+                                    colors = fluidColors,
+                                    animationSpeed = generatedCoverMeta.style.fluidAnimationSpeed(),
+                                )
+                            }
+                        } else {
+                            if (cardCoverRequest != null) {
+                                AsyncImage(
+                                    model = cardCoverRequest,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer { if (canvas != null) alpha = staticCoverAlpha },
+                                )
+                            }
                             AsyncImage(
-                                model = cardCoverRequest,
+                                model = headerCoverRequest ?: headerCoverUrl,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
+                                onState = { artFailed = it is AsyncImagePainter.State.Error },
                                 modifier = Modifier
                                     .matchParentSize()
                                     .graphicsLayer { if (canvas != null) alpha = staticCoverAlpha },
                             )
-                        }
-                        AsyncImage(
-                            model = headerCoverRequest ?: headerCoverUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            onState = { artFailed = it is AsyncImagePainter.State.Error },
-                            modifier = Modifier
-                                .matchParentSize()
-                                .graphicsLayer { if (canvas != null) alpha = staticCoverAlpha },
-                        )
-                        canvas?.let { clip ->
-                            CanvasArtworkPlayer(
-                                canvas = clip,
-                                isPlaying = !isNavigationTransitioning,
-                                bottomFade = FULL_BLEED_FADE_FRACTION,
-                                modifier = Modifier.matchParentSize(),
-                            )
+                            canvas?.let { clip ->
+                                CanvasArtworkPlayer(
+                                    canvas = clip,
+                                    isPlaying = !isNavigationTransitioning,
+                                    bottomFade = FULL_BLEED_FADE_FRACTION,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                            }
                         }
                     }
 

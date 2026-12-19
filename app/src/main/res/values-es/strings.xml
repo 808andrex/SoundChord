@@ -2081,4 +2081,15 @@
     <string name="melodic_filter_apple_music">De Apple Music</string>
     <string name="melodic_filter_youtube_music">De YouTube Music</string>
     <string name="melodic_sort_recently_played">Reproducido recientemente</string>
+    <string name="melodic_library_artist_singles">Sencillos y otras canciones</string>
+    <string name="melodic_library_artist_no_albums">No hay álbumes ni canciones en tu biblioteca</string>
+    <string name="melodic_playlist_customize">Personalizar</string>
+    <string name="melodic_playlist_create_cover">Crear portada</string>
+    <string name="melodic_playlist_name_label">Nombre</string>
+    <string name="melodic_playlist_add_description">Añadir una descripción</string>
+    <string name="melodic_playlist_description_hint">Descripción de la playlist</string>
+    <string name="melodic_playlist_preferences">Preferencias</string>
+    <string name="melodic_playlist_collaborative">Colaborativa</string>
+    <string name="melodic_playlist_private">Privada</string>
+    <string name="melodic_playlist_create_action">Crear</string>
 </resources>

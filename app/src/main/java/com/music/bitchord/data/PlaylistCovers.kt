@@ -40,13 +40,21 @@ object PlaylistCovers {
     @Synchronized
     fun init(context: Context) {
         val directory = File(context.applicationContext.filesDir, DIR)
-        val existing = directory.listFiles()
-            .orEmpty()
-            .filter { it.isFile && it.extension.equals("jpg", ignoreCase = true) }
-            .associate { file ->
-                normalizePlaylistId(file.nameWithoutExtension) to versionedUri(file)
+        val existing = mutableMapOf<String, Pair<Long, Uri>>()
+        directory.listFiles().orEmpty().forEach { file ->
+            if (!file.isFile) return@forEach
+            val key = when {
+                file.extension.equals("jpg", ignoreCase = true) -> normalizePlaylistId(file.nameWithoutExtension)
+                file.extension.equals("webp", ignoreCase = true) ->
+                    PlaylistCoverStore.parseOwnedPlaylistId(file.name)?.let(::normalizePlaylistId)
+                else -> null
+            } ?: return@forEach
+            val prev = existing[key]
+            if (prev == null || file.lastModified() >= prev.first) {
+                existing[key] = file.lastModified() to versionedUri(file)
             }
-        _covers.value = existing
+        }
+        _covers.value = existing.mapValues { it.value.second }
     }
 
     /** Normalizes server browse ids and raw playlist ids to the same cover key. */
@@ -79,12 +87,19 @@ object PlaylistCovers {
 
     fun getCoverUri(context: Context, playlistId: String): Uri? {
         val normalizedId = normalizePlaylistId(canonicalId(playlistId))
+        PlaylistCoverStore.findLatestCoverFile(context, normalizedId)?.let { return versionedUri(it) }
         return file(context, normalizedId).takeIf { it.isFile }?.let(::versionedUri)
+    }
+
+    internal fun notifyCoverChanged(playlistId: String, uri: Uri) {
+        val normalizedId = normalizePlaylistId(canonicalId(playlistId))
+        _covers.update { it + (normalizedId to uri) }
     }
 
     fun delete(context: Context, playlistId: String) {
         val normalizedId = normalizePlaylistId(canonicalId(playlistId))
         file(context, normalizedId).delete()
+        PlaylistCoverStore.deleteStale(context, normalizedId, null)
         _covers.update { it - normalizedId }
     }
 

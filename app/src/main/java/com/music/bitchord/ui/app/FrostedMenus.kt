@@ -909,6 +909,7 @@ internal fun BitChordChrome(
                     else -> r.shelf.title
                 }
                 is AppRoute.ArtistShelf -> r.shelf.title
+                is AppRoute.LibraryArtistAlbums -> r.artist.title
                 AppRoute.Moods -> stringResource(R.string.find_your_mood)
                 AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                 AppRoute.Sources -> stringResource(R.string.sources)

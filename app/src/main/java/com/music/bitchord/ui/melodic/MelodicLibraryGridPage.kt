@@ -137,6 +137,7 @@ fun MelodicLibraryGridPage(
     pullState: PullToRefreshState,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    sortSectionKeyOverride: String? = null,
 ) {
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
     val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -148,7 +149,7 @@ fun MelodicLibraryGridPage(
     val isLocalFilesShelf = shelf.title == MELODIC_LOCAL_FILES_SHELF
     val isArtistsGrid = shelf.title == YtMusicRepository.ARTISTS_SHELF
 
-    val sortSectionKey = when (shelf.title) {
+    val sortSectionKey = sortSectionKeyOverride ?: when (shelf.title) {
         YtMusicRepository.PLAYLISTS_SHELF -> "sort_order_playlists"
         YtMusicRepository.ALBUMS_SHELF -> "sort_order_albums"
         MELODIC_DOWNLOADS_SHELF -> "sort_order_downloads"

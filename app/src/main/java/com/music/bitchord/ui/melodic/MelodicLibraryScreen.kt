@@ -172,12 +172,19 @@ fun MelodicLibraryScreen(
         }
     }
 
+    val melodicSectionSorts by AppSettings.melodicSectionSorts.collectAsStateWithLifecycle()
+    val playlistLastPlayed by AppSettings.playlistLastPlayed.collectAsStateWithLifecycle()
+    val playlistsSortMode = melodicSectionSorts["sort_order_playlists"]
+        ?: AppSettings.getMelodicSectionSort("sort_order_playlists", "RECENT")
+
     val playlistCards = remember(
         uiState.playlistsShelf.items,
         uiState.likedMusicCard.browseId,
         cachedSpotifyPlaylists,
         spotifyToken,
         recentTimestamps,
+        playlistLastPlayed,
+        playlistsSortMode,
     ) {
         val likedId = uiState.likedMusicCard.browseId
         val basePlaylists = uiState.playlistsShelf.items.filterNot { item ->
@@ -196,11 +203,19 @@ fun MelodicLibraryScreen(
         } else {
             emptyList()
         }
-        (basePlaylists + spotifyItems)
+        val distinct = (basePlaylists + spotifyItems)
             .distinctBy { it.browseId ?: it.title }
-            .sortedByDescending { item ->
+        when (playlistsSortMode) {
+            "RECENTLY_PLAYED" -> distinct.sortedByDescending { item ->
+                AppSettings.lastPlayedAt(playlistLastPlayed, item.browseId)
+            }
+            "DEFAULT" -> distinct
+            "TITLE_ASC" -> distinct.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            "TITLE_DESC" -> distinct.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
+            else -> distinct.sortedByDescending { item ->
                 LibraryRecentsStore.timestampFor(recentTimestamps, item.browseId, item.title)
             }
+        }
     }
 
     val libraryAlbums = remember(uiState.albumsShelf.items) {

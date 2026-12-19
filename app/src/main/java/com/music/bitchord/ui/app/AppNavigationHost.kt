@@ -1646,7 +1646,9 @@ internal fun AppNavigationHost(
                             onItemClick = { item ->
                                 val vid = item.videoId
                                 val browseId = item.browseId
-                                if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
+                                if (it.title == YtMusicRepository.ARTISTS_SHELF) {
+                                    navigator.push(AppRoute.LibraryArtistAlbums(item))
+                                } else if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
                                     viewModel.openDetail(
                                         browseId = browseId,
                                         title = item.title,
@@ -1740,6 +1742,66 @@ internal fun AppNavigationHost(
                         )
                     }
                 }
+            } else if (pageRoute is AppRoute.LibraryArtistAlbums) {
+                var groups by remember(pageRoute.artist.browseId) {
+                    mutableStateOf<List<com.music.bitchord.ui.MainViewModel.LibraryArtistAlbumGroup>>(emptyList())
+                }
+                var isLoading by remember(pageRoute.artist.browseId) { mutableStateOf(true) }
+                var refreshing by remember(pageRoute.artist.browseId) { mutableStateOf(false) }
+                val refreshScope = rememberCoroutineScope()
+                LaunchedEffect(pageRoute.artist.browseId) {
+                    isLoading = true
+                    groups = viewModel.loadLibraryArtistAlbumGroups(pageRoute.artist)
+                    isLoading = false
+                }
+                val artistAlbumsShelf = remember(pageRoute.artist.title, groups) {
+                    HomeShelf(
+                        title = pageRoute.artist.title,
+                        items = groups.map { group ->
+                            ShelfItem(
+                                title = group.title,
+                                subtitle = group.subtitle,
+                                thumbnailUrl = group.thumbnailUrl,
+                                videoId = null,
+                                browseId = group.id,
+                            )
+                        },
+                    )
+                }
+                val downloadedIds = remember(states.downloadedReleases) {
+                    states.downloadedReleases.mapTo(hashSetOf()) { release -> Downloads.pageIdFor(release.id) }
+                }
+                com.music.bitchord.ui.melodic.MelodicLibraryGridPage(
+                    shelf = artistAlbumsShelf,
+                    gridState = lists.libraryShowAllGridState,
+                    downloadedReleaseIds = downloadedIds,
+                    isLoading = isLoading,
+                    onBack = { navigator.pop() },
+                    onItemClick = { item ->
+                        val group = groups.firstOrNull { it.id == item.browseId }
+                        if (group != null) {
+                            viewModel.openLibraryAlbumSubset(group, pageRoute.artist.title)
+                        } else {
+                            actions.onLibraryItemClick(item)
+                        }
+                    },
+                    onItemLongPress = { item ->
+                        if (item.browseId?.startsWith("lib_") == false) {
+                            actions.onBrowseLongPress(item)
+                        }
+                    },
+                    refreshing = refreshing,
+                    onRefresh = {
+                        refreshScope.launch {
+                            refreshing = true
+                            groups = viewModel.loadLibraryArtistAlbumGroups(pageRoute.artist, forceRefresh = true)
+                            refreshing = false
+                        }
+                    },
+                    pullState = lists.libraryPull,
+                    contentPadding = states.listPadding,
+                    sortSectionKeyOverride = "sort_order_library_artist_albums",
+                )
             } else if (pageRoute == AppRoute.Moods) {
                 MoodGridPage(
                     gridState = lists.moodsGridState,
@@ -3171,7 +3233,11 @@ internal fun AppNavigationHost(
                         onOpenProfile = { navigator.push(AppRoute.Settings) },
                         onShelfItemClick = { item ->
                             val browseId = item.browseId
-                            if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
+                            val isFollowedArtist = item in melodicLibraryState.artistsShelf.items ||
+                                browseId?.startsWith("MPLA") == true
+                            if (isFollowedArtist) {
+                                navigator.push(AppRoute.LibraryArtistAlbums(item))
+                            } else if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
                                 viewModel.openDetail(
                                     browseId = browseId,
                                     title = item.title,
@@ -3323,19 +3389,19 @@ internal fun AppNavigationHost(
                                 }
                             },
                             onShelfItemClick = { item ->
-                            val browseId = item.browseId
-                            if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
-                                viewModel.openDetail(
-                                    browseId = browseId,
-                                    title = item.title,
-                                    subtitle = item.subtitle.ifBlank { context.getString(R.string.spotify) },
-                                    thumbnailUrl = item.thumbnailUrl,
-                                    type = BrowseType.PLAYLIST,
-                                )
-                            } else {
-                                onLibraryShelfClick(item)
-                            }
-                        },
+                                val browseId = item.browseId
+                                if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
+                                    viewModel.openDetail(
+                                        browseId = browseId,
+                                        title = item.title,
+                                        subtitle = item.subtitle.ifBlank { context.getString(R.string.spotify) },
+                                        thumbnailUrl = item.thumbnailUrl,
+                                        type = BrowseType.PLAYLIST,
+                                    )
+                                } else {
+                                    onLibraryShelfClick(item)
+                                }
+                            },
                             onShelfItemLongPress = actions.onBrowseLongPress,
                             onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
                             onRetry = viewModel::loadLibrary,
@@ -3363,19 +3429,19 @@ internal fun AppNavigationHost(
                             state = states.libraryState,
                             listState = lists.libraryListState,
                             onShelfItemClick = { item ->
-                            val browseId = item.browseId
-                            if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
-                                viewModel.openDetail(
-                                    browseId = browseId,
-                                    title = item.title,
-                                    subtitle = item.subtitle.ifBlank { context.getString(R.string.spotify) },
-                                    thumbnailUrl = item.thumbnailUrl,
-                                    type = BrowseType.PLAYLIST,
-                                )
-                            } else {
-                                onLibraryShelfClick(item)
-                            }
-                        },
+                                val browseId = item.browseId
+                                if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
+                                    viewModel.openDetail(
+                                        browseId = browseId,
+                                        title = item.title,
+                                        subtitle = item.subtitle.ifBlank { context.getString(R.string.spotify) },
+                                        thumbnailUrl = item.thumbnailUrl,
+                                        type = BrowseType.PLAYLIST,
+                                    )
+                                } else {
+                                    onLibraryShelfClick(item)
+                                }
+                            },
                             onShelfItemLongPress = actions.onBrowseLongPress,
                             onNewPlaylist = actions.onCreatingPlaylist,
                             onImportSpotifyPlaylist = actions.onShowSpotifyImport,

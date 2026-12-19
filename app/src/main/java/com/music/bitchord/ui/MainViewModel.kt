@@ -2197,6 +2197,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             chunk.forEach { song ->
                                 appendToOpenPlaylist(playlist.browseId, song, returned[song.videoId])
                             }
+                            if (known.isNullOrEmpty()) {
+                                refreshPlaylistCoverIfStale(playlist.playlistId, playlist.title, chunk.firstOrNull())
+                            }
                         },
                         onFailure = { failedCount += chunk.size },
                     )
@@ -2231,6 +2234,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // reachable from a row's own menu on it — so the track goes
                 // into it for the same reason [addSuggestedSong] does.
                 appendToOpenPlaylist(playlist.browseId, song, added[song.videoId])
+                if (known.isNullOrEmpty()) {
+                    refreshPlaylistCoverIfStale(playlist.playlistId, current.title, song)
+                }
                 AddOutcome.ADDED
             },
             onFailure = { AddOutcome.FAILED },
@@ -2247,6 +2253,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         privacy: PlaylistPrivacy,
         song: Song? = null,
         coverUri: android.net.Uri? = null,
+        coverChoice: com.music.bitchord.data.PlaylistCoverChoice? = null,
         onCreated: ((UserPlaylist) -> Unit)? = null,
     ) {
         if (!requireSignIn()) return
@@ -2265,8 +2272,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val normalizedId = normalizedPlaylistId(playlistId)
                     setPlaylistOwned("VL$normalizedId", true)
                     libraryStale = true
-                    val coverUrl = coverUri?.let {
-                        com.music.bitchord.data.PlaylistCovers.save(getApplication<Application>(), normalizedId, it)?.toString()
+                    val effectiveChoice = coverChoice ?: coverUri?.let { com.music.bitchord.data.PlaylistCoverChoice.Picked(it) }
+                    val coverUrl = effectiveChoice?.let { choice ->
+                        com.music.bitchord.data.PlaylistCoverEngine.create(
+                            context = getApplication<Application>(),
+                            playlistId = normalizedId,
+                            title = name,
+                            choice = choice,
+                            topSongId = song?.videoId,
+                            artworkUrl = song?.thumbnailUrl,
+                        )?.toString()
                     }
                     val accountName = _selectedChannelName.value?.takeIf(String::isNotBlank)
                     val emptySubtitle = accountName?.let {
@@ -2321,6 +2336,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         videoIds: List<String>,
         songs: List<Song> = emptyList(),
         coverUri: android.net.Uri? = null,
+        coverChoice: com.music.bitchord.data.PlaylistCoverChoice? = null,
         motionVideoUrl: String? = null,
         coverUrl: String? = null,
         applePlaylistId: String? = null,
@@ -2374,8 +2390,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 author = authorLabel,
                             )
                         }
-                        val localCoverUrl = coverUri?.let {
-                            com.music.bitchord.data.PlaylistCovers.save(getApplication<Application>(), normalizedId, it)?.toString()
+                        val effectiveChoice = coverChoice ?: coverUri?.let { com.music.bitchord.data.PlaylistCoverChoice.Picked(it) }
+                        val localCoverUrl = effectiveChoice?.let { choice ->
+                            com.music.bitchord.data.PlaylistCoverEngine.create(
+                                context = getApplication<Application>(),
+                                playlistId = normalizedId,
+                                title = name,
+                                choice = choice,
+                                topSongId = songs.firstOrNull()?.videoId,
+                                artworkUrl = songs.firstOrNull()?.thumbnailUrl,
+                            )?.toString()
                         }
                         val effectiveCover = localCoverUrl ?: coverUrl ?: songs.firstOrNull()?.thumbnailUrl
                         val created = UserPlaylist(
@@ -2603,48 +2627,112 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves or removes this playlist's local cover and updates every visible copy immediately. */
     fun updatePlaylistCover(playlist: UserPlaylist, newCover: android.net.Uri?, remove: Boolean) {
-        if (!remove && newCover == null) return
+        updatePlaylistCoverChoice(
+            playlist = playlist,
+            title = playlist.title,
+            choice = newCover?.let { com.music.bitchord.data.PlaylistCoverChoice.Picked(it) },
+            remove = remove,
+            titleChanged = false,
+        )
+    }
+
+    /**
+     * Applies a cover choice (picked photo or generated editorial style), deletes
+     * the local override when [remove] is true, or refreshes a generated cover
+     * when [titleChanged] is true.
+     */
+    fun updatePlaylistCoverChoice(
+        playlist: UserPlaylist,
+        title: String,
+        choice: com.music.bitchord.data.PlaylistCoverChoice?,
+        remove: Boolean,
+        titleChanged: Boolean = title != playlist.title,
+        topSongId: String? = null,
+        artworkUrl: String? = null,
+    ) {
+        if (!remove && choice == null && !titleChanged) return
         viewModelScope.launch {
             val id = normalizedPlaylistId(playlist.playlistId)
             val context = getApplication<Application>()
-            val coverUri = if (remove) {
-                com.music.bitchord.data.PlaylistCovers.delete(context, id)
-                null
-            } else {
-                com.music.bitchord.data.PlaylistCovers.save(context, id, newCover!!)
+            val resolvedTopSong = topSongId ?: findLoadedTopSong(id)?.videoId
+            val resolvedArt = artworkUrl ?: findLoadedTopSong(id)?.thumbnailUrl
+            val coverUri = when {
+                remove -> {
+                    com.music.bitchord.data.PlaylistCovers.delete(context, id)
+                    null
+                }
+                choice != null -> com.music.bitchord.data.PlaylistCoverEngine.create(
+                    context = context,
+                    playlistId = id,
+                    title = title,
+                    choice = choice,
+                    topSongId = resolvedTopSong,
+                    artworkUrl = resolvedArt,
+                )
+                titleChanged -> com.music.bitchord.data.PlaylistCoverEngine.refreshIfStale(
+                    context = context,
+                    playlistId = id,
+                    title = title,
+                    topSongId = resolvedTopSong,
+                    artworkUrl = resolvedArt,
+                )
+                else -> null
             }
             if (!remove && coverUri == null) return@launch
-            _playlists.value = _playlists.value.map {
-                if (normalizedPlaylistId(it.playlistId) == id) it.copy(thumbnailUrl = coverUri?.toString()) else it
+            applyCoverUriToState(id, coverUri)
+            if (remove) {
+                loadPlaylists()
+                refreshLibraryAfterPlaylistMutation()
             }
-            pendingCreatedPlaylists[id]?.let {
-                pendingCreatedPlaylists[id] = it.copy(thumbnailUrl = coverUri?.toString())
+        }
+    }
+
+    private fun findLoadedTopSong(playlistId: String): Song? {
+        val page = _detailStack.value.lastOrNull { normalizedPlaylistId(it.browseId) == playlistId }
+        return (page?.songs as? UiState.Success)?.data?.firstOrNull()
+    }
+
+    private fun applyCoverUriToState(id: String, coverUri: android.net.Uri?) {
+        _playlists.value = _playlists.value.map {
+            if (normalizedPlaylistId(it.playlistId) == id) it.copy(thumbnailUrl = coverUri?.toString()) else it
+        }
+        pendingCreatedPlaylists[id]?.let {
+            pendingCreatedPlaylists[id] = it.copy(thumbnailUrl = coverUri?.toString())
+        }
+        editPlaylistShelf { items ->
+            items.map { item ->
+                if (item.browseId?.let(::normalizedPlaylistId) == id) {
+                    item.copy(thumbnailUrl = coverUri?.toString())
+                } else item
             }
-            editPlaylistShelf { items ->
-                items.map { item ->
+        }
+        _detailStack.value = _detailStack.value.map {
+            if (normalizedPlaylistId(it.browseId) == id) it.copy(thumbnailUrl = coverUri?.toString()) else it
+        }
+        _home.value = when (val state = _home.value) {
+            is UiState.Success -> UiState.Success(state.data.map { shelf ->
+                shelf.copy(items = shelf.items.map { item ->
                     if (item.browseId?.let(::normalizedPlaylistId) == id) {
                         item.copy(thumbnailUrl = coverUri?.toString())
                     } else item
-                }
-            }
-            _detailStack.value = _detailStack.value.map {
-                if (normalizedPlaylistId(it.browseId) == id) it.copy(thumbnailUrl = coverUri?.toString()) else it
-            }
-            _home.value = when (val state = _home.value) {
-                is UiState.Success -> UiState.Success(state.data.map { shelf ->
-                    shelf.copy(items = shelf.items.map { item ->
-                        if (item.browseId?.let(::normalizedPlaylistId) == id) {
-                            item.copy(thumbnailUrl = coverUri?.toString())
-                        } else item
-                    })
                 })
-                else -> state
-            }
-            if (remove) {
-                // The playlist endpoint supplies the original YouTube collage again after
-                // the local override has gone; refresh both caches without blocking the sheet.
-                loadPlaylists()
-                refreshLibraryAfterPlaylistMutation()
+            })
+            else -> state
+        }
+    }
+
+    private fun refreshPlaylistCoverIfStale(browseId: String, title: String, topSong: Song?) {
+        val id = normalizedPlaylistId(browseId)
+        viewModelScope.launch {
+            val updated = com.music.bitchord.data.PlaylistCoverEngine.refreshIfStale(
+                context = getApplication<Application>(),
+                playlistId = id,
+                title = title,
+                topSongId = topSong?.videoId,
+                artworkUrl = topSong?.thumbnailUrl,
+            )
+            if (updated != null) {
+                applyCoverUriToState(id, updated)
             }
         }
     }
@@ -6829,6 +6917,158 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    data class LibraryArtistAlbumGroup(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val thumbnailUrl: String?,
+        val albumId: String?,
+        val songs: List<Song>,
+        val isLooseSingles: Boolean = false,
+    )
+
+    private val libraryArtistAlbumsCache = mutableMapOf<String, List<LibraryArtistAlbumGroup>>()
+
+    /**
+     * Groups a library artist's saved songs into albums and loose singles for
+     * Melodic Dark's artist-in-library grid, merging any saved albums by that
+     * artist from [libraryState].
+     */
+    suspend fun loadLibraryArtistAlbumGroups(
+        artist: ShelfItem,
+        forceRefresh: Boolean = false,
+    ): List<LibraryArtistAlbumGroup> {
+        val rawId = artist.browseId ?: return emptyList()
+        if (!forceRefresh) {
+            libraryArtistAlbumsCache[rawId]?.let { return it }
+        }
+        val queryId = if (rawId.startsWith("UC")) "MPLA$rawId" else rawId
+        val artistPage = YtMusicRepository.artistPage(queryId).getOrNull()
+            ?: if (queryId != rawId) YtMusicRepository.artistPage(rawId).getOrNull() else null
+        val artistSongs = artistPage?.songs.orEmpty()
+        val app = getApplication<Application>()
+
+        val albumBuckets = linkedMapOf<String, MutableList<Song>>()
+        val looseSingles = mutableListOf<Song>()
+        for (song in artistSongs) {
+            val aId = song.albumId?.takeIf { it.isNotBlank() }
+            val aName = song.albumName?.takeIf { it.isNotBlank() }
+            if (aId == null && aName == null) {
+                looseSingles += song
+            } else {
+                val key = aId ?: "name:${aName!!.trim().lowercase()}"
+                albumBuckets.getOrPut(key) { mutableListOf() }.add(song)
+            }
+        }
+
+        val groups = mutableListOf<LibraryArtistAlbumGroup>()
+        val seenIds = hashSetOf<String>()
+        val seenTitles = hashSetOf<String>()
+        for ((key, bucketSongs) in albumBuckets) {
+            val first = bucketSongs.first()
+            val albumId = first.albumId?.takeIf { it.isNotBlank() }
+            val albumTitle = first.albumName?.takeIf { it.isNotBlank() } ?: text(R.string.album)
+            val groupId = albumId ?: "lib_album:$rawId:$key"
+            val countText = app.resources.getQuantityString(
+                R.plurals.song_count_plural,
+                bucketSongs.size,
+                bucketSongs.size,
+            )
+            groups += LibraryArtistAlbumGroup(
+                id = groupId,
+                title = albumTitle,
+                subtitle = countText,
+                thumbnailUrl = bucketSongs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                    ?: artist.thumbnailUrl,
+                albumId = albumId,
+                songs = bucketSongs,
+            )
+            albumId?.let { seenIds.add(normalizedPlaylistId(it)) }
+            seenTitles.add(albumTitle.trim().lowercase())
+        }
+
+        // Merge albums from the Library Albums shelf whose artist subtitle matches.
+        val libraryAlbums = (_library.value as? UiState.Success)?.data?.shelves
+            ?.firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
+            ?.items.orEmpty()
+        val artistNameLower = artist.title.trim().lowercase()
+        for (album in libraryAlbums) {
+            val matchesArtist = album.subtitle.trim().lowercase().contains(artistNameLower)
+            if (!matchesArtist) continue
+            val normId = album.browseId?.let(::normalizedPlaylistId)
+            val normTitle = album.title.trim().lowercase()
+            if ((normId != null && normId in seenIds) || normTitle in seenTitles) continue
+            groups += LibraryArtistAlbumGroup(
+                id = album.browseId ?: "lib_shelf_album:$rawId:$normTitle",
+                title = album.title,
+                subtitle = album.subtitle,
+                thumbnailUrl = album.thumbnailUrl,
+                albumId = album.browseId,
+                songs = emptyList(),
+            )
+            if (normId != null) seenIds.add(normId)
+            seenTitles.add(normTitle)
+        }
+
+        if (looseSingles.isNotEmpty()) {
+            val countText = app.resources.getQuantityString(
+                R.plurals.song_count_plural,
+                looseSingles.size,
+                looseSingles.size,
+            )
+            groups += LibraryArtistAlbumGroup(
+                id = "lib_singles:$rawId",
+                title = text(R.string.melodic_library_artist_singles),
+                subtitle = countText,
+                thumbnailUrl = looseSingles.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+                    ?: artist.thumbnailUrl,
+                albumId = null,
+                songs = looseSingles,
+                isLooseSingles = true,
+            )
+        }
+
+        libraryArtistAlbumsCache[rawId] = groups
+        return groups
+    }
+
+    /** Opens a library artist's album filtered exclusively to the songs saved in the user's library. */
+    fun openLibraryAlbumSubset(group: LibraryArtistAlbumGroup, artistName: String) {
+        val browseId = group.albumId ?: group.id
+        if (group.songs.isEmpty() && group.albumId != null) {
+            openDetail(
+                browseId = group.albumId,
+                title = group.title,
+                subtitle = group.subtitle.ifBlank { artistName },
+                thumbnailUrl = group.thumbnailUrl,
+                type = BrowseType.ALBUM,
+            )
+            return
+        }
+        val subtitle = if (group.isLooseSingles) {
+            artistName
+        } else {
+            "$artistName • ${group.subtitle}"
+        }
+        _detailStack.value += DetailPage(
+            browseId = browseId,
+            title = group.title,
+            subtitle = subtitle,
+            thumbnailUrl = group.thumbnailUrl,
+            songs = UiState.Success(group.songs),
+            type = BrowseType.ALBUM,
+            library = LibraryState(playlistId = group.albumId.orEmpty(), saved = true),
+        )
+        val primaryArtist = AlbumRelatedRepository.extractPrimaryArtist(artistName)
+        loadAlbumRelatedSections(
+            browseId = browseId,
+            title = group.title,
+            artistName = primaryArtist,
+            songs = group.songs,
+            artistBrowseId = null,
+        )
+    }
+
     fun openLibrarySongs(
         title: String,
         subtitle: String = "",
@@ -7148,6 +7388,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (resolved == BrowseType.PLAYLIST && stateWithPendingLikes.data.isNotEmpty()) {
                     loadPlaylistRecommendations(browseId, name ?: title, stateWithPendingLikes.data, curatorName = credit ?: subtitle)
+                    refreshPlaylistCoverIfStale(browseId, name ?: title, stateWithPendingLikes.data.firstOrNull())
                 }
             }
             // Only once the first page is on screen: [fillIn] appends to it,

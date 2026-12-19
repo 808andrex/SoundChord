@@ -1330,6 +1330,22 @@ internal fun GlobalSheetsHost(
                     }
                 }
             },
+            onCreateWithChoice = { title, privacy, coverChoice ->
+                viewModel.createPlaylist(title, privacy, target, coverChoice = coverChoice) { created ->
+                    actions.onCreatingPlaylistChange(false)
+                    if (target == null) {
+                        dismiss()
+                        viewModel.openDetail(
+                            browseId = created.browseId,
+                            title = created.title,
+                            subtitle = created.subtitle,
+                            thumbnailUrl = created.thumbnailUrl,
+                            type = BrowseType.PLAYLIST,
+                        )
+                        AddSongsRequest.showForPlaylist(created)
+                    }
+                }
+            },
         )
     }
 
@@ -1360,6 +1376,15 @@ internal fun GlobalSheetsHost(
                     videoIds = target.songs.map { it.videoId },
                     songs = target.songs,
                     coverUri = coverUri,
+                )
+            },
+            onCreateWithChoice = { title, privacy, coverChoice ->
+                viewModel.createPlaylistWithVideoIds(
+                    title = title,
+                    privacy = privacy,
+                    videoIds = target.songs.map { it.videoId },
+                    songs = target.songs,
+                    coverChoice = coverChoice,
                 )
             },
         )
@@ -1416,6 +1441,23 @@ internal fun GlobalSheetsHost(
             },
             onCreate = { title, _, _ ->
                 OfflinePlaylists.create(title, listOfNotNull(target))
+                actions.onCreatingOfflinePlaylistChange(false)
+                if (target != null) actions.onShowQueueNotice(context.getString(R.string.song_added_to_playlist))
+            },
+            onCreateWithChoice = { title, _, coverChoice ->
+                val created = OfflinePlaylists.create(title, listOfNotNull(target))
+                if (coverChoice != null) {
+                    scope.launch {
+                        com.music.bitchord.data.PlaylistCoverEngine.create(
+                            context = context,
+                            playlistId = created.id,
+                            title = title,
+                            choice = coverChoice,
+                            topSongId = target?.videoId,
+                            artworkUrl = target?.thumbnailUrl,
+                        )
+                    }
+                }
                 actions.onCreatingOfflinePlaylistChange(false)
                 if (target != null) actions.onShowQueueNotice(context.getString(R.string.song_added_to_playlist))
             },
@@ -2090,22 +2132,77 @@ internal fun GlobalSheetsHost(
         state.editPlaylistTarget?.let { playlist ->
             val customCover = com.music.bitchord.data.PlaylistCovers
                 .getCoverUri(context, playlist.playlistId)
-            EditPlaylistSheet(
-                playlist = playlist,
-                customCoverUri = customCover,
-                onDismiss = actions.onDismissEditPlaylist,
-                onOpenDriveBackup = {
-                    actions.onDismissEditPlaylist()
-                    navigator.push(AppRoute.DriveBackup)
-                },
-                onSave = { title, newCover, removeCover ->
-                    if (title != playlist.title) viewModel.renamePlaylist(playlist, title)
-                    if (newCover != null || removeCover) {
-                        viewModel.updatePlaylistCover(playlist, newCover, removeCover)
-                    }
-                    actions.onDismissEditPlaylist()
-                },
-            )
+            val detailPage = state.detailStack.lastOrNull {
+                com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(it.browseId) ==
+                    com.music.bitchord.data.PlaylistCovers.normalizePlaylistId(playlist.playlistId)
+            }
+            val detailSongs = (detailPage?.songs as? com.music.bitchord.data.model.UiState.Success)?.data.orEmpty()
+            val topSong = detailSongs.firstOrNull()
+            if (melodicDark) {
+                com.music.bitchord.ui.melodic.MelodicEditPlaylistSheet(
+                    playlist = playlist,
+                    customCoverUri = customCover,
+                    topSongArtworkUrl = topSong?.thumbnailUrl,
+                    initialSongs = detailSongs,
+                    loadSongs = viewModel::loadPlaylistEntries,
+                    onDismiss = actions.onDismissEditPlaylist,
+                    onOpenDriveBackup = {
+                        actions.onDismissEditPlaylist()
+                        navigator.push(AppRoute.DriveBackup)
+                    },
+                    onSave = { title, coverChoice, removeCover, removedSongs, originalSongs, reorderedSongs ->
+                        val titleChanged = title != playlist.title
+                        if (titleChanged) viewModel.renamePlaylist(playlist, title)
+                        if (coverChoice != null || removeCover || titleChanged) {
+                            viewModel.updatePlaylistCoverChoice(
+                                playlist = playlist,
+                                title = title,
+                                choice = coverChoice,
+                                remove = removeCover,
+                                titleChanged = titleChanged,
+                                topSongId = topSong?.videoId,
+                                artworkUrl = topSong?.thumbnailUrl,
+                            )
+                        }
+                        removedSongs.forEach { song ->
+                            viewModel.removeFromPlaylist(playlist.browseId, song)
+                        }
+                        if (originalSongs.map { it.setVideoId ?: it.videoId } !=
+                            reorderedSongs.map { it.setVideoId ?: it.videoId }
+                        ) {
+                            viewModel.reorderPlaylist(playlist, originalSongs, reorderedSongs)
+                        }
+                        actions.onDismissEditPlaylist()
+                    },
+                )
+            } else {
+                EditPlaylistSheet(
+                    playlist = playlist,
+                    customCoverUri = customCover,
+                    topSongArtworkUrl = topSong?.thumbnailUrl,
+                    onDismiss = actions.onDismissEditPlaylist,
+                    onOpenDriveBackup = {
+                        actions.onDismissEditPlaylist()
+                        navigator.push(AppRoute.DriveBackup)
+                    },
+                    onSave = { title, coverChoice, removeCover ->
+                        val titleChanged = title != playlist.title
+                        if (titleChanged) viewModel.renamePlaylist(playlist, title)
+                        if (coverChoice != null || removeCover || titleChanged) {
+                            viewModel.updatePlaylistCoverChoice(
+                                playlist = playlist,
+                                title = title,
+                                choice = coverChoice,
+                                remove = removeCover,
+                                titleChanged = titleChanged,
+                                topSongId = topSong?.videoId,
+                                artworkUrl = topSong?.thumbnailUrl,
+                            )
+                        }
+                        actions.onDismissEditPlaylist()
+                    },
+                )
+            }
         }
         state.browseActions?.takeIf { state.browseRenameInSheet }?.let { target ->
             ModalBottomSheet(

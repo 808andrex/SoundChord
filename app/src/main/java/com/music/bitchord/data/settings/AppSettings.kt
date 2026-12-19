@@ -2413,14 +2413,17 @@ object AppSettings {
         prefs.edit().putString(KEY_LIBRARY_SORT, value.name).apply()
     }
 
+    val melodicSectionSorts = MutableStateFlow<Map<String, String>>(emptyMap())
+
     fun getMelodicSectionSort(sectionKey: String, default: String): String =
-        if (::prefs.isInitialized) {
+        melodicSectionSorts.value[sectionKey] ?: if (::prefs.isInitialized) {
             prefs.getString("$KEY_MELODIC_SORT_PREFIX$sectionKey", null) ?: default
         } else {
             default
         }
 
     fun setMelodicSectionSort(sectionKey: String, value: String) {
+        melodicSectionSorts.value = melodicSectionSorts.value + (sectionKey to value)
         if (::prefs.isInitialized) {
             prefs.edit().putString("$KEY_MELODIC_SORT_PREFIX$sectionKey", value).apply()
         }
