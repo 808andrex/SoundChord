@@ -664,7 +664,7 @@ fun LibraryGridPage(
  * A no-op on any shelf that isn't Playlists: [pinned] only ever holds playlist
  * browse ids, so an album or artist shelf never has a card that matches.
  */
-private fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
+fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
     val fixedItems = items.filter { it.isLikedMusicCard() || it.isNewEpisodesCard() }
         .sortedBy { if (it.isLikedMusicCard()) 0 else 1 }
     val ordinaryItems = items.filterNot { it.isLikedMusicCard() || it.isNewEpisodesCard() }
@@ -680,7 +680,7 @@ private fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
  * A card's title is all a Library shelf carries, so [LibrarySort.DEFAULT] is
  * the only option that isn't alphabetical — everything else sorts on it.
  */
-private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sort) {
+fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sort) {
     LibrarySort.DEFAULT -> this
     LibrarySort.TITLE_ASC -> sortOrdinaryItems { it.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { item -> item.title }) }
     LibrarySort.TITLE_DESC -> sortOrdinaryItems {

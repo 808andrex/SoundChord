@@ -1346,10 +1346,21 @@ internal fun AppNavigationHost(
                 val liveLibrary = (states.libraryState as? UiState.Success)?.data
                 val expandedShowAllShelf by viewModel.expandedShowAllShelf.collectAsStateWithLifecycle()
                 val expandedShowAllLoading by viewModel.expandedShowAllLoading.collectAsStateWithLifecycle()
+                val isMelodicDownloadsShelf = pageRoute.shelf.title == com.music.bitchord.ui.melodic.MELODIC_DOWNLOADS_SHELF
                 val isBuiltinLibraryShelf = pageRoute.shelf.title == YtMusicRepository.PLAYLISTS_SHELF ||
                     pageRoute.shelf.title == YtMusicRepository.ARTISTS_SHELF ||
                     pageRoute.shelf.title == YtMusicRepository.ALBUMS_SHELF ||
-                    pageRoute.shelf.title == YtMusicRepository.PODCASTS_SHELF
+                    pageRoute.shelf.title == YtMusicRepository.PODCASTS_SHELF ||
+                    isMelodicDownloadsShelf
+                val melodicDownloadedSongs by produceState(initialValue = emptyList<Song>(), isMelodicDownloadsShelf, states.downloadedReleases) {
+                    value = if (isMelodicDownloadsShelf) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { Downloads.getDownloadedSongs(context) }.getOrDefault(emptyList())
+                        }
+                    } else {
+                        emptyList()
+                    }
+                }
                 val shelf = when (pageRoute.shelf.title) {
                     YtMusicRepository.PLAYLISTS_SHELF -> {
                         val savedReplayItems = rememberSavedReplayPlaylistItems(states.signedIn)
@@ -1363,13 +1374,41 @@ internal fun AppNavigationHost(
                         val mergedItems = (savedReplayItems + baseShelf.items)
                             .distinctBy { it.browseId ?: it.title }
                             .let { items ->
-                                if (appleMusicLibraryLayout) {
+                                if (appleMusicLibraryLayout || visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
                                     items.filterNot { it.isAppleMusicExcludedPlaylistCard() }
                                 } else {
                                     items
                                 }
                             }
                         baseShelf.copy(items = mergedItems)
+                    }
+                    com.music.bitchord.ui.melodic.MELODIC_DOWNLOADS_SHELF -> {
+                        val releaseItems = states.downloadedReleases.map { release ->
+                            ShelfItem(
+                                title = release.title,
+                                subtitle = release.subtitle,
+                                thumbnailUrl = release.thumbnailUrl,
+                                videoId = null,
+                                browseId = Downloads.pageIdFor(release.id),
+                            )
+                        }
+                        val trackItems = if (releaseItems.isEmpty()) {
+                            melodicDownloadedSongs.map { song ->
+                                ShelfItem(
+                                    title = song.title,
+                                    subtitle = song.artist,
+                                    thumbnailUrl = song.thumbnailUrl,
+                                    videoId = song.videoId,
+                                    browseId = null,
+                                )
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        HomeShelf(
+                            title = com.music.bitchord.ui.melodic.MELODIC_DOWNLOADS_SHELF,
+                            items = (releaseItems + trackItems).distinctBy { it.browseId ?: it.videoId ?: it.title },
+                        )
                     }
                     YtMusicRepository.ARTISTS_SHELF -> {
                         if (liveLibrary == null) {
@@ -1423,43 +1462,96 @@ internal fun AppNavigationHost(
                     else -> expandedShowAllShelf?.takeIf { it.title == pageRoute.shelf.title } ?: pageRoute.shelf
                 }
                 shelf.let {
-                    LibraryGridPage(
-                        shelf = it,
-                        gridState = lists.libraryShowAllGridState,
-                        onItemClick = { item ->
-                            if (!isBuiltinLibraryShelf && item.videoId != null && item.browseId == null) {
-                                onHomeItemClick(item, it.title)
+                    if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK && isBuiltinLibraryShelf) {
+                        val downloadedIds = remember(states.downloadedReleases) {
+                            states.downloadedReleases.mapTo(hashSetOf()) { release -> Downloads.pageIdFor(release.id) }
+                        }
+                        com.music.bitchord.ui.melodic.MelodicLibraryGridPage(
+                            shelf = it,
+                            gridState = lists.libraryShowAllGridState,
+                            downloadedReleaseIds = downloadedIds,
+                            isLoading = states.signedIn && states.libraryState is UiState.Loading,
+                            onBack = { navigator.pop() },
+                            onItemClick = { item ->
+                                val vid = item.videoId
+                                if (isMelodicDownloadsShelf && vid != null && item.browseId == null) {
+                                    actions.onPlayRadio(
+                                        Song(
+                                            videoId = vid,
+                                            title = item.title,
+                                            artist = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                        ),
+                                        QueueSource(context.getString(R.string.downloads), PlaybackSourceType.BROWSE, "local:downloads"),
+                                    )
+                                } else {
+                                    actions.onLibraryItemClick(item)
+                                }
+                            },
+                            onItemLongPress = { item ->
+                                val vid = item.videoId
+                                if (isMelodicDownloadsShelf && vid != null && item.browseId == null) {
+                                    actions.onOpenSongMenu(
+                                        Song(
+                                            videoId = vid,
+                                            title = item.title,
+                                            artist = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                        ),
+                                    )
+                                } else {
+                                    actions.onBrowseLongPress(item)
+                                }
+                            },
+                            onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
+                                { actions.onCreatingPlaylist() }
                             } else {
-                                actions.onLibraryItemClick(item)
-                            }
-                        },
-                        onItemLongPress = { item ->
-                            if (!isBuiltinLibraryShelf && item.videoId != null && item.browseId == null) {
-                                actions.onShelfLongPress(item)
+                                null
+                            },
+                            refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
+                            onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                            pullState = lists.libraryPull,
+                            contentPadding = states.listPadding,
+                        )
+                    } else {
+                        LibraryGridPage(
+                            shelf = it,
+                            gridState = lists.libraryShowAllGridState,
+                            onItemClick = { item ->
+                                if (!isBuiltinLibraryShelf && item.videoId != null && item.browseId == null) {
+                                    onHomeItemClick(item, it.title)
+                                } else {
+                                    actions.onLibraryItemClick(item)
+                                }
+                            },
+                            onItemLongPress = { item ->
+                                if (!isBuiltinLibraryShelf && item.videoId != null && item.browseId == null) {
+                                    actions.onShelfLongPress(item)
+                                } else {
+                                    actions.onBrowseLongPress(item)
+                                }
+                            },
+                            onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF && !appleMusicLibraryLayout) {
+                                { actions.onCreatingPlaylist() }
                             } else {
-                                actions.onBrowseLongPress(item)
-                            }
-                        },
-                        onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF && !appleMusicLibraryLayout) {
-                            { actions.onCreatingPlaylist() }
-                        } else {
-                            null
-                        },
-                        refreshing = if (isBuiltinLibraryShelf) {
-                            MainViewModel.Feed.LIBRARY in states.refreshing
-                        } else {
-                            expandedShowAllLoading
-                        },
-                        onRefresh = if (isBuiltinLibraryShelf) {
-                            { viewModel.refresh(MainViewModel.Feed.LIBRARY) }
-                        } else {
-                            { viewModel.expandHomeShelfForShowAll(pageRoute.shelf) }
-                        },
-                        pullState = lists.libraryPull,
-                        contentPadding = states.listPadding,
-                        melodicMediaShelfLayout = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK,
-                        onBack = { navigator.pop() },
-                    )
+                                null
+                            },
+                            refreshing = if (isBuiltinLibraryShelf) {
+                                MainViewModel.Feed.LIBRARY in states.refreshing
+                            } else {
+                                expandedShowAllLoading
+                            },
+                            onRefresh = if (isBuiltinLibraryShelf) {
+                                { viewModel.refresh(MainViewModel.Feed.LIBRARY) }
+                            } else {
+                                { viewModel.expandHomeShelfForShowAll(pageRoute.shelf) }
+                            },
+                            pullState = lists.libraryPull,
+                            contentPadding = states.listPadding,
+                            melodicMediaShelfLayout = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK,
+                            onBack = { navigator.pop() },
+                        )
+                    }
                 }
             } else if (pageRoute == AppRoute.Moods) {
                 MoodGridPage(
@@ -2855,13 +2947,12 @@ internal fun AppNavigationHost(
                         onShelfItemLongPress = actions.onBrowseLongPress,
                         onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                         onOpenDownloads = {
-                            onLibraryShelfClick(
-                                ShelfItem(
-                                    title = context.getString(R.string.downloads),
-                                    subtitle = context.getString(R.string.downloaded_songs),
-                                    thumbnailUrl = null,
-                                    videoId = null,
-                                    browseId = "local:downloads",
+                            navigator.push(
+                                AppRoute.LibraryShowAll(
+                                    HomeShelf(
+                                        title = com.music.bitchord.ui.melodic.MELODIC_DOWNLOADS_SHELF,
+                                        items = emptyList(),
+                                    ),
                                 ),
                             )
                         },
