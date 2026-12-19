@@ -2046,4 +2046,16 @@
     <string name="editorial_canvas_ready_radio">Lienzo limpio de Radio conectado al estado de SoundChord</string>
     <string name="editorial_canvas_ready_library">Lienzo limpio de Biblioteca conectado al estado de SoundChord</string>
     <string name="editorial_canvas_ready_search">Lienzo limpio de Buscar conectado al estado de SoundChord</string>
+    <!-- Biblioteca Melodic Dark -->
+    <string name="melodic_library_playlists">Playlists</string>
+    <string name="melodic_library_more">Más</string>
+    <string name="melodic_library_collection">Colección</string>
+    <string name="melodic_library_downloaded_music">Música descargada</string>
+    <string name="melodic_library_podcasts">Podcasts</string>
+    <string name="melodic_library_local_files">Archivos locales</string>
+    <string name="melodic_library_followed_artists">Artistas seguidos</string>
+    <string name="melodic_library_see_all">Ver todos</string>
+    <string name="melodic_library_create_playlist">Crear playlist</string>
+    <string name="melodic_library_auto_playlist">Lista automática</string>
+    <string name="melodic_library_auto_playlist_count">Lista automática • %1$d pistas</string>
 </resources>

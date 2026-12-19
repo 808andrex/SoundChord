@@ -3011,7 +3011,7 @@ fun NowPlayingScreen(
                 // Mount once, behind the controls. A known portrait aspect changes the
                 // invisible view to full-player bounds before its first frame is shown.
                 if (heroMode && heroHeight > 0.dp) {
-                    if (showReplay26Hero && replayAnnualYear != null) {
+                    if (showReplay26Hero) {
                         val statusBarTopDp = with(density) { stableStatusBarInsets().getTop(density).toDp() }
                         Replay26AnimatedArtwork(
                             year = replayAnnualYear,

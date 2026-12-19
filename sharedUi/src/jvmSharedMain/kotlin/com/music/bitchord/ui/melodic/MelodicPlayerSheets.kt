@@ -122,6 +122,7 @@ fun MelodicShareLinkSheet(
     onCopyLink: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,

@@ -56,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -916,7 +917,8 @@ private fun MelodicSearchHeroCard(
     val artist = browse?.type == BrowseType.ARTIST
     val artwork = song?.thumbnailUrl ?: browse?.thumbnailUrl
     val painter = rememberAsyncImagePainter(artwork?.artworkAt(512))
-    val loadedImage = (painter.state as? coil3.compose.AsyncImagePainter.State.Success)?.result?.image
+    val painterState by painter.state.collectAsState()
+    val loadedImage = (painterState as? coil3.compose.AsyncImagePainter.State.Success)?.result?.image
     val sampledImage = remember(loadedImage) { loadedImage?.toBitmap(48, 48)?.asImageBitmap() }
     val dominant = remember(sampledImage) { sampledImage?.dominantColor() ?: Color(0xFF34343D) }
     val heroTint = remember(dominant) { dominant.copy(alpha = 0.42f).compositeOver(MelodicHeroBase) }

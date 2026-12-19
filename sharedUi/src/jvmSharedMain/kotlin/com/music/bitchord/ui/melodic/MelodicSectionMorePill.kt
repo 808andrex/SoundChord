@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun MelodicSectionMorePill(
+fun MelodicSectionMorePill(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

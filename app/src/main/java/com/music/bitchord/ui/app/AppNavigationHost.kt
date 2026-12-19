@@ -2840,7 +2840,50 @@ internal fun AppNavigationHost(
                         )
                     },
                 )
-                else -> {
+                else -> if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                    val melodicLibraryState by viewModel.appleMusicLibraryUiState.collectAsStateWithLifecycle()
+                    com.music.bitchord.ui.melodic.MelodicLibraryScreen(
+                        uiState = melodicLibraryState,
+                        libraryState = states.libraryState,
+                        downloadedReleases = states.downloadedReleases,
+                        listState = lists.libraryListState,
+                        avatarUrl = states.account?.thumbnailUrl,
+                        onOpenSearch = { actions.onSelectTab(TAB_SEARCH) },
+                        onNewPlaylist = actions.onCreatingPlaylist,
+                        onOpenProfile = actions.onShowAccountSelector,
+                        onShelfItemClick = onLibraryShelfClick,
+                        onShelfItemLongPress = actions.onBrowseLongPress,
+                        onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                        onOpenDownloads = {
+                            onLibraryShelfClick(
+                                ShelfItem(
+                                    title = context.getString(R.string.downloads),
+                                    subtitle = context.getString(R.string.downloaded_songs),
+                                    thumbnailUrl = null,
+                                    videoId = null,
+                                    browseId = "local:downloads",
+                                ),
+                            )
+                        },
+                        onOpenLocalFiles = {
+                            onLibraryShelfClick(
+                                ShelfItem(
+                                    title = context.getString(R.string.local_music),
+                                    subtitle = context.getString(R.string.audio_files_on_device),
+                                    thumbnailUrl = null,
+                                    videoId = null,
+                                    browseId = "local:all",
+                                ),
+                            )
+                        },
+                        onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
+                        onRetry = viewModel::loadLibrary,
+                        refreshing = MainViewModel.Feed.LIBRARY in states.refreshing,
+                        onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                        pullState = lists.libraryPull,
+                        contentPadding = states.listPadding,
+                    )
+                } else {
                     val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
                     if (appleMusicLibraryLayout) {
                         val appleLibraryState by viewModel.appleMusicLibraryUiState.collectAsStateWithLifecycle()

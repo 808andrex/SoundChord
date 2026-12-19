@@ -53,3 +53,6 @@ AGENTS.md
 
 # Superseded local signing key; keep it out of Git.
 release.keystore.bad-credentials
+
+# Local build & Telegram upload script (contains bot token)
+build_and_send.ps1

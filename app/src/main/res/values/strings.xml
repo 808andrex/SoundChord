@@ -1922,4 +1922,16 @@
     <string name="editorial_canvas_ready_radio">Clean Radio canvas connected to SoundChord state</string>
     <string name="editorial_canvas_ready_library">Clean Library canvas connected to SoundChord state</string>
     <string name="editorial_canvas_ready_search">Clean Search canvas connected to SoundChord state</string>
+    <!-- Melodic Dark Library -->
+    <string name="melodic_library_playlists">Playlists</string>
+    <string name="melodic_library_more">More</string>
+    <string name="melodic_library_collection">Collection</string>
+    <string name="melodic_library_downloaded_music">Downloaded music</string>
+    <string name="melodic_library_podcasts">Podcasts</string>
+    <string name="melodic_library_local_files">Local files</string>
+    <string name="melodic_library_followed_artists">Followed artists</string>
+    <string name="melodic_library_see_all">See all</string>
+    <string name="melodic_library_create_playlist">Create playlist</string>
+    <string name="melodic_library_auto_playlist">Auto playlist</string>
+    <string name="melodic_library_auto_playlist_count">Auto playlist • %1$d tracks</string>
 </resources>
