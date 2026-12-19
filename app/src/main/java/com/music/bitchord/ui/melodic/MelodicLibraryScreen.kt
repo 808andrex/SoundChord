@@ -79,11 +79,15 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedCollection
+import com.music.bitchord.sharedui.resources.Res as SharedRes
+import com.music.bitchord.sharedui.resources.ic_logo
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.rememberCoverTap
+import com.music.bitchord.ui.replay.ReplayHeroCard
+import com.music.bitchord.ui.replay.ReplayStoryPage
 import com.music.bitchord.ui.screens.AppleMusicLibraryUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,6 +115,13 @@ fun MelodicLibraryScreen(
     onShowAll: (HomeShelf) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLocalFiles: () -> Unit,
+    replayCards: List<ReplayHeroCard> = emptyList(),
+    replayHolder: String = "",
+    replayMemberSince: String? = null,
+    isReplay26Active: Boolean = false,
+    replay26Year: Int = 2026,
+    onOpenReplayCard: (ReplayStoryPage) -> Unit = {},
+    onOpenReplay26: () -> Unit = {},
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
     refreshing: Boolean,
@@ -153,8 +164,16 @@ fun MelodicLibraryScreen(
         }
     }
 
+    val libraryAlbums = remember(uiState.albumsShelf.items) {
+        uiState.albumsShelf.items
+            .filterNot { item -> item.browseId?.let(Downloads::recordIdOf) != null }
+            .distinctBy { item ->
+                item.browseId?.removePrefix("VL")?.lowercase()
+                    ?: "${item.title.trim().lowercase()}|${item.subtitle.trim().lowercase()}"
+            }
+    }
     val playlistsCount = playlistCards.size
-    val albumsCount = uiState.albumsShelf.items.size
+    val albumsCount = libraryAlbums.size
     val podcastsCount = uiState.podcastsShelf.items.size
 
     Column(
@@ -231,7 +250,7 @@ fun MelodicLibraryScreen(
                                 downloadedCount = downloadedCount,
                                 downloadedThumbUrl = downloadedThumbUrl,
                                 albumsCount = albumsCount,
-                                albumThumbUrl = uiState.albumsShelf.items.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                                albumThumbUrl = libraryAlbums.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
                                 likedSongsCount = likedSongsCount,
                                 likedCoverUrl = likedCoverUrl,
                                 podcastsCount = podcastsCount,
@@ -254,6 +273,20 @@ fun MelodicLibraryScreen(
                                 onSeeAllClick = { onShowAll(uiState.artistsShelf) },
                                 onSignIn = onSignIn,
                             )
+                        }
+
+                        if (isReplay26Active || replayCards.isNotEmpty()) {
+                            item(key = "melodic_lib_replay_carousel", contentType = "melodic_replay_carousel") {
+                                MelodicLibraryReplaySection(
+                                    isReplay26Active = isReplay26Active,
+                                    replay26Year = replay26Year,
+                                    cards = replayCards,
+                                    holder = replayHolder,
+                                    memberSince = replayMemberSince,
+                                    onOpenReplay26 = onOpenReplay26,
+                                    onOpenReplayCard = onOpenReplayCard,
+                                )
+                            }
                         }
 
                         if (uiState.signedIn && libraryState is UiState.Error) {
@@ -752,7 +785,7 @@ private fun MelodicLibraryFollowedArtistsSection(
         if (artists.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(
                     items = artists,
@@ -786,7 +819,7 @@ private fun MelodicFollowedArtistItem(
     val openArtist = rememberCoverTap(artist.browseId, cardToken, onClick)
     Column(
         modifier = Modifier
-            .width(72.dp)
+            .width(96.dp)
             .combinedClickable(
                 onClick = openArtist,
                 onLongClick = onLongPress,
@@ -795,7 +828,7 @@ private fun MelodicFollowedArtistItem(
     ) {
         Box(
             modifier = Modifier
-                .size(66.dp)
+                .size(90.dp)
                 .border(1.5.dp, MelodicLibraryCrimsonBorder, CircleShape)
                 .padding(2.dp)
                 .clip(CircleShape)
@@ -815,19 +848,212 @@ private fun MelodicFollowedArtistItem(
                     imageVector = Icons.Rounded.Person,
                     contentDescription = artist.title,
                     tint = Color.White.copy(alpha = 0.6f),
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(38.dp),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = artist.title,
             color = Color.White.copy(alpha = 0.88f),
-            fontSize = 12.sp,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun MelodicLibraryReplaySection(
+    isReplay26Active: Boolean,
+    replay26Year: Int,
+    cards: List<ReplayHeroCard>,
+    holder: String,
+    memberSince: String?,
+    onOpenReplay26: () -> Unit,
+    onOpenReplayCard: (ReplayStoryPage) -> Unit,
+) {
+    val holderDisplay = holder.ifBlank { stringResource(R.string.melodic_replay_listener) }
+    val metadataLine = if (!memberSince.isNullOrBlank()) {
+        "$holderDisplay • ${stringResource(R.string.melodic_replay_member_since, memberSince)}"
+    } else {
+        holderDisplay
+    }
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (isReplay26Active) {
+            item(key = "melodic_replay_26_featured") {
+                MelodicReplayYearFeaturedCard(
+                    year = replay26Year,
+                    onClick = onOpenReplay26,
+                )
+            }
+        }
+        items(
+            items = cards,
+            key = { card -> "melodic_replay_stat_${card.label}" },
+        ) { card ->
+            MelodicReplayStatCard(
+                card = card,
+                metadataLine = metadataLine,
+                onClick = { onOpenReplayCard(card.page) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MelodicReplayYearFeaturedCard(
+    year: Int,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val shortYear = (year % 100).toString().padStart(2, '0')
+    Column(
+        modifier = Modifier
+            .width(292.dp)
+            .height(176.dp)
+            .clip(shape)
+            .background(Color(0xFFF3F3F6))
+            .clickable(onClick = onClick)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF0D0D0D))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.melodic_replay_badge, shortYear),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                )
+            }
+            Icon(
+                painter = org.jetbrains.compose.resources.painterResource(SharedRes.drawable.ic_logo),
+                contentDescription = null,
+                tint = Color(0xFF0D0D0D),
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Column {
+            Text(
+                text = stringResource(R.string.melodic_replay_year_title, year),
+                color = Color(0xFF0D0D0D),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = stringResource(R.string.melodic_replay_year_subtitle),
+                color = Color(0xFF0D0D0D).copy(alpha = 0.68f),
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .border(1.2.dp, Color(0xFF0D0D0D).copy(alpha = 0.85f), CircleShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.melodic_replay_discover),
+                color = Color(0xFF0D0D0D),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MelodicReplayStatCard(
+    card: ReplayHeroCard,
+    metadataLine: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = Modifier
+            .width(292.dp)
+            .height(176.dp)
+            .clip(shape)
+            .background(Color(0xFF1A1A1D))
+            .border(0.8.dp, Color.White.copy(alpha = 0.08f), shape)
+            .clickable(onClick = onClick)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = card.label,
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            Icon(
+                painter = org.jetbrains.compose.resources.painterResource(SharedRes.drawable.ic_logo),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column {
+            Text(
+                text = card.value,
+                color = Color.White,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!card.detail.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = card.detail,
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Text(
+            text = metadataLine,
+            color = Color.White.copy(alpha = 0.50f),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

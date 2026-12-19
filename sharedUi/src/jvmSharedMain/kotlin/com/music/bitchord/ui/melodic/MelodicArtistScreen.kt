@@ -4,8 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +30,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,10 +40,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -49,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +80,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,6 +109,12 @@ import com.music.bitchord.sharedui.resources.artist_latest_videos
 import com.music.bitchord.sharedui.resources.artist_more
 import com.music.bitchord.sharedui.resources.artist_popular
 import com.music.bitchord.sharedui.resources.artist_similar
+import com.music.bitchord.sharedui.resources.search
+import com.music.bitchord.sharedui.resources.sort_by
+import com.music.bitchord.sharedui.resources.sort_date_added_toggle
+import com.music.bitchord.sharedui.resources.sort_default
+import com.music.bitchord.sharedui.resources.sort_title_ascending
+import com.music.bitchord.sharedui.resources.sort_title_descending
 import com.music.bitchord.sharedui.resources.artist_singles
 import com.music.bitchord.sharedui.resources.see_more
 import com.music.bitchord.sharedui.resources.artist_bio_source_wikipedia
@@ -467,69 +489,387 @@ fun MelodicArtistShelfScreen(
     onPlayItems: (List<ShelfItem>, Int) -> Unit = { _, _ -> },
     onItemLongPress: (ShelfItem) -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
     val isPopular = shelf.title == com.music.bitchord.data.YtMusicRepository.ARTIST_POPULAR_SHELF
+    val isVideoShelf = shelf.layout == com.music.bitchord.data.model.ShelfLayout.VIDEO ||
+        shelf.items.firstOrNull()?.isVideo == true
     val title = if (isPopular) stringResource(Res.string.artist_popular) else shelf.title
-    val collapsed = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().background(MelodicBase),
-        contentPadding = PaddingValues(top = 76.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
-    ) {
-        item {
-            Text(title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp))
+
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var sortOrder by rememberSaveable(shelf.title) { mutableStateOf(0) } // 0 = default/recent, 1 = A-Z, 2 = Z-A
+    var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var isListView by rememberSaveable(shelf.title) { mutableStateOf(isPopular || isVideoShelf) }
+
+    val sortOptions = if (isPopular) {
+        listOf(
+            MelodicSortOption(0, stringResource(Res.string.sort_default)),
+            MelodicSortOption(1, stringResource(Res.string.sort_title_ascending)),
+            MelodicSortOption(2, stringResource(Res.string.sort_title_descending)),
+        )
+    } else {
+        listOf(
+            MelodicSortOption(0, stringResource(Res.string.sort_date_added_toggle)),
+            MelodicSortOption(1, stringResource(Res.string.sort_title_ascending)),
+            MelodicSortOption(2, stringResource(Res.string.sort_title_descending)),
+        )
+    }
+
+    val displayedItems = remember(shelf.items, searchQuery, sortOrder) {
+        val q = searchQuery.trim()
+        val filtered = if (q.isEmpty()) shelf.items else shelf.items.filter {
+            it.title.contains(q, ignoreCase = true) || it.subtitle.contains(q, ignoreCase = true)
         }
-        if (shelf.items.isEmpty() && isLoading) {
-            item(key = "artist-shelf-loading") {
-                Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                    ThreeDotsLoadingIndicator()
+        when (sortOrder) {
+            1 -> filtered.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            2 -> filtered.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
+            else -> filtered
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MelodicBase)
+            .statusBarsPadding(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 6.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) searchQuery = ""
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = stringResource(Res.string.search),
+                        tint = Color.White,
+                        modifier = Modifier.size(23.dp),
+                    )
                 }
             }
-        } else if (shelf.layout == com.music.bitchord.data.model.ShelfLayout.CARDS) {
-            items(shelf.items.chunked(2)) { pair ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    pair.forEach { item ->
-                        Column(Modifier.weight(1f).clickable { onItemClick(item) }) {
-                            AsyncImage(item.thumbnailUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)))
-                            Text(item.title, color = Color.White, fontSize = MelodicScale.cardTitleSize, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-                            Text(item.subtitle, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.cardSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 30.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { sortSheetOpen = true },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                if (!isVideoShelf) {
+                    IconButton(
+                        onClick = { isListView = !isListView },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isListView) Icons.Rounded.GridView else Icons.Rounded.ViewAgenda,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = searchOpen,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xFF1C1C1F))
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(Res.string.search),
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 14.sp,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = SolidColor(Color.White),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.65f),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-        } else {
-            itemsIndexed(shelf.items) { index, item ->
-                Row(Modifier.fillMaxWidth().clickable { onPlayItems(shelf.items, index) }.padding(horizontal = 20.dp, vertical = MelodicScale.trackRowVerticalPadding), verticalAlignment = Alignment.CenterVertically) {
-                    if (shelf.layout == com.music.bitchord.data.model.ShelfLayout.VIDEO || item.isVideo) {
-                        Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF242428))) {
-                            AsyncImage(item.thumbnailUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
-                                Icon(MelodicArtistIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            if (displayedItems.isEmpty() && isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = contentPadding.calculateBottomPadding()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ThreeDotsLoadingIndicator(color = Color.White)
+                }
+            } else if (isVideoShelf || isListView) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 6.dp,
+                        bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                    ),
+                ) {
+                    itemsIndexed(
+                        items = displayedItems,
+                        key = { index, item -> "artist-shelf-list-$index-${item.browseId ?: item.videoId ?: item.title}" },
+                    ) { index, item ->
+                        val subtitle = if (item.durationText != null) "${item.subtitle} • ${item.durationText}" else item.subtitle
+                        val isVideoItem = isVideoShelf || item.isVideo
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (isPopular || isVideoItem || (item.videoId != null && item.browseId == null)) {
+                                        onPlayItems(displayedItems, index)
+                                    } else {
+                                        onItemClick(item)
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = MelodicScale.trackRowVerticalPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (isVideoItem) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(128.dp)
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF242428)),
+                                ) {
+                                    AsyncImage(
+                                        model = item.thumbnailUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(6.dp)
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.5f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = MelodicArtistIcons.Play,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Art(item.thumbnailUrl, MelodicScale.trackArtworkSize, MelodicScale.trackArtworkShape)
+                            }
+                            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                                Text(
+                                    text = item.title,
+                                    color = Color.White,
+                                    fontSize = MelodicScale.songTitleSize,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = if (isVideoItem) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        color = MelodicScale.songSubtitleColor,
+                                        fontSize = MelodicScale.songSubtitleSize,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { onItemLongPress(item) }, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
-                    } else Art(item.thumbnailUrl, MelodicScale.trackArtworkSize, MelodicScale.trackArtworkShape)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(item.title, color = Color.White, fontSize = MelodicScale.songTitleSize, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val subtitle = if (item.durationText != null) "${item.subtitle} • ${item.durationText}" else item.subtitle
-                        Text(subtitle, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text("⋮", color = Color.White, fontSize = 23.sp, modifier = Modifier.clickable { onItemLongPress(item) }.padding(horizontal = 12.dp))
+                    if (isLoading && displayedItems.isNotEmpty()) {
+                        item(key = "artist-shelf-loading-more") {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                                ThreeDotsLoadingIndicator(dotSize = 7.dp, spacing = 5.dp)
+                            }
+                        }
+                    }
                 }
-            }
-        }
-        if (isLoading && shelf.items.isNotEmpty()) item {
-            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                ThreeDotsLoadingIndicator(dotSize = 7.dp, spacing = 5.dp)
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 10.dp,
+                        bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    gridItemsIndexed(
+                        items = displayedItems,
+                        key = { index, item -> "artist-shelf-grid-$index-${item.browseId ?: item.videoId ?: item.title}" },
+                    ) { index, item ->
+                        val shape = RoundedCornerShape(12.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (isPopular || (item.videoId != null && item.browseId == null)) {
+                                        onPlayItems(displayedItems, index)
+                                    } else {
+                                        onItemClick(item)
+                                    }
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(shape)
+                                    .background(Color(0xFF1C1C1F))
+                                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), shape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!item.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = item.thumbnailUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Album,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(44.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = item.title,
+                                color = Color.White,
+                                fontSize = MelodicScale.cardTitleSize,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (item.subtitle.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = item.subtitle,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = MelodicScale.cardSubtitleSize,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    if (isLoading && displayedItems.isNotEmpty()) {
+                        item(key = "artist-shelf-grid-loading-more") {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                                ThreeDotsLoadingIndicator(dotSize = 7.dp, spacing = 5.dp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
-    Row(
-        Modifier.fillMaxWidth().background(if (collapsed) Color(0xFF202024) else Color.Transparent).statusBarsPadding().height(56.dp).padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(28.dp).clickable(onClick = onBack))
-        if (collapsed) Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 18.dp))
+
+    if (sortSheetOpen) {
+        MelodicSortBottomSheet(
+            title = stringResource(Res.string.sort_by),
+            options = sortOptions,
+            selected = sortOrder,
+            onSelect = { sortOrder = it },
+            onDismiss = { sortSheetOpen = false },
+        )
     }
 }
 

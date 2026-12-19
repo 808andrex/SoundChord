@@ -506,4 +506,9 @@
     <string name="artist_bio_source_wikipedia">Source: Wikipedia</string>
     <string name="artist_more">More</string>
     <string name="artist_about">About</string>
+    <string name="sort_by">Sort by</string>
+    <string name="sort_default">Default order</string>
+    <string name="sort_date_added_toggle">Date added</string>
+    <string name="sort_title_ascending">Alphabetical (A to Z)</string>
+    <string name="sort_title_descending">Alphabetical (Z to A)</string>
 </resources>

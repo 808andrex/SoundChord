@@ -1934,4 +1934,12 @@
     <string name="melodic_library_create_playlist">Create playlist</string>
     <string name="melodic_library_auto_playlist">Auto playlist</string>
     <string name="melodic_library_auto_playlist_count">Auto playlist • %1$d tracks</string>
+    <string name="melodic_sort_recently_added">Recently added</string>
+    <string name="melodic_sort_recently_downloaded">Recently downloaded</string>
+    <string name="melodic_replay_badge">REPLAY %1$s</string>
+    <string name="melodic_replay_year_title">Your Replay %1$d</string>
+    <string name="melodic_replay_year_subtitle">Ready to see your favorites from this year?</string>
+    <string name="melodic_replay_discover">Discover</string>
+    <string name="melodic_replay_member_since">Member since %1$s</string>
+    <string name="melodic_replay_listener">Listener</string>
 </resources>

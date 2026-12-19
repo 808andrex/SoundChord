@@ -2741,16 +2741,19 @@ private fun MelodicPlaylistHeader(
             }
         }
     }
-    if (showSortSheet) ModalBottomSheet(onDismissRequest = { showSortSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), containerColor = Color(0xFF17171B), dragHandle = null) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.sort_by), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
-            listOf(SongSort.DATE_ADDED_DESC to R.string.sort_date_added_toggle, SongSort.DEFAULT to R.string.sort_default, SongSort.TITLE_ASC to R.string.sort_title_ascending, SongSort.TITLE_DESC to R.string.sort_title_descending).forEach { (sort, label) ->
-                Row(Modifier.fillMaxWidth().height(48.dp).clickable { onSongSortChange(sort); showSortSheet = false }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(label), color = Color.White, fontSize = 15.sp)
-                    if (songSort == sort) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
+    if (showSortSheet) {
+        com.music.bitchord.ui.melodic.MelodicSortBottomSheet(
+            title = stringResource(R.string.sort_by),
+            options = listOf(
+                com.music.bitchord.ui.melodic.MelodicSortOption(SongSort.DATE_ADDED_DESC, stringResource(R.string.sort_date_added_toggle)),
+                com.music.bitchord.ui.melodic.MelodicSortOption(SongSort.DEFAULT, stringResource(R.string.sort_default)),
+                com.music.bitchord.ui.melodic.MelodicSortOption(SongSort.TITLE_ASC, stringResource(R.string.sort_title_ascending)),
+                com.music.bitchord.ui.melodic.MelodicSortOption(SongSort.TITLE_DESC, stringResource(R.string.sort_title_descending)),
+            ),
+            selected = songSort,
+            onSelect = onSongSortChange,
+            onDismiss = { showSortSheet = false },
+        )
     }
     if (showShareSheet) MelodicShareLinkSheet(title = page.title, url = "https://music.youtube.com/playlist?list=${page.browseId.removePrefix("VL")}", onShareApp = { sharePlaylist(context, page) }, onCopyLink = { showShareSheet = false }, onDismiss = { showShareSheet = false })
 }

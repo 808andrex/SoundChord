@@ -1433,20 +1433,28 @@ internal fun AppNavigationHost(
                             val albums = liveLibrary.shelves
                                 .firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
                                 ?.items.orEmpty()
-                            val downloadedAlbums = states.downloadedReleases
-                                .filter { !it.playlist }
-                                .map { release ->
-                                    ShelfItem(
-                                        title = release.title,
-                                        subtitle = release.subtitle,
-                                        thumbnailUrl = release.thumbnailUrl,
-                                        videoId = null,
-                                        browseId = Downloads.pageIdFor(release.id),
-                                    )
-                                }
+                            val combined = if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                                albums
+                            } else {
+                                val downloadedAlbums = states.downloadedReleases
+                                    .filter { !it.playlist }
+                                    .map { release ->
+                                        ShelfItem(
+                                            title = release.title,
+                                            subtitle = release.subtitle,
+                                            thumbnailUrl = release.thumbnailUrl,
+                                            videoId = null,
+                                            browseId = Downloads.pageIdFor(release.id),
+                                        )
+                                    }
+                                albums + downloadedAlbums
+                            }
                             HomeShelf(
                                 title = YtMusicRepository.ALBUMS_SHELF,
-                                items = (albums + downloadedAlbums).distinctBy { it.browseId?.removePrefix("VL") ?: it.title.lowercase() },
+                                items = combined.distinctBy {
+                                    it.browseId?.removePrefix("VL")?.lowercase()
+                                        ?: "${it.title.trim().lowercase()}|${it.subtitle.trim().lowercase()}"
+                                },
                             )
                         }
                     }
@@ -2934,6 +2942,8 @@ internal fun AppNavigationHost(
                 )
                 else -> if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
                     val melodicLibraryState by viewModel.appleMusicLibraryUiState.collectAsStateWithLifecycle()
+                    val isReplay26Active by com.music.bitchord.data.settings.RemoteFeatureFlags.isReplay26Active.collectAsStateWithLifecycle()
+                    val replay26Config by com.music.bitchord.data.settings.RemoteFeatureFlags.replay26Config.collectAsStateWithLifecycle()
                     com.music.bitchord.ui.melodic.MelodicLibraryScreen(
                         uiState = melodicLibraryState,
                         libraryState = states.libraryState,
@@ -2966,6 +2976,23 @@ internal fun AppNavigationHost(
                                     browseId = "local:all",
                                 ),
                             )
+                        },
+                        replayCards = states.replayCards,
+                        replayHolder = states.account?.name.orEmpty(),
+                        replayMemberSince = states.replay.memberSince,
+                        isReplay26Active = isReplay26Active,
+                        replay26Year = replay26Config.year,
+                        onOpenReplayCard = { page ->
+                            actions.onOpenReplayLandingPage(page)
+                            navigator.push(AppRoute.Replay)
+                        },
+                        onOpenReplay26 = {
+                            if (states.replayYear != null) {
+                                actions.onOpenReplayYear()
+                            } else {
+                                actions.onOpenReplayLandingPage(ReplayStoryPage.INTRO)
+                                navigator.push(AppRoute.Replay)
+                            }
                         },
                         onSignIn = { actions.onOpenWebSession(WebSessionMode.SIGN_IN) },
                         onRetry = viewModel::loadLibrary,

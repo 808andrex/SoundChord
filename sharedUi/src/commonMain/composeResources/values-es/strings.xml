@@ -489,4 +489,9 @@
     <string name="artist_bio_source_wikipedia">Fuente: Wikipedia</string>
     <string name="artist_more">Más</string>
     <string name="artist_about">Acerca de</string>
+    <string name="sort_by">Clasificar por</string>
+    <string name="sort_default">Orden predeterminado</string>
+    <string name="sort_date_added_toggle">Fecha añadida</string>
+    <string name="sort_title_ascending">Alfabético (A a Z)</string>
+    <string name="sort_title_descending">Alfabético (Z a A)</string>
 </resources>

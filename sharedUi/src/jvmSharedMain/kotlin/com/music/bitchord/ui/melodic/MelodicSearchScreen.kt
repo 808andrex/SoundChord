@@ -742,7 +742,7 @@ private fun MelodicSearchActiveContent(
                         Text(stringResource(Res.string.recent_searches), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                items(history, key = { "melodic-search-history-${it.id}" }) { entry ->
+                itemsIndexed(history, key = { index, it -> "melodic-search-history-$index-${it.id}" }) { _, entry ->
                     Row(
                         modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { onHistoryClick(entry) }).padding(vertical = MelodicScale.trackRowVerticalPadding),
                         verticalAlignment = Alignment.CenterVertically,
@@ -766,7 +766,7 @@ private fun MelodicSearchActiveContent(
             item(key = "melodic-search-suggestions-title") {
                 Text(stringResource(Res.string.search), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
-            itemsIndexed(suggestions.drop(1).take(4), key = { _, term -> "melodic-search-suggestion-$term" }) { _, term ->
+            itemsIndexed(suggestions.drop(1).take(4), key = { index, term -> "melodic-search-suggestion-$index-$term" }) { _, term ->
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable { onSuggestionClick(term) }.padding(start = 16.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -827,13 +827,13 @@ private fun MelodicSearchActiveContent(
                         val playlists = browse.filter { it.type == BrowseType.PLAYLIST }
                         if (songs.isNotEmpty()) {
                             item(key = "melodic-search-songs-header") { MelodicSearchSectionHeader(stringResource(Res.string.search_exact_matches), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp)) }
-                            items(songs, key = { "melodic-search-song-${it.song.videoId}" }) { result ->
+                            itemsIndexed(songs, key = { index, it -> "melodic-search-song-$index-${it.song.videoId}" }) { _, result ->
                                 MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress, downloadStatuses)
                             }
                         }
                         if (videos.isNotEmpty()) {
                             item(key = "melodic-search-videos-header") { MelodicSearchSectionHeader(stringResource(Res.string.filter_videos), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp)) }
-                            items(videos, key = { "melodic-search-video-${it.song.videoId}" }) { result ->
+                            itemsIndexed(videos, key = { index, it -> "melodic-search-video-$index-${it.song.videoId}" }) { _, result ->
                                 MelodicSearchResultRow(result, onSongClick, onSongLongPress, onSongSwipe, onBrowseClick, onBrowseLongPress, downloadStatuses)
                             }
                         }
@@ -888,7 +888,7 @@ private fun LazyListScope.MelodicSearchBrowseSection(
     item(key = "melodic-search-$key-header") {
         MelodicSearchSectionHeader(title, Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp))
     }
-    items(rows, key = { "melodic-search-$key-${it.browseId}" }) { item ->
+    itemsIndexed(rows, key = { index, item -> "melodic-search-$key-$index-${item.browseId ?: item.title}" }) { _, item ->
         MelodicSearchResultRow(
             SearchResult.Browse(item),
             onSongClick = {},
@@ -919,8 +919,12 @@ private fun MelodicSearchHeroCard(
     val painter = rememberAsyncImagePainter(artwork?.artworkAt(512))
     val painterState by painter.state.collectAsState()
     val loadedImage = (painterState as? coil3.compose.AsyncImagePainter.State.Success)?.result?.image
-    val sampledImage = remember(loadedImage) { loadedImage?.toBitmap(48, 48)?.asImageBitmap() }
-    val dominant = remember(sampledImage) { sampledImage?.dominantColor() ?: Color(0xFF34343D) }
+    val sampledImage = remember(loadedImage) {
+        runCatching { loadedImage?.toBitmap(48, 48)?.asImageBitmap() }.getOrNull()
+    }
+    val dominant = remember(sampledImage) {
+        runCatching { sampledImage?.dominantColor() }.getOrNull() ?: Color(0xFF34343D)
+    }
     val heroTint = remember(dominant) { dominant.copy(alpha = 0.42f).compositeOver(MelodicHeroBase) }
     val title = song?.title ?: browse?.title.orEmpty()
     val subtitle = when {

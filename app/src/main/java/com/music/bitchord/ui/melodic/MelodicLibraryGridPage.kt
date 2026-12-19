@@ -75,11 +75,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
+import com.music.bitchord.data.LibraryRecentsStore
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.settings.LibrarySort
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PullToRefresh
@@ -87,9 +87,15 @@ import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.rememberCoverTap
 import com.music.bitchord.ui.screens.pinnedFirst
-import com.music.bitchord.ui.screens.sortedForLibrary
 
 const val MELODIC_DOWNLOADS_SHELF = "melodic:downloads"
+
+private enum class MelodicGridSortMode {
+    RECENT,
+    DEFAULT,
+    TITLE_ASC,
+    TITLE_DESC,
+}
 
 private val MelodicGridBackground = Color(0xFF0D0D0D)
 private val MelodicGridSurface = Color(0xFF1C1C1F)
@@ -115,14 +121,21 @@ fun MelodicLibraryGridPage(
     modifier: Modifier = Modifier,
 ) {
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
-    val librarySort by AppSettings.librarySort.collectAsStateWithLifecycle()
+    val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle(initialValue = emptyMap())
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+
+    val isPlaylistsShelf = shelf.title == YtMusicRepository.PLAYLISTS_SHELF
+    val isDownloadsShelf = shelf.title == MELODIC_DOWNLOADS_SHELF
+    val isArtistsGrid = shelf.title == YtMusicRepository.ARTISTS_SHELF
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var isListView by rememberSaveable { mutableStateOf(false) }
+    var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var sortMode by rememberSaveable(shelf.title) {
+        mutableStateOf(if (isPlaylistsShelf) MelodicGridSortMode.DEFAULT else MelodicGridSortMode.RECENT)
+    }
 
-    val isArtistsGrid = shelf.title == YtMusicRepository.ARTISTS_SHELF
     val displayTitle = when (shelf.title) {
         YtMusicRepository.PLAYLISTS_SHELF -> stringResource(R.string.melodic_library_playlists)
         YtMusicRepository.ARTISTS_SHELF -> stringResource(R.string.melodic_library_followed_artists)
@@ -132,12 +145,48 @@ fun MelodicLibraryGridPage(
         else -> shelf.title
     }
 
-    val sortedItems = remember(shelf, pinnedPlaylists, librarySort, searchQuery) {
-        val base = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort).items
+    val sortOptions = when {
+        isPlaylistsShelf -> listOf(
+            MelodicSortOption(MelodicGridSortMode.RECENT, stringResource(R.string.melodic_sort_recently_added)),
+            MelodicSortOption(MelodicGridSortMode.DEFAULT, stringResource(R.string.sort_default)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_ASC, stringResource(R.string.sort_title_ascending)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_DESC, stringResource(R.string.sort_title_descending)),
+        )
+        isDownloadsShelf -> listOf(
+            MelodicSortOption(MelodicGridSortMode.RECENT, stringResource(R.string.melodic_sort_recently_downloaded)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_ASC, stringResource(R.string.sort_title_ascending)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_DESC, stringResource(R.string.sort_title_descending)),
+        )
+        isArtistsGrid -> listOf(
+            MelodicSortOption(MelodicGridSortMode.RECENT, stringResource(R.string.melodic_sort_recently_added)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_ASC, stringResource(R.string.sort_title_ascending)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_DESC, stringResource(R.string.sort_title_descending)),
+        )
+        else -> listOf(
+            MelodicSortOption(MelodicGridSortMode.RECENT, stringResource(R.string.sort_date_added_toggle)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_ASC, stringResource(R.string.sort_title_ascending)),
+            MelodicSortOption(MelodicGridSortMode.TITLE_DESC, stringResource(R.string.sort_title_descending)),
+        )
+    }
+
+    val sortedItems = remember(shelf, pinnedPlaylists, recentTimestamps, sortMode, searchQuery) {
+        val base = shelf.pinnedFirst(pinnedPlaylists).items
             .distinctBy { it.browseId ?: it.videoId ?: "${it.title}_${it.subtitle}" }
+        val sorted = when (sortMode) {
+            MelodicGridSortMode.DEFAULT -> base
+            MelodicGridSortMode.RECENT -> if (recentTimestamps.isEmpty()) {
+                base
+            } else {
+                base.sortedByDescending { item ->
+                    LibraryRecentsStore.timestampFor(recentTimestamps, item.browseId, item.title)
+                }
+            }
+            MelodicGridSortMode.TITLE_ASC -> base.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            MelodicGridSortMode.TITLE_DESC -> base.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
+        }
         val q = searchQuery.trim()
-        if (q.isEmpty()) base
-        else base.filter {
+        if (q.isEmpty()) sorted
+        else sorted.filter {
             it.title.contains(q, ignoreCase = true) || it.subtitle.contains(q, ignoreCase = true)
         }
     }
@@ -163,11 +212,7 @@ fun MelodicLibraryGridPage(
             },
             onSearchQueryChange = { searchQuery = it },
             onNewPlaylist = onNewPlaylist,
-            onCycleSort = {
-                val entries = LibrarySort.entries
-                val next = entries[(librarySort.ordinal + 1) % entries.size]
-                AppSettings.setLibrarySort(next)
-            },
+            onCycleSort = { sortSheetOpen = true },
             onToggleViewMode = { isListView = !isListView },
         )
 
@@ -255,6 +300,16 @@ fun MelodicLibraryGridPage(
                 }
             }
         }
+    }
+
+    if (sortSheetOpen) {
+        MelodicSortBottomSheet(
+            title = stringResource(R.string.sort_by),
+            options = sortOptions,
+            selected = sortMode,
+            onSelect = { sortMode = it },
+            onDismiss = { sortSheetOpen = false },
+        )
     }
 }
 
@@ -472,15 +527,25 @@ private fun MelodicGridMediaCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (item.subtitle.isNotBlank()) {
+        if (item.subtitle.isNotBlank() || item.isExplicit) {
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = item.subtitle,
-                color = MelodicGridSecondary,
-                fontSize = MelodicScale.cardSubtitleSize,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (item.isExplicit) {
+                    MelodicExplicitBadge()
+                }
+                if (item.subtitle.isNotBlank()) {
+                    Text(
+                        text = item.subtitle,
+                        color = MelodicGridSecondary,
+                        fontSize = MelodicScale.cardSubtitleSize,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -611,15 +676,25 @@ private fun MelodicGridListRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (item.subtitle.isNotBlank()) {
+            if (item.subtitle.isNotBlank() || item.isExplicit) {
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = item.subtitle,
-                    color = MelodicGridSecondary,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (item.isExplicit) {
+                        MelodicExplicitBadge()
+                    }
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            text = item.subtitle,
+                            color = MelodicGridSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
         if (isDownloaded) {
