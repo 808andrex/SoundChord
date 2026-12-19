@@ -834,6 +834,7 @@ object AppSettings {
     val downloadedMusicViewType = MutableStateFlow(LibraryViewType.LIST)
     /** Layout used by the Recents shelf on Play; compact tracks are the default. */
     val librarySort = MutableStateFlow(LibrarySort.DEFAULT)
+    val playlistLastPlayed = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     /**
      * Each album/playlist page's track-list order, keyed by browse id —
@@ -1383,6 +1384,7 @@ object AppSettings {
         librarySort.value = prefs.getString(KEY_LIBRARY_SORT, null)
             ?.let { saved -> LibrarySort.entries.firstOrNull { it.name == saved } }
             ?: LibrarySort.DEFAULT
+        playlistLastPlayed.value = readPlaylistLastPlayed()
         detailSongSorts.value = readDetailSongSorts()
         localMusicFolderUri.value = prefs.getString(KEY_LOCAL_MUSIC_FOLDER_URI, "").orEmpty()
         webdavUrl.value = prefs.getString(KEY_WEBDAV_URL, "").orEmpty()
@@ -2424,6 +2426,39 @@ object AppSettings {
         }
     }
 
+    fun recordPlaylistPlayed(browseId: String?) {
+        val raw = browseId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val normalized = raw.removePrefix("VL")
+        val now = System.currentTimeMillis()
+        val updated = playlistLastPlayed.value.toMutableMap().apply {
+            this[normalized] = now
+        }
+        playlistLastPlayed.value = updated
+        if (::prefs.isInitialized) {
+            val encoded = updated.entries.joinToString(";") { (k, v) -> "$k=$v" }
+            prefs.edit().putString(KEY_PLAYLIST_LAST_PLAYED, encoded).apply()
+        }
+    }
+
+    fun lastPlayedAt(map: Map<String, Long>, browseId: String?): Long {
+        val raw = browseId?.trim()?.takeIf { it.isNotEmpty() } ?: return 0L
+        return map[raw.removePrefix("VL")] ?: map[raw] ?: 0L
+    }
+
+    private fun readPlaylistLastPlayed(): Map<String, Long> {
+        val raw = prefs.getString(KEY_PLAYLIST_LAST_PLAYED, null)?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        val out = LinkedHashMap<String, Long>()
+        raw.split(';').forEach { entry ->
+            val eq = entry.lastIndexOf('=')
+            if (eq > 0) {
+                val key = entry.substring(0, eq)
+                val ts = entry.substring(eq + 1).toLongOrNull()
+                if (key.isNotEmpty() && ts != null) out[key] = ts
+            }
+        }
+        return out
+    }
+
     fun setDetailSongSort(browseId: String, value: SongSort) {
         detailSongSorts.value = detailSongSorts.value + (browseId to value)
         prefs.edit().putString(
@@ -2812,6 +2847,7 @@ object AppSettings {
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
     private const val KEY_LIBRARY_SORT = "library_sort"
     private const val KEY_MELODIC_SORT_PREFIX = "melodic_sort_"
+    private const val KEY_PLAYLIST_LAST_PLAYED = "playlist_last_played_v1"
     private const val KEY_SPOTIFY_PLAYLISTS_CACHE = "spotify_playlists_cache_v1"
     private const val KEY_DETAIL_SONG_SORTS = "detail_song_sorts"
     private const val KEY_LOCAL_MUSIC_VIEW_TYPE = "local_music_view_type"

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.music.bitchord.R
+import com.music.bitchord.data.LibraryRecentsStore
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeShelf
@@ -139,6 +140,7 @@ fun MelodicLibraryScreen(
     val context = LocalContext.current
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
+    val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle(initialValue = emptyMap())
     val spotifyToken by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val cachedSpotifyPlaylists by com.music.bitchord.data.spotify.SpotifyLibrary.cachedPlaylists.collectAsStateWithLifecycle()
     LaunchedEffect(spotifyToken) {
@@ -175,6 +177,7 @@ fun MelodicLibraryScreen(
         uiState.likedMusicCard.browseId,
         cachedSpotifyPlaylists,
         spotifyToken,
+        recentTimestamps,
     ) {
         val likedId = uiState.likedMusicCard.browseId
         val basePlaylists = uiState.playlistsShelf.items.filterNot { item ->
@@ -193,7 +196,11 @@ fun MelodicLibraryScreen(
         } else {
             emptyList()
         }
-        (basePlaylists + spotifyItems).distinctBy { it.browseId ?: it.title }
+        (basePlaylists + spotifyItems)
+            .distinctBy { it.browseId ?: it.title }
+            .sortedByDescending { item ->
+                LibraryRecentsStore.timestampFor(recentTimestamps, item.browseId, item.title)
+            }
     }
 
     val libraryAlbums = remember(uiState.albumsShelf.items) {

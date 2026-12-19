@@ -101,11 +101,13 @@ enum class MelodicCollectionFilter {
     SONGS,
     BY_YOU,
     FROM_SPOTIFY,
+    FROM_YOUTUBE_MUSIC,
     FROM_SOUNDCHORD,
     FROM_APPLE_MUSIC,
 }
 
 private enum class MelodicGridSortMode {
+    RECENTLY_PLAYED,
     RECENT,
     DEFAULT,
     TITLE_ASC,
@@ -138,6 +140,7 @@ fun MelodicLibraryGridPage(
 ) {
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
     val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val playlistLastPlayed by AppSettings.playlistLastPlayed.collectAsStateWithLifecycle()
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
 
     val isPlaylistsShelf = shelf.title == YtMusicRepository.PLAYLISTS_SHELF
@@ -154,7 +157,7 @@ fun MelodicLibraryGridPage(
         YtMusicRepository.ARTISTS_SHELF -> "sort_order_followed_artists"
         else -> "sort_order_${shelf.title.trim().lowercase()}"
     }
-    val defaultSortMode = if (isPlaylistsShelf) MelodicGridSortMode.DEFAULT else MelodicGridSortMode.RECENT
+    val defaultSortMode = MelodicGridSortMode.RECENT
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -192,6 +195,7 @@ fun MelodicLibraryGridPage(
                 if (MelodicCollectionFilter.SONGS in present) add(MelodicCollectionFilter.SONGS)
                 if (MelodicCollectionFilter.BY_YOU in present) add(MelodicCollectionFilter.BY_YOU)
                 if (MelodicCollectionFilter.FROM_SPOTIFY in present) add(MelodicCollectionFilter.FROM_SPOTIFY)
+                if (MelodicCollectionFilter.FROM_YOUTUBE_MUSIC in present) add(MelodicCollectionFilter.FROM_YOUTUBE_MUSIC)
                 if (MelodicCollectionFilter.FROM_SOUNDCHORD in present) add(MelodicCollectionFilter.FROM_SOUNDCHORD)
                 if (MelodicCollectionFilter.FROM_APPLE_MUSIC in present) add(MelodicCollectionFilter.FROM_APPLE_MUSIC)
             }
@@ -202,6 +206,7 @@ fun MelodicLibraryGridPage(
 
     val sortOptions = when {
         isPlaylistsShelf -> listOf(
+            MelodicSortOption(MelodicGridSortMode.RECENTLY_PLAYED, stringResource(R.string.melodic_sort_recently_played)),
             MelodicSortOption(MelodicGridSortMode.RECENT, stringResource(R.string.melodic_sort_recently_added)),
             MelodicSortOption(MelodicGridSortMode.DEFAULT, stringResource(R.string.sort_default)),
             MelodicSortOption(MelodicGridSortMode.TITLE_ASC, stringResource(R.string.sort_title_ascending)),
@@ -224,7 +229,7 @@ fun MelodicLibraryGridPage(
         )
     }
 
-    val sortedItems = remember(shelf, pinnedPlaylists, recentTimestamps, sortMode, searchQuery, effectiveFilter, itemCategories) {
+    val sortedItems = remember(shelf, pinnedPlaylists, recentTimestamps, playlistLastPlayed, sortMode, searchQuery, effectiveFilter, itemCategories) {
         val base = shelf.pinnedFirst(pinnedPlaylists).items
             .distinctBy { it.browseId ?: it.videoId ?: "${it.title}_${it.subtitle}" }
             .let { items ->
@@ -237,6 +242,9 @@ fun MelodicLibraryGridPage(
                 }
             }
         val sorted = when (sortMode) {
+            MelodicGridSortMode.RECENTLY_PLAYED -> base.sortedByDescending { item ->
+                AppSettings.lastPlayedAt(playlistLastPlayed, item.browseId)
+            }
             MelodicGridSortMode.DEFAULT -> base
             MelodicGridSortMode.RECENT -> if (recentTimestamps.isEmpty()) {
                 base
@@ -301,6 +309,7 @@ fun MelodicLibraryGridPage(
                         MelodicCollectionFilter.SONGS -> stringResource(R.string.library_category_songs)
                         MelodicCollectionFilter.BY_YOU -> stringResource(R.string.melodic_filter_by_you)
                         MelodicCollectionFilter.FROM_SPOTIFY -> stringResource(R.string.melodic_filter_spotify)
+                        MelodicCollectionFilter.FROM_YOUTUBE_MUSIC -> stringResource(R.string.melodic_filter_youtube_music)
                         MelodicCollectionFilter.FROM_SOUNDCHORD -> stringResource(R.string.melodic_filter_soundchord)
                         MelodicCollectionFilter.FROM_APPLE_MUSIC -> stringResource(R.string.melodic_filter_apple_music)
                     }

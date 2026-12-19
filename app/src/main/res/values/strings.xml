@@ -1955,4 +1955,6 @@
     <string name="melodic_filter_spotify">From Spotify</string>
     <string name="melodic_filter_soundchord">From SoundChord</string>
     <string name="melodic_filter_apple_music">From Apple Music</string>
+    <string name="melodic_filter_youtube_music">From YouTube Music</string>
+    <string name="melodic_sort_recently_played">Recently played</string>
 </resources>

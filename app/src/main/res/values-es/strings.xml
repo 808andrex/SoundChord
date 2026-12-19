@@ -2079,4 +2079,6 @@
     <string name="melodic_filter_spotify">De Spotify</string>
     <string name="melodic_filter_soundchord">De SoundChord</string>
     <string name="melodic_filter_apple_music">De Apple Music</string>
+    <string name="melodic_filter_youtube_music">De YouTube Music</string>
+    <string name="melodic_sort_recently_played">Reproducido recientemente</string>
 </resources>

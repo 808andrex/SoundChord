@@ -1444,13 +1444,14 @@ internal fun AppNavigationHost(
                             )
                         }
                         val basePlaylists = (
-                            savedReplayForPlaylists +
-                                (liveLibrary?.shelves?.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }?.items
-                                    ?: pageRoute.shelf.items) +
+                            (liveLibrary?.shelves?.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }?.items
+                                ?: pageRoute.shelf.items) +
+                                savedReplayForPlaylists +
                                 spotifyItems
                             )
                             .distinctBy { it.browseId ?: it.title }
                             .filterNot { it.isAppleMusicExcludedPlaylistCard() }
+                        val accountFirstWord = states.account?.name?.trim()?.split(' ')?.firstOrNull()?.takeIf { it.length >= 2 }
                         basePlaylists.forEach { item ->
                             val id = item.browseId.orEmpty()
                             val key = item.browseId ?: item.videoId ?: "${item.title}_${item.subtitle}"
@@ -1460,11 +1461,16 @@ internal fun AppNavigationHost(
                             val isSpotify = id.startsWith(SPOTIFY_PAGE_PREFIX)
                             val isSoundChord = id in soundChordIds ||
                                 id.startsWith(com.music.bitchord.data.OfflinePlaylists.PREFIX)
+                            val isByYou = (accountFirstWord != null && item.subtitle.contains(accountFirstWord, ignoreCase = true)) ||
+                                item.subtitle.equals("You", ignoreCase = true) ||
+                                item.subtitle.equals("Tú", ignoreCase = true) ||
+                                item.subtitle.contains("YouTube Music account", ignoreCase = true)
                             map[key] = when {
                                 isSpotify -> com.music.bitchord.ui.melodic.MelodicCollectionFilter.FROM_SPOTIFY
                                 isSoundChord -> com.music.bitchord.ui.melodic.MelodicCollectionFilter.FROM_SOUNDCHORD
                                 isApple -> com.music.bitchord.ui.melodic.MelodicCollectionFilter.FROM_APPLE_MUSIC
-                                else -> com.music.bitchord.ui.melodic.MelodicCollectionFilter.BY_YOU
+                                isByYou -> com.music.bitchord.ui.melodic.MelodicCollectionFilter.BY_YOU
+                                else -> com.music.bitchord.ui.melodic.MelodicCollectionFilter.FROM_YOUTUBE_MUSIC
                             }
                         }
                     }
@@ -1493,7 +1499,13 @@ internal fun AppNavigationHost(
                         } else {
                             emptyList()
                         }
-                        val mergedItems = (savedReplayItems + baseShelf.items + spotifyItems)
+                        val mergedItems = (
+                            if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                                baseShelf.items + savedReplayItems + spotifyItems
+                            } else {
+                                savedReplayItems + baseShelf.items + spotifyItems
+                            }
+                            )
                             .distinctBy { it.browseId ?: it.title }
                             .let { items ->
                                 if (appleMusicLibraryLayout || visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
@@ -2199,6 +2211,9 @@ internal fun AppNavigationHost(
                     val queueIndex = selected?.let { tapped ->
                         queue.indexOfFirst { it.contextEntryKey() == tapped.contextEntryKey() }
                     }?.takeIf { it >= 0 } ?: index
+                    if (page.type == BrowseType.PLAYLIST) {
+                        AppSettings.recordPlaylistPlayed(page.browseId)
+                    }
                     actions.onPlayFrom(
                         queue,
                         queueIndex.coerceIn(queue.indices),
