@@ -145,7 +145,7 @@ fun MelodicSoundEngineScreen(
     val transitionStatusLabel = when {
         smartFade -> stringResource(R.string.automix).uppercase()
         crossfade > 0 -> "${stringResource(R.string.crossfade).uppercase()} · ${crossfade}S"
-        else -> stringResource(R.string.melodic_status_disabled)
+        else -> stringResource(R.string.melodic_status_gapless)
     }
 
     val dacStatusLabel = when {

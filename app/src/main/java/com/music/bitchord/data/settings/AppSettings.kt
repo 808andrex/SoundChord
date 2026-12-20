@@ -349,6 +349,7 @@ object AppSettings {
     val crossfadeSeconds = MutableStateFlow(0)
     /** Blend manually requested next/previous track changes, when possible. */
     val crossfadeOnSkip = MutableStateFlow(false)
+    val keepGaplessAlbums = MutableStateFlow(true)
 
     /**
      * Lets Automix's analyzer decide the transition's timing and length
@@ -1235,6 +1236,7 @@ object AppSettings {
         downloadLikedSongs.value = prefs.getBoolean(KEY_DOWNLOAD_LIKED_SONGS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         crossfadeOnSkip.value = prefs.getBoolean(KEY_CROSSFADE_ON_SKIP, false)
+        keepGaplessAlbums.value = prefs.getBoolean(KEY_KEEP_GAPLESS_ALBUMS, true)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         albumGaplessPlayback.value = prefs.getBoolean(KEY_ALBUM_GAPLESS_PLAYBACK, true)
         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, false)
@@ -1641,6 +1643,11 @@ object AppSettings {
     fun setCrossfadeOnSkip(value: Boolean) {
         crossfadeOnSkip.value = value
         prefs.edit().putBoolean(KEY_CROSSFADE_ON_SKIP, value).apply()
+    }
+
+    fun setKeepGaplessAlbums(value: Boolean) {
+        keepGaplessAlbums.value = value
+        prefs.edit().putBoolean(KEY_KEEP_GAPLESS_ALBUMS, value).apply()
     }
 
     fun setSmartFadeEnabled(value: Boolean) {
@@ -2954,6 +2961,7 @@ object AppSettings {
     private const val KEY_DOWNLOAD_LIKED_SONGS = "download_liked_songs"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_CROSSFADE_ON_SKIP = "crossfade_on_skip"
+    private const val KEY_KEEP_GAPLESS_ALBUMS = "keep_gapless_albums"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_ALBUM_GAPLESS_PLAYBACK = "album_gapless_playback"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"

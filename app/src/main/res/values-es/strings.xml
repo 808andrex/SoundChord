@@ -2344,4 +2344,11 @@
         <item quantity="one">%d efecto</item>
         <item quantity="other">%d efectos</item>
     </plurals>
+    <string name="melodic_status_gapless">GAPLESS</string>
+    <string name="transition_selected">Activo</string>
+    <string name="transition_gapless">Reproducción sin pausas (Gapless)</string>
+    <string name="transition_gapless_short">Sin pausas</string>
+    <string name="transition_gapless_desc">Reproduce las pistas de forma continua sin solaparlas ni alterar el final.</string>
+    <string name="transition_keep_gapless_albums">Mantener álbumes sin pausas intactos</string>
+    <string name="transition_keep_gapless_albums_subtitle">Evita crossfade y Automix cuando la pista actual y la siguiente pertenecen al mismo álbum.</string>
 </resources>

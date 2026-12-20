@@ -1226,6 +1226,17 @@ class CrossfadeController(
             return
         }
 
+        if (AppSettings.keepGaplessAlbums.value && !SleepTimer.afterTrack.value) {
+            val nextIdx = player.nextMediaItemIndex
+            val currentAlbum = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()?.trim()
+            val nextAlbum = nextIdx.takeIf { it != C.INDEX_UNSET && it < player.mediaItemCount }
+                ?.let { player.getMediaItemAt(it).mediaMetadata.albumTitle?.toString()?.trim() }
+            if (!currentAlbum.isNullOrEmpty() && currentAlbum.equals(nextAlbum, ignoreCase = true)) {
+                AppSettings.smartTransitionWindow.value = null
+                return
+            }
+        }
+
         // Automix is its own on/off, independent of the manual crossfade
         // length: it decides its own duration from each pair of tracks (beats,
         // tempo, structure), so requiring a nonzero [AppSettings.crossfadeSeconds]
@@ -1620,12 +1631,12 @@ class CrossfadeController(
         return if (seconds > 0) seconds * 1000L else 0L
     }
 
-    /** BitChord doesn't carry album metadata on [MediaMetadata] yet, so [TransitionTrackInfo.album] stays blank. */
     private fun MediaItem.toTransitionInfo(durationMs: Long) = TransitionTrackInfo(
         id = mediaId,
         durationMs = durationMs,
         title = mediaMetadata.title?.toString().orEmpty(),
         artist = mediaMetadata.artist?.toString().orEmpty(),
+        album = mediaMetadata.albumTitle?.toString().orEmpty(),
     )
 
     /**

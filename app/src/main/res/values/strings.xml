@@ -2220,4 +2220,11 @@
         <item quantity="one">%d effect</item>
         <item quantity="other">%d effects</item>
     </plurals>
+    <string name="melodic_status_gapless">GAPLESS</string>
+    <string name="transition_selected">Active</string>
+    <string name="transition_gapless">Gapless playback without crossfade</string>
+    <string name="transition_gapless_short">Gapless</string>
+    <string name="transition_gapless_desc">Plays tracks seamlessly without overlapping or altering their endings.</string>
+    <string name="transition_keep_gapless_albums">Keep gapless albums intact</string>
+    <string name="transition_keep_gapless_albums_subtitle">Skip crossfade and Automix when consecutive tracks belong to the same album.</string>
 </resources>
