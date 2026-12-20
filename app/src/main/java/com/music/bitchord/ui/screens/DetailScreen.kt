@@ -2692,6 +2692,30 @@ private fun MelodicPlaylistHeader(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        val motionEntries by PlaylistMotionStore.entryMap.collectAsStateWithLifecycle()
+        val resolvedDescription = remember(page.browseId, page.description, motionEntries) {
+            val norm = page.browseId.trim().removePrefix("VL")
+            (motionEntries[norm]?.description
+                ?: motionEntries[page.browseId]?.description
+                ?: page.description)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        }
+        if (resolvedDescription != null) {
+            var descExpanded by remember(page.browseId) { mutableStateOf(false) }
+            Text(
+                text = resolvedDescription,
+                color = Color(0xFFB3B3B3),
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
+                maxLines = if (descExpanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 6.dp)
+                    .clickable { descExpanded = !descExpanded },
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

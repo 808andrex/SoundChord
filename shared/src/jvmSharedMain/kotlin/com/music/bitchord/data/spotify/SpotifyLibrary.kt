@@ -37,6 +37,7 @@ data class SpotifyPlaylist(
     val name: String,
     val owner: String?,
     val imageUrl: String?,
+    val description: String? = null,
 )
 
 data class SpotifyTrack(
@@ -229,8 +230,11 @@ object SpotifyLibrary {
      * thumbnail, which looks soft once it fills a playlist page's header, so
      * the page asks for the real image after it opens.
      */
-    suspend fun cover(playlistId: String): String? = withContext(Dispatchers.IO) {
-        if (playlistId == LIKED_ID) return@withContext LIKED_COVER
+    suspend fun cover(playlistId: String): String? = playlistMetadata(playlistId).first
+
+    /** Fetches both the full-size cover URL and cleaned description for a Spotify playlist. */
+    suspend fun playlistMetadata(playlistId: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        if (playlistId == LIKED_ID) return@withContext LIKED_COVER to null
         val variables = buildJsonObject {
             put("uri", "spotify:playlist:$playlistId")
             put("offset", 0)
@@ -238,7 +242,10 @@ object SpotifyLibrary {
             put("enableWatchFeedEntrypoint", false)
         }
         val root = gql("fetchPlaylist", PLAYLIST, variables, authHeaders())
-        largestSource(root.obj("data")?.obj("playlistV2")?.obj("images"))
+        val playlistV2 = root.obj("data")?.obj("playlistV2")
+        val coverUrl = largestSource(playlistV2?.obj("images"))
+        val description = cleanSpotifyDescription(playlistV2?.str("description"))
+        coverUrl to description
     }
 
     private fun likedPage(headers: Map<String, String>, offset: Int): Triple<List<SpotifyTrack>, Int, Int> {
@@ -312,6 +319,7 @@ internal fun parsePlaylistPage(root: JsonObject): Triple<List<SpotifyPlaylist>, 
             name = name,
             owner = data.obj("ownerV2")?.obj("data")?.str("name"),
             imageUrl = coverUrl(data.obj("images")),
+            description = cleanSpotifyDescription(data.str("description")),
         )
     }
     return Triple(items, library.int("totalCount") ?: rawItems.size, rawItems.size)
@@ -399,3 +407,21 @@ private fun JsonObject.str(key: String): String? =
 
 private fun JsonObject.int(key: String): Int? =
     this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
+
+private val HTML_TAG_REGEX = Regex("<[^>]+>")
+
+/** Strips Spotify's inline HTML links/tags and decodes common HTML entities. */
+internal fun cleanSpotifyDescription(raw: String?): String? {
+    val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return text
+        .replace(HTML_TAG_REGEX, "")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .trim()
+        .takeIf { it.isNotEmpty() }
+}

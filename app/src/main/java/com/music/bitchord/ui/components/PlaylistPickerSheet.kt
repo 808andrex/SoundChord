@@ -151,6 +151,7 @@ fun PlaylistPickerSheet(
     headerTitle: String? = null,
     ownedPlaylists: Map<String, Boolean> = emptyMap(),
     onCreateWithChoice: ((String, PlaylistPrivacy, PlaylistCoverChoice?) -> Unit)? = null,
+    onCreateWithDetails: ((String, String?, PlaylistPrivacy, PlaylistCoverChoice?) -> Unit)? = null,
 ) {
     var creating by remember { mutableStateOf(startCreating) }
     // By id rather than by value: the list is re-fetched under an open sheet,
@@ -219,12 +220,12 @@ fun PlaylistPickerSheet(
                     com.music.bitchord.ui.melodic.MelodicCreatePlaylistForm(
                         onBack = if (startCreating) null else ({ creating = false }),
                         onClose = { closeAfter {} },
-                        onCreate = { name, privacy, choice ->
+                        onCreate = { name, desc, privacy, choice ->
                             closeAfter {
-                                if (onCreateWithChoice != null) {
-                                    onCreateWithChoice(name, privacy, choice)
-                                } else {
-                                    onCreate(name, privacy, (choice as? PlaylistCoverChoice.Picked)?.uri)
+                                when {
+                                    onCreateWithDetails != null -> onCreateWithDetails(name, desc, privacy, choice)
+                                    onCreateWithChoice != null -> onCreateWithChoice(name, privacy, choice)
+                                    else -> onCreate(name, privacy, (choice as? PlaylistCoverChoice.Picked)?.uri)
                                 }
                             }
                         },

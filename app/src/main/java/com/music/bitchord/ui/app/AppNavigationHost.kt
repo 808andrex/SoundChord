@@ -2543,29 +2543,70 @@ internal fun AppNavigationHost(
                     reorder = if (reordering != null) {
                         { palette ->
                             val latestReorderTarget by rememberUpdatedState(states.reorderTarget)
-                            ReorderPlaylistPage(
-                                playlist = reordering,
-                                entries = states.reorderEntries,
-                                saving = states.reorderSaving,
-                                palette = palette,
-                                contentPadding = PaddingValues(
-                                    bottom = states.listPadding.calculateBottomPadding(),
-                                ),
-                                onClose = { actions.onReorderTargetChange(null) },
-                                onSave = { reordered ->
-                                    val original = (states.reorderEntries as? UiState.Success)?.data.orEmpty()
-                                    actions.onReorderSavingChange(true)
-                                    viewModel.reorderPlaylist(reordering, original, reordered) { saved ->
-                                        actions.onReorderSavingChange(false)
-                                        actions.onShowQueueNotice(
-                                            context.getString(
-                                                if (saved) R.string.playlist_reordered else R.string.reorder_failed,
-                                            ),
-                                        )
-                                        if (saved && latestReorderTarget == reordering) actions.onReorderTargetChange(null)
-                                    }
-                                },
-                            )
+                            if (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK) {
+                                com.music.bitchord.ui.melodic.MelodicReorderPlaylistPage(
+                                    playlist = reordering,
+                                    entries = states.reorderEntries,
+                                    saving = states.reorderSaving,
+                                    contentPadding = PaddingValues(
+                                        bottom = states.listPadding.calculateBottomPadding(),
+                                    ),
+                                    onClose = { actions.onReorderTargetChange(null) },
+                                    onSave = { reordered, removed ->
+                                        val original = (states.reorderEntries as? UiState.Success)?.data.orEmpty()
+                                        val remainingOriginal = original.filter { orig ->
+                                            removed.none { rem ->
+                                                (rem.setVideoId != null && rem.setVideoId == orig.setVideoId) ||
+                                                    rem.videoId == orig.videoId
+                                            }
+                                        }
+                                        removed.forEach { song ->
+                                            viewModel.removeFromPlaylist(reordering.browseId, song)
+                                        }
+                                        val orderChanged = remainingOriginal.map { it.setVideoId ?: it.videoId } !=
+                                            reordered.map { it.setVideoId ?: it.videoId }
+                                        if (orderChanged) {
+                                            actions.onReorderSavingChange(true)
+                                            viewModel.reorderPlaylist(reordering, remainingOriginal, reordered) { saved ->
+                                                actions.onReorderSavingChange(false)
+                                                actions.onShowQueueNotice(
+                                                    context.getString(
+                                                        if (saved) R.string.playlist_reordered else R.string.reorder_failed,
+                                                    ),
+                                                )
+                                                if (saved && latestReorderTarget == reordering) actions.onReorderTargetChange(null)
+                                            }
+                                        } else {
+                                            actions.onShowQueueNotice(context.getString(R.string.playlist_reordered))
+                                            if (latestReorderTarget == reordering) actions.onReorderTargetChange(null)
+                                        }
+                                    },
+                                )
+                            } else {
+                                ReorderPlaylistPage(
+                                    playlist = reordering,
+                                    entries = states.reorderEntries,
+                                    saving = states.reorderSaving,
+                                    palette = palette,
+                                    contentPadding = PaddingValues(
+                                        bottom = states.listPadding.calculateBottomPadding(),
+                                    ),
+                                    onClose = { actions.onReorderTargetChange(null) },
+                                    onSave = { reordered ->
+                                        val original = (states.reorderEntries as? UiState.Success)?.data.orEmpty()
+                                        actions.onReorderSavingChange(true)
+                                        viewModel.reorderPlaylist(reordering, original, reordered) { saved ->
+                                            actions.onReorderSavingChange(false)
+                                            actions.onShowQueueNotice(
+                                                context.getString(
+                                                    if (saved) R.string.playlist_reordered else R.string.reorder_failed,
+                                                ),
+                                            )
+                                            if (saved && latestReorderTarget == reordering) actions.onReorderTargetChange(null)
+                                        }
+                                    },
+                                )
+                            }
                         }
                     } else {
                         null

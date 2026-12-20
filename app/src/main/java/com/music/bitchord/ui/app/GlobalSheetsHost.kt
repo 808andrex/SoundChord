@@ -1346,6 +1346,28 @@ internal fun GlobalSheetsHost(
                     }
                 }
             },
+            onCreateWithDetails = { title, description, privacy, coverChoice ->
+                viewModel.createPlaylist(
+                    title = title,
+                    privacy = privacy,
+                    song = target,
+                    coverChoice = coverChoice,
+                    description = description,
+                ) { created ->
+                    actions.onCreatingPlaylistChange(false)
+                    if (target == null) {
+                        dismiss()
+                        viewModel.openDetail(
+                            browseId = created.browseId,
+                            title = created.title,
+                            subtitle = created.subtitle,
+                            thumbnailUrl = created.thumbnailUrl,
+                            type = BrowseType.PLAYLIST,
+                        )
+                        AddSongsRequest.showForPlaylist(created)
+                    }
+                }
+            },
         )
     }
 
@@ -1444,8 +1466,11 @@ internal fun GlobalSheetsHost(
                 actions.onCreatingOfflinePlaylistChange(false)
                 if (target != null) actions.onShowQueueNotice(context.getString(R.string.song_added_to_playlist))
             },
-            onCreateWithChoice = { title, _, coverChoice ->
+            onCreateWithDetails = { title, description, _, coverChoice ->
                 val created = OfflinePlaylists.create(title, listOfNotNull(target))
+                if (!description.isNullOrBlank()) {
+                    com.music.bitchord.data.canvas.PlaylistMotionStore.updateDescription(created.id, description)
+                }
                 if (coverChoice != null) {
                     scope.launch {
                         com.music.bitchord.data.PlaylistCoverEngine.create(
@@ -2150,9 +2175,13 @@ internal fun GlobalSheetsHost(
                         actions.onDismissEditPlaylist()
                         navigator.push(AppRoute.DriveBackup)
                     },
-                    onSave = { title, coverChoice, removeCover, removedSongs, originalSongs, reorderedSongs ->
+                    onSave = { title, description, coverChoice, removeCover, removedSongs, originalSongs, reorderedSongs ->
                         val titleChanged = title != playlist.title
                         if (titleChanged) viewModel.renamePlaylist(playlist, title)
+                        com.music.bitchord.data.canvas.PlaylistMotionStore.updateDescription(
+                            playlist.playlistId,
+                            description,
+                        )
                         if (coverChoice != null || removeCover || titleChanged) {
                             viewModel.updatePlaylistCoverChoice(
                                 playlist = playlist,

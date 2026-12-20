@@ -2254,6 +2254,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         song: Song? = null,
         coverUri: android.net.Uri? = null,
         coverChoice: com.music.bitchord.data.PlaylistCoverChoice? = null,
+        description: String? = null,
         onCreated: ((UserPlaylist) -> Unit)? = null,
     ) {
         if (!requireSignIn()) return
@@ -2272,6 +2273,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val normalizedId = normalizedPlaylistId(playlistId)
                     setPlaylistOwned("VL$normalizedId", true)
                     libraryStale = true
+                    if (!description.isNullOrBlank()) {
+                        com.music.bitchord.data.canvas.PlaylistMotionStore.updateDescription(normalizedId, description)
+                    }
                     val effectiveChoice = coverChoice ?: coverUri?.let { com.music.bitchord.data.PlaylistCoverChoice.Picked(it) }
                     val coverUrl = effectiveChoice?.let { choice ->
                         com.music.bitchord.data.PlaylistCoverEngine.create(
@@ -7406,6 +7410,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * before the last song has been found.
      */
     private fun openSpotifyPage(browseId: String, title: String, subtitle: String, thumbnailUrl: String?) {
+        val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
+        val cachedDescription = SpotifyLibrary.cachedPlaylists.value
+            .firstOrNull { it.id == playlistId }
+            ?.description
         _detailStack.value += DetailPage(
             browseId = browseId,
             title = title,
@@ -7413,21 +7421,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             thumbnailUrl = thumbnailUrl,
             songs = UiState.Loading,
             type = BrowseType.PLAYLIST,
+            description = cachedDescription,
         )
         viewModelScope.launch {
-            val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
             fun open() = _detailStack.value.any { it.browseId == browseId }
             fun setSongs(songs: UiState<List<Song>>) {
                 _detailStack.value = _detailStack.value.map {
                     if (it.browseId == browseId) it.copy(songs = songs) else it
                 }
             }
-            // The list only had a thumbnail; the full-size cover replaces it
-            // once this page has asked for it.
+            // The list only had a thumbnail; the full-size cover and description
+            // replace it once this page has asked for it.
             launch {
-                val cover = runCatching { SpotifyLibrary.cover(playlistId) }.getOrNull() ?: return@launch
+                val (cover, desc) = runCatching { SpotifyLibrary.playlistMetadata(playlistId) }.getOrNull() ?: return@launch
+                if (cover == null && desc == null) return@launch
                 _detailStack.value = _detailStack.value.map {
-                    if (it.browseId == browseId) it.copy(thumbnailUrl = cover) else it
+                    if (it.browseId == browseId) {
+                        it.copy(
+                            thumbnailUrl = cover ?: it.thumbnailUrl,
+                            description = desc ?: it.description,
+                        )
+                    } else it
                 }
             }
             val tracks = runCatching {

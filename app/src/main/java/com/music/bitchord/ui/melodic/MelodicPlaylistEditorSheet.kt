@@ -2,6 +2,7 @@ package com.music.bitchord.ui.melodic
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -92,6 +93,7 @@ import com.music.bitchord.data.PlaylistCoverEngine
 import com.music.bitchord.data.PlaylistCoverGenerator
 import com.music.bitchord.data.PlaylistCoverStore
 import com.music.bitchord.data.PlaylistCoverStyle
+import com.music.bitchord.data.canvas.PlaylistMotionStore
 import com.music.bitchord.data.model.PlaylistPrivacy
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
@@ -116,7 +118,7 @@ private val MelodicDeleteRed = Color(0xFFFF453A)
 internal fun MelodicCreatePlaylistForm(
     onBack: (() -> Unit)?,
     onClose: () -> Unit,
-    onCreate: (String, PlaylistPrivacy, PlaylistCoverChoice?) -> Unit,
+    onCreate: (String, String?, PlaylistPrivacy, PlaylistCoverChoice?) -> Unit,
     offline: Boolean,
     artworkUrl: String? = null,
     onOpenDriveBackup: (() -> Unit)? = null,
@@ -148,6 +150,7 @@ internal fun MelodicCreatePlaylistForm(
             focusManager.clearFocus()
             onCreate(
                 name.trim(),
+                description.trim().ifBlank { null },
                 privacy,
                 coverChoice ?: PlaylistCoverChoice.Generated(PlaylistCoverStyle.GRADIENT_TOP),
             )
@@ -258,6 +261,7 @@ internal fun MelodicEditPlaylistSheet(
     onDismiss: () -> Unit,
     onSave: (
         title: String,
+        description: String?,
         coverChoice: PlaylistCoverChoice?,
         removeCover: Boolean,
         removedSongs: List<Song>,
@@ -266,9 +270,12 @@ internal fun MelodicEditPlaylistSheet(
     ) -> Unit,
     onOpenDriveBackup: (() -> Unit)? = null,
 ) {
+    val initialDescription = remember(playlist.playlistId) {
+        PlaylistMotionStore.getDescription(playlist.playlistId).orEmpty()
+    }
     var name by remember(playlist.playlistId) { mutableStateOf(playlist.title) }
-    var description by remember(playlist.playlistId) { mutableStateOf("") }
-    var showDescription by remember(playlist.playlistId) { mutableStateOf(false) }
+    var description by remember(playlist.playlistId) { mutableStateOf(initialDescription) }
+    var showDescription by remember(playlist.playlistId) { mutableStateOf(initialDescription.isNotBlank()) }
     var isCollaborative by remember(playlist.playlistId) { mutableStateOf(false) }
     var isPrivate by remember(playlist.playlistId) { mutableStateOf(true) }
     var selectedChoice by remember(playlist.playlistId) { mutableStateOf<PlaylistCoverChoice?>(null) }
@@ -330,6 +337,7 @@ internal fun MelodicEditPlaylistSheet(
 
     val canSave = name.trim().isNotEmpty() && (
         name.trim() != playlist.title ||
+            description.trim() != initialDescription.trim() ||
             selectedChoice != null ||
             removeCover ||
             removedSongs.isNotEmpty() ||
@@ -363,6 +371,7 @@ internal fun MelodicEditPlaylistSheet(
                     }
                     onSave(
                         name.trim(),
+                        description.trim().ifBlank { null },
                         selectedChoice,
                         removeCover,
                         removedSongs.toList(),
@@ -817,7 +826,7 @@ private fun MelodicPreferenceRow(
 }
 
 @Composable
-private fun MelodicEditableSongsList(
+internal fun MelodicEditableSongsList(
     songs: List<Song>,
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
@@ -854,14 +863,23 @@ private fun MelodicEditableSongsList(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = song.title,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (song.isExplicit == true) {
+                            MelodicExplicitBadge()
+                        }
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = song.artist,
@@ -989,6 +1007,159 @@ private fun MelodicCoverCustomizerSheet(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Melodic Dark full-screen song reorder page (opened from "Reordenar canciones").
+ * Reuses [MelodicEditableSongsList] with a clean top bar (no cover/name/preferences).
+ */
+@Composable
+internal fun MelodicReorderPlaylistPage(
+    playlist: UserPlaylist,
+    entries: com.music.bitchord.data.model.UiState<List<Song>>,
+    saving: Boolean,
+    contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    onClose: () -> Unit,
+    onSave: (reordered: List<Song>, removed: List<Song>) -> Unit,
+) {
+    BackHandler(enabled = !saving) { onClose() }
+
+    val loadedSongs = remember(playlist.playlistId) { mutableStateListOf<Song>() }
+    val editableSongs = remember(playlist.playlistId) { mutableStateListOf<Song>() }
+    val removedSongs = remember(playlist.playlistId) { mutableStateListOf<Song>() }
+
+    LaunchedEffect(entries) {
+        if (entries is com.music.bitchord.data.model.UiState.Success) {
+            loadedSongs.clear()
+            loadedSongs.addAll(entries.data)
+            editableSongs.clear()
+            editableSongs.addAll(entries.data)
+            removedSongs.clear()
+        }
+    }
+
+    val hasOrderChange = remember(loadedSongs.toList(), editableSongs.toList(), removedSongs.toList()) {
+        val remainingOriginal = loadedSongs.filter { orig ->
+            removedSongs.none { rem ->
+                (rem.setVideoId != null && rem.setVideoId == orig.setVideoId) || rem.videoId == orig.videoId
+            }
+        }
+        remainingOriginal.map { it.setVideoId ?: it.videoId } != editableSongs.map { it.setVideoId ?: it.videoId }
+    }
+    val canSave = !saving &&
+        entries is com.music.bitchord.data.model.UiState.Success &&
+        (hasOrderChange || removedSongs.isNotEmpty())
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MelodicSheetBg)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose, enabled = !saving) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.back),
+                    tint = Color.White,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.reorder_songs),
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = playlist.title,
+                    color = MelodicLabelGray,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (saving) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.padding(horizontal = 16.dp).size(18.dp),
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.save),
+                    color = if (canSave) Color.White else Color.White.copy(alpha = 0.35f),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = canSave) {
+                            onSave(editableSongs.toList(), removedSongs.toList())
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        HorizontalDivider(thickness = 0.5.dp, color = MelodicCardBorder)
+
+        when (entries) {
+            is com.music.bitchord.data.model.UiState.Loading -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.music.bitchord.ui.components.ThreeDotsLoadingIndicator(color = Color.White)
+                }
+            }
+            is com.music.bitchord.data.model.UiState.Error -> {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.music.bitchord.ui.components.MessageState(message = entries.message)
+                }
+            }
+            is com.music.bitchord.data.model.UiState.Success -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    MelodicEditableSongsList(
+                        songs = editableSongs,
+                        onRemove = { index ->
+                            if (index in editableSongs.indices) {
+                                val removed = editableSongs.removeAt(index)
+                                removedSongs.add(removed)
+                            }
+                        },
+                        onMove = { from, to ->
+                            if (from in editableSongs.indices && to in editableSongs.indices && from != to) {
+                                val item = editableSongs.removeAt(from)
+                                editableSongs.add(to, item)
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(contentPadding.calculateBottomPadding() + 24.dp))
+                }
             }
         }
     }

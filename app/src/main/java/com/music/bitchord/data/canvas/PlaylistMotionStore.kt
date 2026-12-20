@@ -234,7 +234,33 @@ object PlaylistMotionStore {
      * Associates an editorial description with a playlist.
      */
     fun setDescription(playlistIdOrBrowseId: String, description: String) {
-        setEntry(playlistIdOrBrowseId, description = description)
+        updateDescription(playlistIdOrBrowseId, description)
+    }
+
+    /**
+     * Updates or clears the description for a playlist.
+     */
+    fun updateDescription(playlistIdOrBrowseId: String, description: String?) {
+        val key = normalizeId(playlistIdOrBrowseId)
+        val clean = description?.trim()?.takeIf { it.isNotEmpty() }
+        val existing = getEntry(key)
+        val entry = PlaylistMotionEntry(
+            motionVideoUrl = existing?.motionVideoUrl,
+            coverUrl = existing?.coverUrl,
+            applePlaylistId = existing?.applePlaylistId,
+            storefront = existing?.storefront,
+            description = clean,
+            author = existing?.author,
+        )
+        if (entry.motionVideoUrl == null && entry.coverUrl == null && entry.applePlaylistId == null && entry.description == null && entry.author == null) {
+            removeMotionVideoUrl(key)
+            return
+        }
+        val serialized = serializeEntry(entry)
+        if (this::prefs.isInitialized) {
+            prefs.edit().putString(key, serialized).apply()
+        }
+        _entryMap.update { it + (key to entry) }
     }
 
     /**
