@@ -119,7 +119,8 @@ fun MelodicSoundEngineScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    val equalizerEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
+    val parametricEq by AppSettings.parametricEqSettings.collectAsStateWithLifecycle()
+    val equalizerEnabled = parametricEq.enabled
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val loudnessOffOnSpeaker by AppSettings.loudnessOffOnSpeaker.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()

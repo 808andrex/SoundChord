@@ -16,6 +16,12 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.playback.audio.parametric.ParametricEQBand
+import com.music.bitchord.playback.audio.parametric.ParametricEqPreset
+import com.music.bitchord.playback.audio.parametric.ParametricEqPresets
+import com.music.bitchord.playback.audio.parametric.ParametricEqSettings
+import com.music.bitchord.playback.audio.parametric.PeakLimiter
+import com.music.bitchord.playback.audio.parametric.ResponseCurve
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +29,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
+import kotlin.math.max
 
 
 /**
@@ -493,6 +502,19 @@ object AppSettings {
      * makes the row say that preset's name again instead of "Custom" forever.
      */
     val equalizerPreset = MutableStateFlow(EqualizerPreset.FLAT)
+
+    /** Melodic Dark parametric biquad equalizer settings & user presets. */
+    val parametricEqSettings = MutableStateFlow(ParametricEqSettings())
+    val parametricEqPresets = MutableStateFlow<List<ParametricEqPreset>>(emptyList())
+
+    private val parametricJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+    private val parametricHeadroomCurve by lazy { ResponseCurve(ResponseCurve.logSpaced(160)) }
+    private val parametricBoostRoom by lazy {
+        parametricHeadroomCurve.frequencies.map(PeakLimiter::boostRoomDb).toDoubleArray()
+    }
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
@@ -1233,6 +1255,14 @@ object AppSettings {
         equalizerBalance.value = prefs.getFloat(KEY_EQ_BALANCE, 0f).coerceIn(-1f, 1f)
         equalizerBands.value = readEqualizerBands()
         equalizerPreset.value = EqualizerPreset.matching(equalizerBands.value)
+        parametricEqSettings.value = prefs.getString(KEY_PARAMETRIC_EQ_SETTINGS, null)?.let { raw ->
+            runCatching { parametricJson.decodeFromString(ParametricEqSettings.serializer(), raw) }.getOrNull()
+        } ?: ParametricEqSettings()
+        parametricEqPresets.value = prefs.getString(KEY_PARAMETRIC_EQ_PRESETS, null)?.let { raw ->
+            runCatching {
+                parametricJson.decodeFromString(ListSerializer(ParametricEqPreset.serializer()), raw)
+            }.getOrNull()
+        } ?: emptyList()
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
@@ -1626,6 +1656,73 @@ object AppSettings {
     fun setEqualizerEnabled(value: Boolean) {
         equalizerEnabled.value = value
         prefs.edit().putBoolean(KEY_EQ_ENABLED, value).apply()
+    }
+
+    fun updateParametricEq(transform: (ParametricEqSettings) -> ParametricEqSettings) {
+        val next = transform(parametricEqSettings.value)
+        parametricEqSettings.value = next
+        prefs.edit().putString(
+            KEY_PARAMETRIC_EQ_SETTINGS,
+            parametricJson.encodeToString(ParametricEqSettings.serializer(), next),
+        ).apply()
+    }
+
+    fun setParametricEqEnabled(value: Boolean) {
+        updateParametricEq { it.copy(enabled = value) }
+    }
+
+    fun saveParametricEqPreset(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val current = parametricEqSettings.value
+        val id = "user_${System.currentTimeMillis()}"
+        val preset = ParametricEqPreset(
+            id = id,
+            name = trimmed,
+            nodes = current.nodes,
+            preamp = current.preamp,
+        )
+        val nextPresets = parametricEqPresets.value + preset
+        parametricEqPresets.value = nextPresets
+        prefs.edit().putString(
+            KEY_PARAMETRIC_EQ_PRESETS,
+            parametricJson.encodeToString(ListSerializer(ParametricEqPreset.serializer()), nextPresets),
+        ).apply()
+        updateParametricEq { it.copy(presetId = id) }
+    }
+
+    fun renameParametricEqPreset(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val nextPresets = parametricEqPresets.value.map {
+            if (it.id == id) it.copy(name = trimmed) else it
+        }
+        parametricEqPresets.value = nextPresets
+        prefs.edit().putString(
+            KEY_PARAMETRIC_EQ_PRESETS,
+            parametricJson.encodeToString(ListSerializer(ParametricEqPreset.serializer()), nextPresets),
+        ).apply()
+    }
+
+    fun deleteParametricEqPreset(id: String) {
+        val nextPresets = parametricEqPresets.value.filterNot { it.id == id }
+        parametricEqPresets.value = nextPresets
+        prefs.edit().putString(
+            KEY_PARAMETRIC_EQ_PRESETS,
+            parametricJson.encodeToString(ListSerializer(ParametricEqPreset.serializer()), nextPresets),
+        ).apply()
+        if (parametricEqSettings.value.presetId == id) {
+            updateParametricEq { it.copy(presetId = null) }
+        }
+    }
+
+    fun parametricAutoHeadroomDb(nodes: List<ParametricEQBand>): Double {
+        val response = parametricHeadroomCurve.response(nodes)
+        var needed = 0.0
+        for (i in response.indices) {
+            needed = max(needed, response[i] - parametricBoostRoom[i])
+        }
+        return -needed
     }
 
     fun setEqualizerMode(value: EqualizerMode) {
@@ -2771,6 +2868,8 @@ object AppSettings {
     private const val KEY_EQ_FOCUSED = "equalizer_focused"
     private const val KEY_EQ_BALANCE = "equalizer_balance"
     private const val KEY_EQ_BANDS = "equalizer_bands"
+    private const val KEY_PARAMETRIC_EQ_SETTINGS = "parametric_eq_settings"
+    private const val KEY_PARAMETRIC_EQ_PRESETS = "parametric_eq_presets"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"

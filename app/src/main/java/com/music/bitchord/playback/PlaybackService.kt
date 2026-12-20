@@ -83,6 +83,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.guava.future
 import com.music.bitchord.playback.audio.DspChain
+import com.music.bitchord.playback.audio.parametric.ParametricBiquadProcessor
+import com.music.bitchord.playback.audio.parametric.ParametricEQ
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -677,6 +679,8 @@ class PlaybackService : MediaLibraryService() {
     private val spatialAudioProcessorB = SpatialAudioProcessor()
     private val equalizerProcessorA = EqualizerProcessor()
     private val equalizerProcessorB = EqualizerProcessor()
+    private val parametricEqualizerA = ParametricBiquadProcessor()
+    private val parametricEqualizerB = ParametricBiquadProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
     private val transitionFilterB = TransitionFilterProcessor()
 
@@ -1936,6 +1940,7 @@ class PlaybackService : MediaLibraryService() {
         val exoPlayer = buildPlayer(
             spatialAudioProcessorA,
             equalizerProcessorA,
+            parametricEqualizerA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -1943,6 +1948,7 @@ class PlaybackService : MediaLibraryService() {
         val sparePlayer = buildPlayer(
             spatialAudioProcessorB,
             equalizerProcessorB,
+            parametricEqualizerB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -4185,11 +4191,12 @@ class PlaybackService : MediaLibraryService() {
     private fun buildPlayer(
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
+        parametricEqualizer: ParametricBiquadProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(mediaAwareLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -7656,6 +7663,7 @@ class PlaybackService : MediaLibraryService() {
     private fun silenceSkippingRenderers(
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
+        parametricEqualizer: ParametricBiquadProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
     ) = object : FfmpegFallbackRenderersFactory(this) {
@@ -7738,7 +7746,13 @@ class PlaybackService : MediaLibraryService() {
             // them for the same reason: it belongs to the listener and
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
-            val dspChain = DspChain(spatial, equalizer, transition, loudness)
+            val dspChain = DspChain(
+                spatial = spatial,
+                equalizer = equalizer,
+                transition = transition,
+                loudness = loudness,
+                parametricEqualizer = parametricEqualizer,
+            )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
@@ -7992,6 +8006,7 @@ class PlaybackService : MediaLibraryService() {
         val newActive = buildPlayer(
             spatialAudioProcessorA,
             equalizerProcessorA,
+            parametricEqualizerA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -7999,6 +8014,7 @@ class PlaybackService : MediaLibraryService() {
         val newSpare = buildPlayer(
             spatialAudioProcessorB,
             equalizerProcessorB,
+            parametricEqualizerB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -8213,6 +8229,8 @@ class PlaybackService : MediaLibraryService() {
             // sources of one curve is seven chances to destructure them in the
             // wrong order.
             combine<Any, Unit>(
+                AppSettings.visualTheme,
+                AppSettings.parametricEqSettings,
                 AppSettings.equalizerEnabled,
                 AppSettings.equalizerMode,
                 AppSettings.equalizerToneX,
@@ -8238,6 +8256,31 @@ class PlaybackService : MediaLibraryService() {
      * audio thread is the one place that must not do that.
      */
     private fun applyEqualizer() {
+        if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
+            equalizerProcessorA.setTuning(false, EqCurve.FLAT, 0f)
+            equalizerProcessorB.setTuning(false, EqCurve.FLAT, 0f)
+            val eqSettings = AppSettings.parametricEqSettings.value
+            if (!eqSettings.enabled) {
+                parametricEqualizerA.disable()
+                parametricEqualizerB.disable()
+            } else {
+                val headroom = if (eqSettings.autoPreamp) {
+                    AppSettings.parametricAutoHeadroomDb(eqSettings.nodes)
+                } else {
+                    0.0
+                }
+                val profile = ParametricEQ(
+                    preamp = eqSettings.preamp + headroom,
+                    bands = eqSettings.nodes,
+                )
+                parametricEqualizerA.applyProfile(profile)
+                parametricEqualizerB.applyProfile(profile)
+            }
+            return
+        }
+
+        parametricEqualizerA.disable()
+        parametricEqualizerB.disable()
         val enabled = AppSettings.equalizerEnabled.value
         val curve = when (AppSettings.equalizerMode.value) {
             EqualizerMode.DYNAMIC -> toneCurve(
