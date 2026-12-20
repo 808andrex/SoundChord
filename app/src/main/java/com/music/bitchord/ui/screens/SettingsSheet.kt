@@ -518,6 +518,7 @@ fun SettingsScreen(
                 onAccountScrobbling()
             },
             onOpenSoundEngine = { onOpenSection(SettingsCategory.AUDIO_REPRODUCTION) },
+            onOpenPlayback = { onOpenSection(SettingsCategory.MELODIC_PLAYBACK) },
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -580,6 +581,15 @@ fun SettingsScreen(
             onBack = onBack,
             onConfirmBitPerfect = onConfirmBitPerfect,
             onConfirmFixedVolume = onConfirmFixedVolume,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_PLAYBACK && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        com.music.bitchord.ui.melodic.MelodicPlaybackScreen(
+            onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -4038,6 +4048,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MELODIC_MIXER(R.string.mixer_card_title),
     MELODIC_TRANSITION(R.string.melodic_sound_engine_transition),
     MELODIC_DAC_OUTPUT(R.string.melodic_sound_engine_dac),
+    MELODIC_PLAYBACK(R.string.playback),
     ;
 
     val icon: ImageVector
@@ -4065,6 +4076,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MELODIC_MIXER -> SfIcons.Tune
             MELODIC_TRANSITION -> SfIcons.Waves
             MELODIC_DAC_OUTPUT -> SfIcons.Usb
+            MELODIC_PLAYBACK -> SfIcons.PlayCircle
         }
 }
 

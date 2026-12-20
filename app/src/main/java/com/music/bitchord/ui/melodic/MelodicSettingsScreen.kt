@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -90,6 +91,7 @@ fun MelodicSettingsScreen(
     onSearchQueryChange: (String) -> Unit,
     onAvatarClick: () -> Unit,
     onOpenSoundEngine: () -> Unit,
+    onOpenPlayback: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -125,6 +127,22 @@ fun MelodicSettingsScreen(
             stringResource(R.string.dolby_atmos),
             stringResource(R.string.bit_perfect_output),
         ).any { it.contains(needle, ignoreCase = true) }
+        val playbackTitle = stringResource(R.string.playback)
+        val playbackMatches = needle.isEmpty() || listOf(
+            playbackTitle,
+            stringResource(R.string.melodic_playback_keep_playing),
+            stringResource(R.string.melodic_playback_allow_background),
+            stringResource(R.string.melodic_playback_alongside_apps),
+            stringResource(R.string.melodic_playback_resume_bluetooth),
+            stringResource(R.string.melodic_playback_pause_mute),
+            stringResource(R.string.melodic_playback_save_state),
+            stringResource(R.string.melodic_playback_keep_shuffle),
+            stringResource(R.string.skip_silence),
+            stringResource(R.string.play_next_on_swipe),
+            stringResource(R.string.dont_repeat_songs),
+            stringResource(R.string.smart_version_alignment),
+            stringResource(R.string.skip_unplayable_tracks),
+        ).any { it.contains(needle, ignoreCase = true) }
 
         Column(
             modifier = Modifier
@@ -142,6 +160,16 @@ fun MelodicSettingsScreen(
                     icon = Icons.Rounded.BarChart,
                     title = soundEngineTitle,
                     onClick = onOpenSoundEngine,
+                )
+            }
+            if (soundEngineMatches && playbackMatches) {
+                Spacer(Modifier.height(10.dp))
+            }
+            if (playbackMatches) {
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Rounded.PlayArrow,
+                    title = playbackTitle,
+                    onClick = onOpenPlayback,
                 )
             }
             Spacer(

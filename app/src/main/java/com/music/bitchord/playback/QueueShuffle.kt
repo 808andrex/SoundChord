@@ -186,6 +186,11 @@ object QueueShuffle {
      * shuffle was left on from the last queue (#1148).
      */
     fun disableForNextQueue() {
+        if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
+            AppSettings.keepShuffleEnabled.value
+        ) {
+            return
+        }
         original = emptyList()
         clearCanonicalContext()
         _enabled.value = false

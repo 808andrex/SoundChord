@@ -2280,4 +2280,21 @@
     <string name="crossmix_always_mix_subtitle">Always overlap and blend tracks cleanly, even without a clear beat lock.</string>
     <string name="crossmix_stunts">Stunts</string>
     <string name="crossmix_stunts_subtitle">Allow backspins, tape stops, risers and similar effects on energy jumps.</string>
+    <string name="melodic_playback_while_listening">While listening</string>
+    <string name="melodic_playback_keep_playing">Keep playing when closed</string>
+    <string name="melodic_playback_keep_playing_subtitle">Continue playback in the background if the app is swiped away.</string>
+    <string name="melodic_playback_allow_background">Allow SoundChord to run in background</string>
+    <string name="melodic_playback_allow_background_on">Unrestricted battery usage enabled</string>
+    <string name="melodic_playback_allow_background_off">Open battery settings to prevent background pauses</string>
+    <string name="melodic_playback_queue_behavior">Queue &amp; behavior</string>
+    <string name="melodic_playback_alongside_apps">Play alongside other apps</string>
+    <string name="melodic_playback_alongside_apps_subtitle">Keep playing even when another app plays sound or requests audio focus.</string>
+    <string name="melodic_playback_resume_bluetooth">Resume on Bluetooth connect</string>
+    <string name="melodic_playback_resume_bluetooth_subtitle">Automatically resume paused playback when a Bluetooth audio device connects.</string>
+    <string name="melodic_playback_pause_mute">Pause music when media is muted</string>
+    <string name="melodic_playback_pause_mute_subtitle">Automatically pause playback if media volume is turned down to zero.</string>
+    <string name="melodic_playback_save_state">Save last player state</string>
+    <string name="melodic_playback_save_state_subtitle">Remember your last track and playback position when reopening the app.</string>
+    <string name="melodic_playback_keep_shuffle">Keep shuffle enabled</string>
+    <string name="melodic_playback_keep_shuffle_subtitle">Do not turn off shuffle when starting a new album or playlist.</string>
 </resources>

@@ -606,6 +606,21 @@ object AppSettings {
     /** Stop playback when the app is swiped away from the recent apps screen. */
     val stopOnTaskRemoved = MutableStateFlow(true)
 
+    /** Melodic Dark: keep playing when another app requests audio focus. */
+    val playAlongsideOtherApps = MutableStateFlow(false)
+
+    /** Melodic Dark: resume paused playback when a Bluetooth audio device connects. */
+    val resumeOnBluetoothConnect = MutableStateFlow(false)
+
+    /** Melodic Dark: pause playback when media volume is muted to 0. */
+    val pauseOnMediaMute = MutableStateFlow(false)
+
+    /** Melodic Dark: persist and restore the last played track and position. */
+    val saveLastPlayerState = MutableStateFlow(true)
+
+    /** Melodic Dark: keep shuffle enabled when starting a new album or playlist. */
+    val keepShuffleEnabled = MutableStateFlow(false)
+
     /** Hides the volume slider on the main player, leaving the rest of the layout to reflow. */
     val hideVolumeBar = MutableStateFlow(true)
 
@@ -1375,6 +1390,11 @@ object AppSettings {
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
         )
         stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
+        playAlongsideOtherApps.value = prefs.getBoolean(KEY_PLAY_ALONGSIDE_OTHER_APPS, false)
+        resumeOnBluetoothConnect.value = prefs.getBoolean(KEY_RESUME_ON_BLUETOOTH_CONNECT, false)
+        pauseOnMediaMute.value = prefs.getBoolean(KEY_PAUSE_ON_MEDIA_MUTE, false)
+        saveLastPlayerState.value = prefs.getBoolean(KEY_SAVE_LAST_PLAYER_STATE, true)
+        keepShuffleEnabled.value = prefs.getBoolean(KEY_KEEP_SHUFFLE_ENABLED, false)
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, true)
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
@@ -2064,6 +2084,31 @@ object AppSettings {
     fun setStopOnTaskRemoved(value: Boolean) {
         stopOnTaskRemoved.value = value
         prefs.edit().putBoolean(KEY_STOP_ON_TASK_REMOVED, value).apply()
+    }
+
+    fun setPlayAlongsideOtherApps(value: Boolean) {
+        playAlongsideOtherApps.value = value
+        prefs.edit().putBoolean(KEY_PLAY_ALONGSIDE_OTHER_APPS, value).apply()
+    }
+
+    fun setResumeOnBluetoothConnect(value: Boolean) {
+        resumeOnBluetoothConnect.value = value
+        prefs.edit().putBoolean(KEY_RESUME_ON_BLUETOOTH_CONNECT, value).apply()
+    }
+
+    fun setPauseOnMediaMute(value: Boolean) {
+        pauseOnMediaMute.value = value
+        prefs.edit().putBoolean(KEY_PAUSE_ON_MEDIA_MUTE, value).apply()
+    }
+
+    fun setSaveLastPlayerState(value: Boolean) {
+        saveLastPlayerState.value = value
+        prefs.edit().putBoolean(KEY_SAVE_LAST_PLAYER_STATE, value).apply()
+    }
+
+    fun setKeepShuffleEnabled(value: Boolean) {
+        keepShuffleEnabled.value = value
+        prefs.edit().putBoolean(KEY_KEEP_SHUFFLE_ENABLED, value).apply()
     }
 
     fun setHideVolumeBar(value: Boolean) {
@@ -3098,6 +3143,11 @@ object AppSettings {
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
+    private const val KEY_PLAY_ALONGSIDE_OTHER_APPS = "play_alongside_other_apps"
+    private const val KEY_RESUME_ON_BLUETOOTH_CONNECT = "resume_on_bluetooth_connect"
+    private const val KEY_PAUSE_ON_MEDIA_MUTE = "pause_on_media_mute"
+    private const val KEY_SAVE_LAST_PLAYER_STATE = "save_last_player_state"
+    private const val KEY_KEEP_SHUFFLE_ENABLED = "keep_shuffle_enabled"
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"

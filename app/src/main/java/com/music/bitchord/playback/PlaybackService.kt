@@ -645,6 +645,21 @@ class PlaybackService : MediaLibraryService() {
             // would be a picker that had quietly broken the obvious behaviour.
             AudioRouting.forget()
             requestOutputReconfiguration()
+            if (isMelodicDarkTheme() && AppSettings.resumeOnBluetoothConnect.value) {
+                val hasBt = addedDevices.any {
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        (android.os.Build.VERSION.SDK_INT >= 31 &&
+                            (it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                                it.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                }
+                if (hasBt) {
+                    val active = player
+                    if (active != null && !active.playWhenReady && active.currentMediaItem != null) {
+                        active.play()
+                    }
+                }
+            }
         }
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
             queueUndoRouteRevision++
@@ -783,6 +798,22 @@ class PlaybackService : MediaLibraryService() {
 
     private fun spareCrossmix(): CrossmixTransitionAudioProcessor =
         if (activeFilter === transitionFilterA) crossmixB else crossmixA
+
+    private fun isMelodicDarkTheme(): Boolean =
+        AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
+
+    private fun shouldHandleAudioFocus(): Boolean =
+        !(isMelodicDarkTheme() && AppSettings.playAlongsideOtherApps.value)
+
+    private val mediaMuteObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (!isMelodicDarkTheme() || !AppSettings.pauseOnMediaMute.value) return
+            val vol = audioManager?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: return
+            if (vol == 0) {
+                player?.takeIf { it.isPlaying }?.pause()
+            }
+        }
+    }
 
     private fun isCrossmixActiveMode(): Boolean =
         AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
@@ -2064,6 +2095,13 @@ class PlaybackService : MediaLibraryService() {
         // through, and again at every handoff.
         sparePlayer.audioSessionId = exoPlayer.audioSessionId
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
+        runCatching {
+            contentResolver.registerContentObserver(
+                android.provider.Settings.System.CONTENT_URI,
+                true,
+                mediaMuteObserver,
+            )
+        }
         applyOutputRoute()
 
         AppSettings.audioSessionId.value = exoPlayer.audioSessionId
@@ -4318,7 +4356,7 @@ class PlaybackService : MediaLibraryService() {
         .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, stage, mixer, filter, crossmix, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(mediaAwareLoadControl())
-        .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
+        .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession && shouldHandleAudioFocus())
         .setHandleAudioBecomingNoisy(ownsSession)
         // Keeps the CPU awake while this player is playing. Normal output gets
         // that from Android's audio server, but direct USB and AAudio exclusive
@@ -4397,7 +4435,7 @@ class PlaybackService : MediaLibraryService() {
      * the song you are listening to, which is whichever one the session is on.
      */
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
-        target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
+        target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns && shouldHandleAudioFocus())
         target.setHandleAudioBecomingNoisy(owns)
     }
 
@@ -7124,6 +7162,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Persist index and position without touching or serializing queue contents. */
     private fun savePlaybackState(player: ExoPlayer) {
+        if (isMelodicDarkTheme() && !AppSettings.saveLastPlayerState.value) return
         if (player.mediaItemCount == 0) return
         if (boundedContextWindow != null && !ListenTogether.state.value.inParty) {
             BoundedContextPersistence.savePlaybackState(
@@ -7139,6 +7178,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Restore the bounded queue without preparing or resolving a stream. */
     private fun restoreLastQueue(player: ExoPlayer): Boolean {
+        if (isMelodicDarkTheme() && !AppSettings.saveLastPlayerState.value) return false
         val last = LastPlayed.load() ?: return false
         persistedQueueStart = 0
         player.setMediaItems(last.songs.map { it.toMediaItem() }, last.index, last.positionMs)
@@ -7150,6 +7190,7 @@ class PlaybackService : MediaLibraryService() {
      * LastPlayed physical snapshot when the new record is absent or unsafe.
      */
     private fun restoreBoundedQueueOrLast(player: ExoPlayer): Boolean {
+        if (isMelodicDarkTheme() && !AppSettings.saveLastPlayerState.value) return false
         val persisted = BoundedContextPersistence.load()
         if (persisted != null && restoreBoundedQueue(player, persisted)) return true
         if (persisted != null) BoundedContextPersistence.clearImmediately()
@@ -8528,6 +8569,14 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             combine(
                 AppSettings.visualTheme,
+                AppSettings.playAlongsideOtherApps,
+            ) { _, _ -> Unit }.collect {
+                player?.let { setSessionOwner(it, owns = true) }
+            }
+        }
+        scope.launch {
+            combine(
+                AppSettings.visualTheme,
                 AppSettings.smartFadeEnabled,
                 AppSettings.crossmixSettings,
                 AppSettings.keepGaplessAlbums,
@@ -9103,6 +9152,7 @@ class PlaybackService : MediaLibraryService() {
         closeAudioEffectSession()
         bluetoothTracker.stop()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
+        runCatching { contentResolver.unregisterContentObserver(mediaMuteObserver) }
         partySync?.stop()
         partySync = null
         player?.let {

@@ -2404,4 +2404,21 @@
     <string name="crossmix_always_mix_subtitle">Solapa y mezcla las pistas siempre de forma limpia, incluso sin sincronía exacta de pulso.</string>
     <string name="crossmix_stunts">Acrobacias</string>
     <string name="crossmix_stunts_subtitle">Permite backspins, frenados de cinta, risers y efectos similares en saltos de energía.</string>
+    <string name="melodic_playback_while_listening">Mientras escuchas</string>
+    <string name="melodic_playback_keep_playing">Seguir reproduciendo al cerrar</string>
+    <string name="melodic_playback_keep_playing_subtitle">Continúa la reproducción en segundo plano al deslizar la app.</string>
+    <string name="melodic_playback_allow_background">Permitir que SoundChord funcione en segundo plano</string>
+    <string name="melodic_playback_allow_background_on">Uso de batería sin restricciones activado</string>
+    <string name="melodic_playback_allow_background_off">Abre los ajustes de batería para evitar cortes</string>
+    <string name="melodic_playback_queue_behavior">Cola y comportamiento</string>
+    <string name="melodic_playback_alongside_apps">Reproducir junto a otras aplicaciones</string>
+    <string name="melodic_playback_alongside_apps_subtitle">Sigue reproduciendo aunque otra app emita sonido o solicite foco de audio.</string>
+    <string name="melodic_playback_resume_bluetooth">Reanudar al conectar Bluetooth</string>
+    <string name="melodic_playback_resume_bluetooth_subtitle">Reanuda la reproducción pausada automáticamente al conectar un dispositivo Bluetooth.</string>
+    <string name="melodic_playback_pause_mute">Pausar la música al silenciar la multimedia</string>
+    <string name="melodic_playback_pause_mute_subtitle">Pausa la reproducción automáticamente si el volumen multimedia baja a cero.</string>
+    <string name="melodic_playback_save_state">Guardar el último estado del reproductor</string>
+    <string name="melodic_playback_save_state_subtitle">Recuerda la última pista y posición al volver a abrir la aplicación.</string>
+    <string name="melodic_playback_keep_shuffle">Mantener aleatorio activado</string>
+    <string name="melodic_playback_keep_shuffle_subtitle">Evita que el modo aleatorio se desactive al iniciar un nuevo álbum o lista.</string>
 </resources>
