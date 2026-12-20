@@ -863,7 +863,7 @@ internal fun BitChordChrome(
     val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
     val isMelodicStandaloneSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || isMelodicAlbumPage || isMelodicPlaylistPage)
+        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || state.route == AppRoute.Settings || (state.route as? AppRoute.SettingsSection)?.category == com.music.bitchord.ui.screens.SettingsCategory.AUDIO_REPRODUCTION || isMelodicAlbumPage || isMelodicPlaylistPage)
 
     Box(modifier) {
         if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicLibraryTab && !isMelodicStandaloneSubpage) {

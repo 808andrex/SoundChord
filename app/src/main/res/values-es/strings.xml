@@ -1326,6 +1326,22 @@
     <string name="auto_unavailable_subtitle">Vuelve a abrir la carpeta e inténtalo de nuevo</string>
 
     <string name="settings_search_hint">Buscar configuracion</string>
+    <string name="melodic_settings_title">Configuración</string>
+    <string name="melodic_settings_search_hint">Buscar ajustes</string>
+    <string name="melodic_settings_sound_engine">Motor Ajustes de sonido</string>
+    <string name="melodic_sound_engine_title">Ajustes de sonido</string>
+    <string name="melodic_sound_engine_effects">Efectos de audio</string>
+    <string name="melodic_sound_engine_transition">Transición</string>
+    <string name="melodic_sound_engine_dac">Salida de audio y DAC</string>
+    <string name="melodic_status_active">ACTIVO</string>
+    <string name="melodic_status_off">APAGADO</string>
+    <string name="melodic_status_disabled">DESACTIVADO</string>
+    <string name="melodic_status_connected">CONECTADO</string>
+    <string name="melodic_status_not_connected">NO CONECTADO</string>
+    <string name="melodic_fx_normalization">NORMALIZACIÓN</string>
+    <string name="melodic_fx_spatial">ESPACIAL</string>
+    <string name="melodic_fx_dolby_atmos">DOLBY ATMOS</string>
+    <string name="melodic_fx_skip_silence">SALTAR SILENCIOS</string>
 
     <string name="settings_search_empty">No hay ajustes que coincidan con “%1$s”</string>
 

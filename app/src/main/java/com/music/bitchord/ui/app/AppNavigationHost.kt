@@ -2122,6 +2122,7 @@ internal fun AppNavigationHost(
                     onOpenSection = { navigator.push(AppRoute.SettingsSection(it)) },
                     onOpenAbout = { navigator.push(AppRoute.About) },
                     onOpenChoice = { navigator.push(AppRoute.SettingsChoice(it)) },
+                    onBack = { navigator.pop() },
                     windowWidth = states.windowWidth,
                     signedIn = states.signedIn,
                     account = states.account,

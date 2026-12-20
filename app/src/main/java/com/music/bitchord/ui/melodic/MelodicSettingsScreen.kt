@@ -1,0 +1,410 @@
+package com.music.bitchord.ui.melodic
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import coil3.compose.AsyncImage
+import com.music.bitchord.R
+import com.music.bitchord.data.model.Account
+import com.music.bitchord.ui.icons.SfIcons
+import kotlin.math.roundToInt
+
+private val MelodicSettingsBackground = Color(0xFF0D0D0D)
+private val MelodicSettingsCardBg = Color(0xFF1A1A1A)
+private val MelodicSettingsIconCircleBg = Color(0xFF28282B)
+private val MelodicSettingsSearchBg = Color(0xFF1C1C1E)
+private val MelodicSettingsSearchBorder = Color.White.copy(alpha = 0.08f)
+private val MelodicSettingsAvatarBg = Color(0xFF1C1C1F)
+private val MelodicSettingsHintColor = Color.White.copy(alpha = 0.52f)
+
+private val ExpandedHeaderHeight = 166.dp
+private val CollapsedHeaderHeight = 62.dp
+private val CollapseDistance = 104.dp
+
+/**
+ * Root Settings screen for [AppVisualTheme.MELODIC_DARK].
+ *
+ * Keeps 0% GPU/Haze/AGSL shaders and uses [graphicsLayer] + offset interpolation
+ * driven by [ScrollState] so the large title fades out while the pill search bar
+ * docks beside the circular user avatar at 60/120 FPS.
+ */
+@Composable
+fun MelodicSettingsScreen(
+    signedIn: Boolean,
+    account: Account?,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onAvatarClick: () -> Unit,
+    onOpenSoundEngine: () -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    val density = LocalDensity.current
+    val collapseDistancePx = remember(density) { with(density) { CollapseDistance.toPx() } }
+
+    val collapseFraction by remember(collapseDistancePx) {
+        derivedStateOf {
+            if (collapseDistancePx <= 0f) 0f
+            else (scrollState.value / collapseDistancePx).coerceIn(0f, 1f)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MelodicSettingsBackground)
+            .windowInsetsPadding(WindowInsets.statusBars),
+    ) {
+        // Scrollable body with Melodic Dark category cards.
+        val needle = searchQuery.trim()
+        val soundEngineTitle = stringResource(R.string.melodic_settings_sound_engine)
+        val soundEngineMatches = needle.isEmpty() || listOf(
+            soundEngineTitle,
+            stringResource(R.string.melodic_sound_engine_title),
+            stringResource(R.string.equalizer),
+            stringResource(R.string.melodic_sound_engine_effects),
+            stringResource(R.string.melodic_sound_engine_transition),
+            stringResource(R.string.melodic_sound_engine_dac),
+            stringResource(R.string.crossfade),
+            stringResource(R.string.automix),
+            stringResource(R.string.dolby_atmos),
+            stringResource(R.string.bit_perfect_output),
+        ).any { it.contains(needle, ignoreCase = true) }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = ExpandedHeaderHeight + 6.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 24.dp,
+                ),
+        ) {
+            if (soundEngineMatches) {
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Rounded.BarChart,
+                    title = soundEngineTitle,
+                    onClick = onOpenSoundEngine,
+                )
+            }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(640.dp),
+            )
+        }
+
+        // Collapsible / pinned Melodic Dark header.
+        MelodicSettingsCollapsibleHeader(
+            signedIn = signedIn,
+            account = account,
+            searchQuery = searchQuery,
+            onSearchQueryChange = onSearchQueryChange,
+            onAvatarClick = onAvatarClick,
+            collapseFractionProvider = { collapseFraction },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(2f),
+        )
+    }
+}
+
+@Composable
+private fun MelodicSettingsCollapsibleHeader(
+    signedIn: Boolean,
+    account: Account?,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onAvatarClick: () -> Unit,
+    collapseFractionProvider: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val expandedSearchTopPx = remember(density) { with(density) { 108.dp.toPx() } }
+    val collapsedSearchTopPx = remember(density) { with(density) { 8.dp.toPx() } }
+    val titleTravelPx = remember(density) { with(density) { 22.dp.toPx() } }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(ExpandedHeaderHeight),
+    ) {
+        // Compact header backdrop + soft bottom scrim that fades in as the user scrolls.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val f = collapseFractionProvider()
+                    alpha = ((f - 0.15f) / 0.65f).coerceIn(0f, 1f)
+                },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(CollapsedHeaderHeight)
+                    .background(MelodicSettingsBackground),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MelodicSettingsBackground,
+                                MelodicSettingsBackground.copy(alpha = 0f),
+                            ),
+                        ),
+                    ),
+            )
+        }
+
+        // Circular user avatar on the top-left (remains pinned at the top-left).
+        val avatarUrl = account?.thumbnailUrl?.takeIf { signedIn && it.isNotBlank() }
+        Box(
+            modifier = Modifier
+                .padding(start = 20.dp, top = 11.dp)
+                .size(40.dp)
+                .graphicsLayer {
+                    val f = collapseFractionProvider()
+                    val scale = 1f - 0.05f * f
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(MelodicSettingsAvatarBg)
+                .border(1.dp, MelodicSettingsSearchBorder, CircleShape)
+                .clickable(onClick = onAvatarClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (avatarUrl != null) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = SfIcons.Person,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.78f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        // Large bold "Configuración" title — fades and slides up on scroll.
+        Text(
+            text = stringResource(R.string.melodic_settings_title),
+            color = Color.White,
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.5).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(start = 20.dp, end = 20.dp, top = 60.dp)
+                .graphicsLayer {
+                    val f = collapseFractionProvider()
+                    alpha = (1f - f * 1.6f).coerceIn(0f, 1f)
+                    translationY = -titleTravelPx * f
+                    val scale = 1f - 0.04f * f
+                    scaleX = scale
+                    scaleY = scale
+                },
+        )
+
+        // Pill search bar — rises and docks next to the avatar when scrolled.
+        val currentFraction = collapseFractionProvider()
+        val searchStartPadding = lerp(20.dp, 72.dp, currentFraction)
+        MelodicSettingsSearchBar(
+            query = searchQuery,
+            onQueryChange = onSearchQueryChange,
+            placeholder = stringResource(R.string.melodic_settings_search_hint),
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset {
+                    val f = collapseFractionProvider()
+                    val y = expandedSearchTopPx + (collapsedSearchTopPx - expandedSearchTopPx) * f
+                    IntOffset(0, y.roundToInt())
+                }
+                .padding(start = searchStartPadding, end = 20.dp),
+        )
+    }
+}
+
+@Composable
+private fun MelodicSettingsSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val focusManager = LocalFocusManager.current
+
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .clip(CircleShape)
+            .background(MelodicSettingsSearchBg)
+            .border(0.75.dp, MelodicSettingsSearchBorder, CircleShape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = placeholder,
+            tint = MelodicSettingsHintColor,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (query.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                    color = MelodicSettingsHintColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 15.sp,
+                    color = Color.White,
+                ),
+                cursorBrush = SolidColor(Color.White),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = MelodicSettingsHintColor,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicSettingsCategoryCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MelodicSettingsCardBg)
+            .border(0.75.dp, MelodicSettingsSearchBorder, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MelodicSettingsIconCircleBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

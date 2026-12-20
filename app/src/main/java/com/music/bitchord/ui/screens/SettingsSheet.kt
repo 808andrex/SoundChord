@@ -234,6 +234,8 @@ fun SettingsScreen(
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
     /** Opens the full About page. */
     onOpenAbout: () -> Unit = {},
+    /** Navigates back from a Melodic Dark settings subpage. */
+    onBack: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -503,6 +505,35 @@ fun SettingsScreen(
             isFirstSearchComposition = false
             scrollState.scrollTo(0)
         }
+    }
+
+    if (section == null && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        com.music.bitchord.ui.melodic.MelodicSettingsScreen(
+            signedIn = signedIn,
+            account = account,
+            searchQuery = searchQuery,
+            onSearchQueryChange = { searchQuery = it },
+            onAvatarClick = {
+                AppSettings.markFeatureSeen(AppSettings.FEATURE_YOUTUBE_PREMIUM_AUDIO)
+                onAccountScrobbling()
+            },
+            onOpenSoundEngine = { onOpenSection(SettingsCategory.AUDIO_REPRODUCTION) },
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.AUDIO_REPRODUCTION && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        com.music.bitchord.ui.melodic.MelodicSoundEngineScreen(
+            onBack = onBack,
+            onEqualizer = onEqualizer,
+            onConfirmBitPerfect = onConfirmBitPerfect,
+            onConfirmFixedVolume = onConfirmFixedVolume,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
     }
 
     Column(
