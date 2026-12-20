@@ -1068,10 +1068,15 @@ private fun MelodicSearchSongRow(
     onSwipe: (Song) -> Unit,
     downloadStatuses: Map<String, MelodicDownloadStatus>,
 ) {
-    SwipeToQueueBox(onSwipeToQueue = { onSwipe(song) }, modifier = Modifier.fillMaxWidth()) {
+    SwipeToQueueBox(
+        onSwipeToQueue = { onSwipe(song) },
+        song = song,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(MelodicSearchBackground)
                 .combinedClickable(onClick = { onClick(song) }, onLongClick = { onLongPress(song) })
                 .padding(vertical = MelodicScale.trackRowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,

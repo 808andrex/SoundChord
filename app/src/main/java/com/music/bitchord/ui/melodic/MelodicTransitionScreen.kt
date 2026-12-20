@@ -82,6 +82,7 @@ fun MelodicTransitionScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val bitPerfectReady by BitPerfectOutput.ready.collectAsStateWithLifecycle()
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
     val crossfadeOnSkip by AppSettings.crossfadeOnSkip.collectAsStateWithLifecycle()
@@ -123,7 +124,7 @@ fun MelodicTransitionScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(TransitionBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -137,15 +138,15 @@ fun MelodicTransitionScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(TransitionChipBg)
-                .border(0.75.dp, TransitionBorder, CircleShape)
+                .background(palette.iconCircleBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -154,7 +155,7 @@ fun MelodicTransitionScreen(
 
         Text(
             text = stringResource(R.string.melodic_sound_engine_transition),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
@@ -195,7 +196,7 @@ fun MelodicTransitionScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.transition_gapless_desc),
-                            color = TransitionSecondary,
+                            color = palette.textSecondary,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
                             modifier = Modifier.padding(horizontal = 4.dp),
@@ -262,14 +263,14 @@ fun MelodicTransitionScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.crossmix_style),
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = crossmixSettings.style?.label ?: stringResource(R.string.crossmix_style_auto),
-                                color = TransitionSecondary,
+                                color = palette.textSecondary,
                                 fontSize = 12.sp,
                             )
                             Spacer(Modifier.height(10.dp))
@@ -306,7 +307,7 @@ fun MelodicTransitionScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.crossmix_length),
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -337,7 +338,7 @@ fun MelodicTransitionScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.crossmix_tempo_match),
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -407,7 +408,7 @@ fun MelodicTransitionScreen(
             // Transport transitions (pause, play, forward, back)
             Text(
                 text = stringResource(R.string.transition_transport_heading),
-                color = Color.White.copy(alpha = 0.82f),
+                color = palette.textPrimary.copy(alpha = 0.82f),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp),
@@ -467,7 +468,7 @@ fun MelodicTransitionScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = stringResource(R.string.transition_layered_effect),
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 4.dp),
@@ -475,7 +476,7 @@ fun MelodicTransitionScreen(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = stringResource(R.string.transition_layered_effect_subtitle),
-                            color = TransitionSecondary,
+                            color = palette.textSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
@@ -520,7 +521,7 @@ fun MelodicTransitionScreen(
             if (bitPerfectReady) {
                 Text(
                     text = stringResource(R.string.bit_perfect_bypassed_footer),
-                    color = TransitionSecondary,
+                    color = palette.textSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
@@ -536,8 +537,13 @@ private fun CrossmixStyleChip(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val bg = if (selected) Color.White else TransitionChipBg
-    val fg = if (selected) Color.Black else Color.White.copy(alpha = 0.85f)
+    val palette = rememberMelodicSettingsPalette()
+    val bg = if (selected) palette.pillSelectedBg else palette.pillUnselectedBg
+    val fg = if (selected) {
+        if (palette.isLight) Color.White else Color.Black
+    } else {
+        palette.textPrimary.copy(alpha = 0.85f)
+    }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
@@ -561,14 +567,15 @@ private fun TransitionCard(
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
-            .background(TransitionCardBg)
-            .border(0.75.dp, TransitionBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         content = content,
     )
@@ -576,10 +583,11 @@ private fun TransitionCard(
 
 @Composable
 private fun TransitionDivider() {
+    val palette = rememberMelodicSettingsPalette()
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 4.dp),
         thickness = 0.5.dp,
-        color = Color.White.copy(alpha = 0.08f),
+        color = palette.border,
     )
 }
 
@@ -591,6 +599,7 @@ private fun TransitionSwitchRow(
     subtitle: String? = null,
     enabled: Boolean = true,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -601,7 +610,7 @@ private fun TransitionSwitchRow(
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -609,7 +618,7 @@ private fun TransitionSwitchRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = TransitionSecondary,
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                 )
             }
@@ -634,6 +643,7 @@ private fun TransitionSliderRow(
     onValueChange: (Float) -> Unit,
     enabled: Boolean = true,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -643,20 +653,20 @@ private fun TransitionSliderRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = subtitle,
-                    color = TransitionSecondary,
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                 )
             }
             Spacer(Modifier.width(12.dp))
             Text(
                 text = valueLabel,
-                color = TransitionSecondary,
+                color = palette.textSecondary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -668,9 +678,9 @@ private fun TransitionSliderRow(
             steps = steps,
             enabled = enabled,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = palette.textPrimary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.16f),
             ),
         )
     }
@@ -683,14 +693,15 @@ private fun TransitionChipRow(
     onSelect: (Int) -> Unit,
     enabled: Boolean = true,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else TransitionChipBg
-            val border = if (selected) MaterialTheme.colorScheme.primary else TransitionBorder
+            val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else palette.pillUnselectedBg
+            val border = if (selected) MaterialTheme.colorScheme.primary else palette.border
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -703,7 +714,7 @@ private fun TransitionChipRow(
             ) {
                 Text(
                     text = label,
-                    color = if (selected) Color.White else TransitionSecondary,
+                    color = if (selected) palette.textPrimary else palette.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,

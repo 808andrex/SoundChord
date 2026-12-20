@@ -17,3 +17,11 @@ enum class LibraryViewType {
     LIST,
     GRID,
 }
+
+/** Action triggered by swiping a song row left or right. */
+enum class SwipeAction {
+    NONE,
+    ADD_TO_LIBRARY,
+    PLAY_NEXT,
+    ADD_TO_QUEUE,
+}

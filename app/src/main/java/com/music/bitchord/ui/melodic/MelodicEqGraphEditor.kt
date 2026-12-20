@@ -204,6 +204,7 @@ internal fun MelodicEqGraphSection(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val palette = rememberMelodicSettingsPalette()
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -216,10 +217,10 @@ internal fun MelodicEqGraphSection(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (active) nodeColor.copy(alpha = 0.22f) else MelodicEqChipBg)
+                        .background(if (active) nodeColor.copy(alpha = 0.22f) else palette.pillUnselectedBg)
                         .border(
                             width = if (active) 1.dp else 0.75.dp,
-                            color = if (active) nodeColor else MelodicEqBorder,
+                            color = if (active) nodeColor else palette.border,
                             shape = CircleShape,
                         )
                         .clickable { onSelect(bandIdx) }
@@ -235,7 +236,7 @@ internal fun MelodicEqGraphSection(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = formatEqFrequency(nodes[bandIdx].frequency),
-                        color = if (active) Color.White else MelodicEqSecondary,
+                        color = if (active) palette.textPrimary else palette.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     )
@@ -248,15 +249,15 @@ internal fun MelodicEqGraphSection(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(MelodicEqChipBg)
-                    .border(0.75.dp, MelodicEqBorder, CircleShape)
+                    .background(palette.pillUnselectedBg)
+                    .border(0.75.dp, palette.border, CircleShape)
                     .clickable { onAdd(freeFrequency(nodes), 0.0) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = stringResource(R.string.melodic_eq_add_band),
-                    tint = Color.White,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -576,6 +577,7 @@ private fun MelodicNodeDetailCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val palette = rememberMelodicSettingsPalette()
             Box(
                 modifier = Modifier
                     .size(10.dp)
@@ -585,7 +587,7 @@ private fun MelodicNodeDetailCard(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.melodic_eq_node_detail),
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
@@ -594,7 +596,7 @@ private fun MelodicNodeDetailCard(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color(0xFF28282B))
+                        .background(palette.pillUnselectedBg)
                         .clickable(onClick = onRemove)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -617,9 +619,10 @@ private fun MelodicNodeDetailCard(
         }
 
         Spacer(Modifier.height(12.dp))
+        val palette = rememberMelodicSettingsPalette()
         Text(
             text = stringResource(R.string.melodic_eq_filter_type),
-            color = MelodicEqSecondary,
+            color = palette.textSecondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -635,10 +638,10 @@ private fun MelodicNodeDetailCard(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (active) color.copy(alpha = 0.22f) else MelodicEqChipBg)
+                        .background(if (active) color.copy(alpha = 0.22f) else palette.pillUnselectedBg)
                         .border(
                             width = if (active) 1.dp else 0.75.dp,
-                            color = if (active) color else MelodicEqBorder,
+                            color = if (active) color else palette.border,
                             shape = CircleShape,
                         )
                         .clickable { onUpdate { it.copy(filterType = type) } }
@@ -646,7 +649,7 @@ private fun MelodicNodeDetailCard(
                 ) {
                     Text(
                         text = stringResource(filterTypeLabelRes(type)),
-                        color = if (active) Color.White else MelodicEqSecondary,
+                        color = if (active) palette.textPrimary else palette.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     )
@@ -707,6 +710,7 @@ private fun MelodicEqParamSlider(
     accent: Color,
     onValueChange: (Float) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -714,13 +718,13 @@ private fun MelodicEqParamSlider(
         ) {
             Text(
                 text = label,
-                color = MelodicEqSecondary,
+                color = palette.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = valueText,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -730,9 +734,9 @@ private fun MelodicEqParamSlider(
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = palette.textPrimary,
                 activeTrackColor = accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.14f),
             ),
         )
     }

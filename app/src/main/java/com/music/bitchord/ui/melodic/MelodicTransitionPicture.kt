@@ -132,6 +132,7 @@ internal fun MelodicTransitionModeCard(
 ) {
     val shape = RoundedCornerShape(24.dp)
     val stageShape = RoundedCornerShape(18.dp)
+    val palette = rememberMelodicSettingsPalette()
     val stageHeight = (44f + (132f - 44f) * opened.value).dp
     val selectedLabel = stringResource(R.string.transition_selected).uppercase()
 
@@ -139,10 +140,10 @@ internal fun MelodicTransitionModeCard(
         modifier = Modifier
             .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
-            .background(Color(0xFF1A1A1A))
+            .background(palette.cardBg)
             .border(
                 width = if (selected) 1.dp else 0.75.dp,
-                color = Color.White.copy(alpha = if (selected) 0.2f else 0.08f),
+                color = if (selected) palette.pillSelectedBorder else palette.border,
                 shape = shape,
             )
             .clickable(enabled = enabled && !selected, onClick = onSelect)
@@ -156,7 +157,7 @@ internal fun MelodicTransitionModeCard(
         ) {
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -166,7 +167,7 @@ internal fun MelodicTransitionModeCard(
             if (opened.value > 0.2f) {
                 Text(
                     text = selectedLabel,
-                    color = Color(0xFF8BE07A),
+                    color = if (palette.isLight) Color(0xFF1E8E3E) else Color(0xFF8BE07A),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,

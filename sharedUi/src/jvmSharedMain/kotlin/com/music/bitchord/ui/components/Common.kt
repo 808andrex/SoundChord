@@ -34,11 +34,13 @@ import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.PlaylistPlay
+import com.music.bitchord.data.settings.SwipeAction
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -339,6 +341,7 @@ fun SongRow(
 ) {
     SwipeToQueueBox(
         onSwipeToQueue = onSwipeToQueue,
+        song = song,
         modifier = modifier,
     ) {
         SongRowContent(
@@ -371,9 +374,13 @@ fun SongRow(
 fun SwipeToQueueBox(
     onSwipeToQueue: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    song: Song? = null,
     content: @Composable () -> Unit,
 ) {
-    if (onSwipeToQueue == null) {
+    val swipeRight by AppUi.host.swipeRightAction.collectAsStateWithLifecycle()
+    val swipeLeft by AppUi.host.swipeLeftAction.collectAsStateWithLifecycle()
+
+    if (onSwipeToQueue == null || (swipeRight == SwipeAction.NONE && swipeLeft == SwipeAction.NONE)) {
         content()
         return
     }
@@ -383,15 +390,28 @@ fun SwipeToQueueBox(
     var boxWidth by remember { mutableFloatStateOf(0f) }
 
     val currentOnSwipeToQueue by rememberUpdatedState(onSwipeToQueue)
+    val currentSwipeRight by rememberUpdatedState(swipeRight)
+    val currentSwipeLeft by rememberUpdatedState(swipeLeft)
+    val currentSong by rememberUpdatedState(song)
 
     val swipeState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled && currentOnSwipeToQueue != null) {
+            if (value != SwipeToDismissBoxValue.Settled) {
                 val offset = try { swipeStateHolder.value?.requireOffset() ?: 0f } catch (e: Exception) { 0f }
-                // Only queue if the physical drag reached half the box width, ignoring short accidental flings.
-                if (abs(offset) >= boxWidth * 0.45f) {
+                val action = when (value) {
+                    SwipeToDismissBoxValue.StartToEnd -> currentSwipeRight
+                    SwipeToDismissBoxValue.EndToStart -> currentSwipeLeft
+                    SwipeToDismissBoxValue.Settled -> SwipeAction.NONE
+                }
+                // Only trigger if the physical drag reached 45% of the box width, ignoring short accidental flings.
+                if (action != SwipeAction.NONE && abs(offset) >= boxWidth * 0.45f) {
                     haptics.play(Haptic.Select)
-                    currentOnSwipeToQueue?.invoke()
+                    val targetSong = currentSong
+                    if (targetSong != null) {
+                        AppUi.host.onSongSwipeAction(action, targetSong)
+                    } else if (action == SwipeAction.PLAY_NEXT || action == SwipeAction.ADD_TO_QUEUE) {
+                        currentOnSwipeToQueue?.invoke()
+                    }
                 }
             }
             false // never actually dismiss; snap back
@@ -400,10 +420,8 @@ fun SwipeToQueueBox(
     )
     swipeStateHolder.value = swipeState
 
-    // The row reveals "Queue" from the first pixel of the drag, but it only
-    // *commits* past 45% of the width — so without this the label is a promise
-    // the finger can't check. One light tick at the crossing is the whole point:
-    // let go now and it queues.
+    // The row reveals the action pill from the first pixel of the drag, but it only
+    // *commits* past 45% of the width — one light tick at the crossing confirms it.
     LaunchedEffect(swipeState, boxWidth) {
         if (boxWidth <= 0f) return@LaunchedEffect
         val armAt = boxWidth * 0.45f
@@ -416,9 +434,6 @@ fun SwipeToQueueBox(
                         armed = true
                         haptics.play(Haptic.Tick)
                     }
-                    // Silent, and with hysteresis: dragging back under the line
-                    // re-arms, but so does the spring-back after a successful
-                    // queue, and that must not buzz the same gesture twice.
                     armed && travelled < armAt * 0.8f -> armed = false
                 }
             }
@@ -426,8 +441,10 @@ fun SwipeToQueueBox(
 
     SwipeToDismissBox(
         state = swipeState,
+        enableDismissFromStartToEnd = swipeRight != SwipeAction.NONE,
+        enableDismissFromEndToStart = swipeLeft != SwipeAction.NONE,
         modifier = modifier.onSizeChanged { boxWidth = it.width.toFloat() },
-        backgroundContent = { QueueSwipeBackground(swipeState) },
+        backgroundContent = { QueueSwipeBackground(swipeState, swipeRight, swipeLeft) },
     ) {
         content()
     }
@@ -435,47 +452,74 @@ fun SwipeToQueueBox(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
-    val playNext by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
+private fun QueueSwipeBackground(
+    swipeState: SwipeToDismissBoxState,
+    swipeRight: SwipeAction,
+    swipeLeft: SwipeAction,
+) {
+    val offset = try { swipeState.requireOffset() } catch (e: Exception) { 0f }
+    val activeAction = if (offset >= 0f) swipeRight else swipeLeft
+    val actionColor = when (activeAction) {
+        SwipeAction.ADD_TO_LIBRARY -> Color(0xFFBF5AF2)
+        SwipeAction.PLAY_NEXT -> Color(0xFF0A84FF)
+        SwipeAction.ADD_TO_QUEUE -> Color(0xFF30D158)
+        SwipeAction.NONE -> MaterialTheme.colorScheme.primary
+    }
     Row(
         modifier = Modifier
             .fillMaxSize()
             .drawWithContent {
-                val offset = try { swipeState.requireOffset() } catch (e: Exception) { 0f }
-                if (offset > 0f) {
-                    clipRect(left = 0f, top = 0f, right = offset, bottom = size.height) {
+                val currentOffset = try { swipeState.requireOffset() } catch (e: Exception) { 0f }
+                if (currentOffset > 0f) {
+                    clipRect(left = 0f, top = 0f, right = currentOffset, bottom = size.height) {
                         this@drawWithContent.drawContent()
                     }
-                } else if (offset < 0f) {
-                    clipRect(left = size.width + offset, top = 0f, right = size.width, bottom = size.height) {
+                } else if (currentOffset < 0f) {
+                    clipRect(left = size.width + currentOffset, top = 0f, right = size.width, bottom = size.height) {
                         this@drawWithContent.drawContent()
                     }
                 }
             }
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+            .background(actionColor.copy(alpha = 0.22f))
             .padding(horizontal = PAGE_GUTTER),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        QueueSwipeLabel(playNext)
-        QueueSwipeLabel(playNext)
+        QueueSwipeLabel(swipeRight, actionColor)
+        QueueSwipeLabel(swipeLeft, actionColor)
     }
 }
 
 @Composable
-private fun QueueSwipeLabel(playNext: Boolean) {
+private fun QueueSwipeLabel(action: SwipeAction, tint: Color) {
+    if (action == SwipeAction.NONE) {
+        Spacer(Modifier.size(1.dp))
+        return
+    }
+    val icon = when (action) {
+        SwipeAction.ADD_TO_LIBRARY -> Icons.Rounded.Favorite
+        SwipeAction.PLAY_NEXT -> Icons.Rounded.PlaylistPlay
+        SwipeAction.ADD_TO_QUEUE -> Icons.Rounded.PlaylistAdd
+        SwipeAction.NONE -> Icons.Rounded.PlaylistAdd
+    }
+    val labelRes = when (action) {
+        SwipeAction.ADD_TO_LIBRARY -> Res.string.library
+        SwipeAction.PLAY_NEXT -> Res.string.play_next
+        SwipeAction.ADD_TO_QUEUE -> Res.string.queue
+        SwipeAction.NONE -> Res.string.queue
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            if (playNext) Icons.Rounded.PlaylistPlay else Icons.Rounded.PlaylistAdd,
+            icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = tint,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = stringResource(if (playNext) Res.string.play_next else Res.string.queue),
+            text = stringResource(labelRes),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = tint,
         )
     }
 }

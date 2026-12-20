@@ -2093,17 +2093,10 @@ internal fun AppNavigationHost(
                     onEditServer = actions.onEditingPartyServer,
                 )
             } else if (pageRoute == AppRoute.Equalizer) {
-                if (LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
-                    com.music.bitchord.ui.melodic.MelodicEqualizerScreen(
-                        onBack = { navigator.pop() },
-                        contentPadding = states.listPadding,
-                    )
-                } else {
-                    EqualizerScreen(
-                        contentPadding = states.listPadding,
-                        onOpenPresets = { navigator.push(AppRoute.EqualizerPresets) },
-                    )
-                }
+                com.music.bitchord.ui.melodic.MelodicEqualizerScreen(
+                    onBack = { navigator.pop() },
+                    contentPadding = states.listPadding,
+                )
             } else if (pageRoute == AppRoute.EqualizerPresets) {
                 EqualizerPresetPage(
                     onChosen = { navigator.pop() },

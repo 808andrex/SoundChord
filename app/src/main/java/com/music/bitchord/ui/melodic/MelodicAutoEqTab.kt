@@ -480,6 +480,7 @@ private fun SelectedAutoEqCard(
     onTune: ((AutoEqTuning) -> AutoEqTuning) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     MelodicEqCard(padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HeadphoneFormBadge(correction.form)
@@ -487,7 +488,7 @@ private fun SelectedAutoEqCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = correction.model,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -500,7 +501,7 @@ private fun SelectedAutoEqCard(
                 ).joinToString(" · ")
                 Text(
                     text = info,
-                    color = MelodicEqSecondary,
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -508,7 +509,7 @@ private fun SelectedAutoEqCard(
             }
             if (fitting) {
                 CircularProgressIndicator(
-                    color = Color.White,
+                    color = palette.textPrimary,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(18.dp),
                 )
@@ -525,7 +526,7 @@ private fun SelectedAutoEqCard(
         ) {
             Text(
                 text = stringResource(R.string.melodic_eq_apply_correction),
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -539,7 +540,7 @@ private fun SelectedAutoEqCard(
         Column(Modifier.graphicsLayer { alpha = if (canTune) 1f else 0.4f }) {
             Text(
                 text = stringResource(R.string.melodic_eq_filter_bands),
-                color = MelodicEqSecondary,
+                color = palette.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -563,7 +564,7 @@ private fun SelectedAutoEqCard(
             Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(R.string.melodic_eq_correct_up_to),
-                color = MelodicEqSecondary,
+                color = palette.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -613,7 +614,7 @@ private fun SelectedAutoEqCard(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(MelodicEqChipBg)
+                        .background(palette.pillUnselectedBg)
                         .clickable(enabled = canTune) { onTune { AutoEqTuning() } }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -621,13 +622,13 @@ private fun SelectedAutoEqCard(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = palette.textPrimary,
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.melodic_eq_use_autoeq_fit),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -637,7 +638,7 @@ private fun SelectedAutoEqCard(
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color(0xFF28282B))
+                    .background(palette.pillUnselectedBg)
                     .clickable(onClick = onRemove)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -666,13 +667,14 @@ private fun AutoEqChoiceChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) Color.White else MelodicEqChipBg)
+            .background(if (selected) palette.pillSelectedBg else palette.pillUnselectedBg)
             .border(
                 width = 0.75.dp,
-                color = if (selected) Color.White else MelodicEqBorder,
+                color = if (selected) palette.pillSelectedBorder else palette.border,
                 shape = CircleShape,
             )
             .clickable(onClick = onClick)
@@ -680,7 +682,11 @@ private fun AutoEqChoiceChip(
     ) {
         Text(
             text = label,
-            color = if (selected) Color.Black else MelodicEqSecondary,
+            color = if (selected) {
+                if (palette.isLight) Color.White else Color.Black
+            } else {
+                palette.textSecondary
+            },
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         )
@@ -696,6 +702,7 @@ private fun AutoEqSliderRow(
     enabled: Boolean,
     onValueChange: (Float) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -703,13 +710,13 @@ private fun AutoEqSliderRow(
         ) {
             Text(
                 text = label,
-                color = MelodicEqSecondary,
+                color = palette.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = valueText,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -720,9 +727,9 @@ private fun AutoEqSliderRow(
             valueRange = valueRange,
             enabled = enabled,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = palette.textPrimary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.14f),
             ),
         )
     }
@@ -741,6 +748,7 @@ private fun AutoEqDatabaseCard(
     onRefresh: () -> Unit,
     onSelectEntry: (AutoEqEntry) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     var expandedModel by remember { mutableStateOf<String?>(null) }
 
     MelodicEqCard(padding = 14.dp) {
@@ -751,14 +759,14 @@ private fun AutoEqDatabaseCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.melodic_eq_database),
-                    color = Color.White,
+                    color = palette.textPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 if (totalCount > 0) {
                     Text(
                         text = stringResource(R.string.melodic_eq_database_count, totalCount),
-                        color = MelodicEqSecondary,
+                        color = palette.textSecondary,
                         fontSize = 12.sp,
                     )
                 }
@@ -767,14 +775,14 @@ private fun AutoEqDatabaseCard(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(MelodicEqChipBg)
+                    .background(palette.iconCircleBg)
                     .clickable(enabled = !loading, onClick = onRefresh),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -788,15 +796,15 @@ private fun AutoEqDatabaseCard(
                 .fillMaxWidth()
                 .height(42.dp)
                 .clip(CircleShape)
-                .background(MelodicEqStageBg)
-                .border(0.75.dp, MelodicEqBorder, CircleShape)
+                .background(palette.searchBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = MelodicEqFaint,
+                tint = palette.textMuted,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -804,7 +812,7 @@ private fun AutoEqDatabaseCard(
                 if (query.isEmpty()) {
                     Text(
                         text = stringResource(R.string.melodic_eq_search_headphones),
-                        color = MelodicEqFaint,
+                        color = palette.textMuted,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -814,8 +822,8 @@ private fun AutoEqDatabaseCard(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = palette.textPrimary, fontSize = 13.sp),
+                    cursorBrush = SolidColor(palette.textPrimary),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -823,7 +831,7 @@ private fun AutoEqDatabaseCard(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
-                    tint = MelodicEqFaint,
+                    tint = palette.textMuted,
                     modifier = Modifier
                         .size(18.dp)
                         .clip(CircleShape)
@@ -842,7 +850,7 @@ private fun AutoEqDatabaseCard(
                         .height(160.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    ThreeDotsLoadingIndicator(color = Color.White)
+                    ThreeDotsLoadingIndicator(color = palette.textPrimary)
                 }
             }
             error != null && totalCount == 0 -> {
@@ -856,12 +864,12 @@ private fun AutoEqDatabaseCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.retry),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(MelodicEqChipBg)
+                            .background(palette.pillUnselectedBg)
                             .clickable(onClick = onRefresh)
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     )
@@ -912,7 +920,7 @@ private fun AutoEqDatabaseCard(
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = model.name,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = if (isSelectedModel) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
@@ -924,7 +932,7 @@ private fun AutoEqDatabaseCard(
                                     } else {
                                         stringResource(R.string.melodic_eq_measurements_count, model.entries.size)
                                     },
-                                    color = MelodicEqSecondary,
+                                    color = palette.textSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -933,7 +941,7 @@ private fun AutoEqDatabaseCard(
                             when {
                                 single && loadingPath == firstEntry.path -> {
                                     CircularProgressIndicator(
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -950,7 +958,7 @@ private fun AutoEqDatabaseCard(
                                     Icon(
                                         imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                         contentDescription = null,
-                                        tint = MelodicEqSecondary,
+                                        tint = palette.textSecondary,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -975,14 +983,14 @@ private fun AutoEqDatabaseCard(
                                     ) {
                                         Text(
                                             text = entry.sourceLabel,
-                                            color = if (entrySelected) Color.White else MelodicEqSecondary,
+                                            color = if (entrySelected) palette.textPrimary else palette.textSecondary,
                                             fontSize = 13.sp,
                                             fontWeight = if (entrySelected) FontWeight.SemiBold else FontWeight.Normal,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (loadingPath == entry.path) {
                                             CircularProgressIndicator(
-                                                color = Color.White,
+                                                color = palette.textPrimary,
                                                 strokeWidth = 2.dp,
                                                 modifier = Modifier.size(14.dp),
                                             )
@@ -1000,7 +1008,7 @@ private fun AutoEqDatabaseCard(
                         }
 
                         HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.05f),
+                            color = palette.border,
                             thickness = 0.5.dp,
                         )
                     }
@@ -1012,23 +1020,24 @@ private fun AutoEqDatabaseCard(
 
 @Composable
 private fun HeadphoneFormBadge(form: HeadphoneForm) {
+    val palette = rememberMelodicSettingsPalette()
     Box(
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(MelodicEqChipBg),
+            .background(palette.iconCircleBg),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Rounded.Headphones,
             contentDescription = null,
-            tint = Color.White,
+            tint = palette.textPrimary,
             modifier = Modifier.size(18.dp),
         )
         if (form != HeadphoneForm.OverEar) {
             Text(
                 text = if (form == HeadphoneForm.InEar) "IEM" else "BUD",
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 7.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier

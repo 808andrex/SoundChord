@@ -122,10 +122,12 @@ fun MelodicEqualizerScreen(
         AppSettings.parametricAutoHeadroomDb(combined)
     }
 
+    val palette = rememberMelodicSettingsPalette()
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MelodicEqBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -140,15 +142,15 @@ fun MelodicEqualizerScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(MelodicEqChipBg)
-                .border(0.75.dp, MelodicEqBorder, CircleShape)
+                .background(palette.cardBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -157,7 +159,7 @@ fun MelodicEqualizerScreen(
 
         Text(
             text = stringResource(R.string.equalizer),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
@@ -188,13 +190,13 @@ fun MelodicEqualizerScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.equalizer),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = eqStatusSubtitle(eq, userPresets),
-                        color = MelodicEqSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -366,14 +368,14 @@ fun MelodicEqualizerScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.melodic_eq_preamp),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = (if (eq.preamp > 0.05) "+" else "") + String.format(Locale.ROOT, "%.1f dB", eq.preamp),
-                        color = MelodicEqSecondary,
+                        color = palette.textSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -386,9 +388,9 @@ fun MelodicEqualizerScreen(
                     },
                     valueRange = -12f..6f,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
+                        thumbColor = palette.textPrimary,
                         activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+                        inactiveTrackColor = palette.textPrimary.copy(alpha = 0.14f),
                     ),
                 )
                 Spacer(Modifier.height(6.dp))
@@ -403,7 +405,7 @@ fun MelodicEqualizerScreen(
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.melodic_eq_auto_preamp),
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -421,7 +423,7 @@ fun MelodicEqualizerScreen(
                             } else {
                                 stringResource(R.string.melodic_eq_status_off)
                             },
-                            color = MelodicEqSecondary,
+                            color = palette.textSecondary,
                             fontSize = 12.sp,
                         )
                     }
@@ -490,12 +492,13 @@ private fun MelodicEqSegmentedTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .background(MelodicEqCardBg)
-            .border(0.75.dp, MelodicEqBorder, CircleShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, CircleShape)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -505,14 +508,14 @@ private fun MelodicEqSegmentedTabs(
                 modifier = Modifier
                     .weight(1f)
                     .clip(CircleShape)
-                    .background(if (selected) Color(0xFF2D2D32) else Color.Transparent)
+                    .background(if (selected) palette.pillSelectedBg else Color.Transparent)
                     .clickable { onSelect(idx) }
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    color = if (selected) Color.White else MelodicEqSecondary,
+                    color = if (selected) palette.textPrimary else palette.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
@@ -624,13 +627,14 @@ private fun MelodicPresetChip(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) Color.White else MelodicEqChipBg)
+            .background(if (selected) palette.segmentThumb else palette.rowBg)
             .border(
                 width = 0.75.dp,
-                color = if (selected) Color.White else MelodicEqBorder,
+                color = if (selected) palette.pillSelectedBorder else palette.border,
                 shape = CircleShape,
             )
             .combinedClickable(
@@ -645,13 +649,13 @@ private fun MelodicPresetChip(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(if (selected) Color.Black else Color.White),
+                    .background(if (selected) palette.segmentThumbText else palette.textPrimary),
             )
             Spacer(Modifier.width(6.dp))
         }
         Text(
             text = label,
-            color = if (selected) Color.Black else MelodicEqSecondary,
+            color = if (selected) palette.segmentThumbText else palette.textSecondary,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
@@ -702,13 +706,14 @@ internal fun MelodicEqCard(
     padding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MelodicEqCardBg)
-            .border(0.75.dp, MelodicEqBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .padding(padding),
         content = content,
     )
@@ -716,9 +721,10 @@ internal fun MelodicEqCard(
 
 @Composable
 private fun MelodicEqSectionHeader(title: String) {
+    val palette = rememberMelodicSettingsPalette()
     Text(
         text = title.uppercase(Locale.ROOT),
-        color = MelodicEqSecondary,
+        color = palette.textSecondary,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.8.sp,
@@ -735,12 +741,13 @@ private fun MelodicPresetNameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     var name by remember { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF18181B),
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
+        containerColor = palette.cardBg,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textPrimary,
         title = {
             Text(text = title, fontWeight = FontWeight.Bold)
         },
@@ -758,7 +765,7 @@ private fun MelodicPresetNameDialog(
                 enabled = name.isNotBlank(),
                 onClick = { onConfirm(name.trim()) },
             ) {
-                Text(confirmLabel, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(confirmLabel, color = palette.textPrimary, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -769,7 +776,7 @@ private fun MelodicPresetNameDialog(
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel), color = MelodicEqSecondary)
+                    Text(stringResource(R.string.cancel), color = palette.textSecondary)
                 }
             }
         },

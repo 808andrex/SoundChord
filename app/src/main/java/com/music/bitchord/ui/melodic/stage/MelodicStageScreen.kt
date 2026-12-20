@@ -71,6 +71,7 @@ import com.music.bitchord.playback.audio.stage.StageSource
 import com.music.bitchord.playback.audio.stage.StageSpeakers
 import com.music.bitchord.playback.audio.stage.StageWalls
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -94,6 +95,7 @@ fun MelodicStageScreen(
     val stageState = AppSettings.stageSettings.collectAsStateWithLifecycle()
     val stage = stageState.value
     val activeOutput by StageLiveState.activeOutput.collectAsStateWithLifecycle()
+    val palette = rememberMelodicSettingsPalette()
     var selected by rememberSaveable { mutableStateOf<Int?>(stage.objects.firstOrNull()?.id) }
     var showAddSheet by remember { mutableStateOf(false) }
 
@@ -106,7 +108,7 @@ fun MelodicStageScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(StageBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -120,15 +122,15 @@ fun MelodicStageScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(StageChipBg)
-                .border(0.75.dp, StageBorder, CircleShape)
+                .background(palette.iconCircleBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -137,7 +139,7 @@ fun MelodicStageScreen(
 
         Text(
             text = stringResource(R.string.stage_card_title),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
@@ -194,8 +196,8 @@ fun MelodicStageScreen(
         ModalBottomSheet(
             onDismissRequest = { showAddSheet = false },
             sheetState = sheetState,
-            containerColor = Color(0xFF141416),
-            contentColor = Color.White,
+            containerColor = palette.cardBg,
+            contentColor = palette.textPrimary,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             StageAddPicker(
@@ -215,6 +217,7 @@ private fun StageControlsCard(
     selected: Int?,
     onSelect: (Int?) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     StageCardContainer {
         Row(
             modifier = Modifier
@@ -225,7 +228,7 @@ private fun StageControlsCard(
         ) {
             Text(
                 text = stringResource(R.string.stage_card_title),
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -271,9 +274,10 @@ private fun SourceChips(
                 onClick = { onSelect(id) },
             )
         }
+        val palette = rememberMelodicSettingsPalette()
         StageSourceChip(
             label = stringResource(R.string.stage_you),
-            dotColor = Color.White,
+            dotColor = palette.textPrimary,
             selected = selected == ListenerKey,
             onClick = { onSelect(ListenerKey) },
         )
@@ -287,13 +291,15 @@ private fun StageSourceChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val bg by animateColorAsState(if (selected) Color.White else StageChipBg, tween(180), label = "chipBg")
-    val fg by animateColorAsState(if (selected) Color.Black else Color.White, tween(180), label = "chipFg")
+    val palette = rememberMelodicSettingsPalette()
+    val selectedFg = if (palette.isLight) Color.White else Color.Black
+    val bg by animateColorAsState(if (selected) palette.pillSelectedBg else palette.pillUnselectedBg, tween(180), label = "chipBg")
+    val fg by animateColorAsState(if (selected) selectedFg else palette.textPrimary, tween(180), label = "chipFg")
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .border(1.dp, if (selected) Color.White else StageBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, if (selected) palette.pillSelectedBorder else palette.border, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -303,7 +309,7 @@ private fun StageSourceChip(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(if (selected && dotColor == Color.White) Color.Black else dotColor),
+                .background(if (selected && dotColor == palette.textPrimary) selectedFg else dotColor),
         )
         Text(
             text = label,
@@ -376,6 +382,7 @@ private fun ListenerControls(stage: StageSettings) {
 
 @Composable
 private fun PresetsCard(stage: StageSettings) {
+    val palette = rememberMelodicSettingsPalette()
     StageCardContainer {
         StageSectionLabel(stringResource(R.string.stage_presets))
         Spacer(Modifier.height(10.dp))
@@ -390,14 +397,14 @@ private fun PresetsCard(stage: StageSettings) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else StageChipBg)
-                        .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else StageBorder, RoundedCornerShape(14.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else palette.pillUnselectedBg)
+                        .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else palette.border, RoundedCornerShape(14.dp))
                         .clickable { AppSettings.updateStage { StagePresets.apply(it, preset) } }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Text(
                         text = stringResource(preset.name),
-                        color = if (selected) Color.White else StageSecondary,
+                        color = if (selected) palette.textPrimary else palette.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     )
@@ -448,12 +455,13 @@ private fun RoomCard(stage: StageSettings) {
 
 @Composable
 private fun OutputCard(stage: StageSettings, output: StageOutput) {
+    val palette = rememberMelodicSettingsPalette()
     val chosen = stage.outputKinds[output.key]
     val speaker = chosen ?: output.guessedSpeaker
 
     StageCardContainer {
-        Text(stringResource(R.string.stage_output), fontSize = 12.sp, color = StageSecondary)
-        Text(outputName(output), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Color.White)
+        Text(stringResource(R.string.stage_output), fontSize = 12.sp, color = palette.textSecondary)
+        Text(outputName(output), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = palette.textPrimary)
         Spacer(Modifier.height(10.dp))
         StageSegmented(
             options = listOf(stringResource(R.string.stage_kind_headphones), stringResource(R.string.stage_kind_speaker)),
@@ -493,6 +501,7 @@ private fun OutputCard(stage: StageSettings, output: StageOutput) {
 
 @Composable
 private fun StageAddPicker(stage: StageSettings, onPick: (StageSource) -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val counts = StageSource.entries.associateWith { s -> stage.objects.count { it.source == s } }
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -504,7 +513,7 @@ private fun StageAddPicker(stage: StageSettings, onPick: (StageSource) -> Unit) 
     ) {
         Text(
             text = stringResource(R.string.stage_add_title),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 4.dp),
@@ -517,8 +526,8 @@ private fun StageAddPicker(stage: StageSettings, onPick: (StageSource) -> Unit) 
                     .fillMaxWidth()
                     .alpha(if (full) 0.45f else 1f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(StageCardBg)
-                    .border(0.75.dp, StageBorder, RoundedCornerShape(18.dp))
+                    .background(palette.rowBg)
+                    .border(0.75.dp, palette.border, RoundedCornerShape(18.dp))
                     .clickable(enabled = !full) { onPick(source) }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -531,11 +540,11 @@ private fun StageAddPicker(stage: StageSettings, onPick: (StageSource) -> Unit) 
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(sourceName(source)), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(sourceName(source)), color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = if (full) stringResource(R.string.stage_add_full, StageNative.Copies)
                         else stringResource(R.string.stage_add_count, count, StageNative.Copies),
-                        color = StageSecondary,
+                        color = palette.textSecondary,
                         fontSize = 12.sp,
                     )
                 }
@@ -546,8 +555,10 @@ private fun StageAddPicker(stage: StageSettings, onPick: (StageSource) -> Unit) 
 
 @Composable
 private fun StagePill(label: String, on: Boolean, onClick: () -> Unit) {
-    val background by animateColorAsState(if (on) Color.White else StageChipBg, tween(180), label = "pillBg")
-    val foreground by animateColorAsState(if (on) Color.Black else Color.White, tween(180), label = "pillFg")
+    val palette = rememberMelodicSettingsPalette()
+    val selectedFg = if (palette.isLight) Color.White else Color.Black
+    val background by animateColorAsState(if (on) palette.pillSelectedBg else palette.pillUnselectedBg, tween(180), label = "pillBg")
+    val foreground by animateColorAsState(if (on) selectedFg else palette.textPrimary, tween(180), label = "pillFg")
     Box(
         modifier = Modifier
             .height(34.dp)
@@ -563,13 +574,14 @@ private fun StagePill(label: String, on: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun StageCardContainer(content: @Composable ColumnScope.() -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(StageCardBg)
-            .border(0.75.dp, StageBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .padding(16.dp),
         content = content,
     )
@@ -577,13 +589,14 @@ private fun StageCardContainer(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun StagePanelContainer(content: @Composable ColumnScope.() -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(StagePanelBg)
-            .border(0.75.dp, StageBorder, shape)
+            .background(palette.rowBg)
+            .border(0.75.dp, palette.border, shape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         content = content,
@@ -592,9 +605,10 @@ private fun StagePanelContainer(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun StageSectionLabel(text: String) {
+    val palette = rememberMelodicSettingsPalette()
     Text(
         text = text,
-        color = StageSecondary,
+        color = palette.textSecondary,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
     )
@@ -606,12 +620,13 @@ private fun StageSegmented(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(StagePanelBg)
-            .border(0.75.dp, StageBorder, RoundedCornerShape(14.dp))
+            .background(palette.segmentTrack)
+            .border(0.75.dp, palette.border, RoundedCornerShape(14.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -621,14 +636,14 @@ private fun StageSegmented(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) Color.White else Color.Transparent)
+                    .background(if (selected) palette.segmentThumb else Color.Transparent)
                     .clickable { onSelect(index) }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    color = if (selected) Color.Black else StageSecondary,
+                    color = if (selected) palette.segmentThumbText else palette.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
@@ -647,19 +662,20 @@ private fun StageSliderRow(
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            Text(valueLabel, color = StageSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(valueLabel, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = palette.textPrimary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.16f),
             ),
         )
     }
@@ -667,11 +683,12 @@ private fun StageSliderRow(
 
 @Composable
 private fun StageFootnote(text: String) {
+    val palette = rememberMelodicSettingsPalette()
     Text(
         text = text,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = StageSecondary,
+        color = palette.textSecondary,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
     )
 }

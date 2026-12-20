@@ -227,6 +227,8 @@ internal fun Modifier.miniPlayerGestures(
     val currentOnPrevious by rememberUpdatedState(onPrevious)
     val currentLocked by rememberUpdatedState(locked)
     val currentOnBlocked by rememberUpdatedState(onBlocked)
+    val dragToOpen by com.music.bitchord.data.settings.AppSettings.playerDragToOpen.collectAsStateWithLifecycle()
+    val currentDragToOpen by rememberUpdatedState(dragToOpen)
     val scope = rememberCoroutineScope()
     // Read at draw only, in the layer below: a pull moves the bar without
     // recomposing it.
@@ -254,7 +256,7 @@ internal fun Modifier.miniPlayerGestures(
                 // with no player to pull: left as they always were, a drag that
                 // ends inside the bar still counts as its tap.
                 if (!vertical && abs(moved.x) < abs(moved.y)) return@awaitEachGesture
-                if (vertical && currentPull == null) return@awaitEachGesture
+                if (vertical && (!currentDragToOpen || currentPull == null)) return@awaitEachGesture
                 change.consume()
                 start = change
             }

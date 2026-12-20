@@ -8,14 +8,26 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.canvas.AppleArtistArtRepository
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.SwipeAction
 import com.music.bitchord.download.Downloads
 
 /** The shared pages' settings and downloads, answered from the phone's own stores. */
 object AndroidAppUiHost : AppUiHost {
     override val swipeToPlayNext = AppSettings.swipeToPlayNext
+    override val swipeRightAction = AppSettings.swipeRightAction
+    override val swipeLeftAction = AppSettings.swipeLeftAction
+    override val playerSwipeDownAnywhereToDismiss = AppSettings.playerSwipeDownAnywhereToDismiss
     override val pinnedPlaylists = AppSettings.pinnedPlaylists
     override val librarySort = AppSettings.librarySort
+
+    @Volatile
+    var swipeActionHandler: ((SwipeAction, Song) -> Unit)? = null
+
+    override fun onSongSwipeAction(action: SwipeAction, song: Song) {
+        swipeActionHandler?.invoke(action, song)
+    }
 
     @Composable
     override fun downloadedIds(): Set<String> {

@@ -14,7 +14,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.positionChange
+import kotlin.math.abs
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +76,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.data.settings.AppSettings
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -320,6 +326,9 @@ fun MelodicMiniPlayer(
     val latestOnNext by rememberUpdatedState(onNext)
     val latestOnPrevious by rememberUpdatedState(onPrevious)
     val latestOnBlocked by rememberUpdatedState(onBlockedControl)
+    val latestOnExpand by rememberUpdatedState(onExpand)
+    val dragToOpen by AppSettings.playerDragToOpen.collectAsStateWithLifecycle()
+    val dragOpenThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
 
     val fontFamily = MaterialTheme.typography.bodyLarge.fontFamily
     val cardShape = remember { RoundedCornerShape(MELODIC_MINI_CARD_CORNER) }
@@ -332,20 +341,55 @@ fun MelodicMiniPlayer(
             modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(cardShape).background(artworkTint)
                 .border(1.dp, MELODIC_MINI_PLAYER_BORDER, cardShape)
                 .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
-                .pointerInput(swipeThresholdPx) {
-                    var totalDragX = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { totalDragX = 0f },
-                        onDragCancel = { totalDragX = 0f },
-                        onHorizontalDrag = { _, dragAmount -> totalDragX += dragAmount },
-                        onDragEnd = {
-                            when {
-                                totalDragX <= -swipeThresholdPx -> if (latestControlsLocked) latestOnBlocked() else { haptics.play(Haptic.SkipNext); latestOnNext() }
-                                totalDragX >= swipeThresholdPx -> if (latestControlsLocked) latestOnBlocked() else { haptics.play(Haptic.SkipPrevious); latestOnPrevious() }
+                .pointerInput(swipeThresholdPx, dragOpenThresholdPx, dragToOpen) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val touchSlop = viewConfiguration.touchSlop
+                        var mode = 0 // 1 = horizontal, 2 = vertical
+                        var totalX = 0f
+                        var totalY = 0f
+
+                        while (mode == 0) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                            if (!change.pressed || change.isConsumed) return@awaitEachGesture
+                            val moved = change.position - down.position
+                            if (moved.getDistance() < touchSlop) continue
+                            if (dragToOpen && moved.y < 0f && abs(moved.x) < -moved.y * 0.8f) {
+                                mode = 2
+                                totalY = moved.y
+                                change.consume()
+                            } else if (abs(moved.x) > abs(moved.y)) {
+                                mode = 1
+                                totalX = moved.x
+                                change.consume()
+                            } else {
+                                return@awaitEachGesture
                             }
-                            totalDragX = 0f
-                        },
-                    )
+                        }
+
+                        if (mode == 1) {
+                            val finished = drag(down.id) { change ->
+                                totalX += change.positionChange().x
+                                change.consume()
+                            }
+                            if (finished) {
+                                when {
+                                    totalX <= -swipeThresholdPx -> if (latestControlsLocked) latestOnBlocked() else { haptics.play(Haptic.SkipNext); latestOnNext() }
+                                    totalX >= swipeThresholdPx -> if (latestControlsLocked) latestOnBlocked() else { haptics.play(Haptic.SkipPrevious); latestOnPrevious() }
+                                }
+                            }
+                        } else if (mode == 2) {
+                            val finished = drag(down.id) { change ->
+                                totalY += change.positionChange().y
+                                change.consume()
+                            }
+                            if (finished && totalY <= -dragOpenThresholdPx) {
+                                haptics.play(Haptic.Expand)
+                                latestOnExpand()
+                            }
+                        }
+                    }
                 }
                 .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onExpand, onLongClick = {
                     isExpanded = !isExpanded

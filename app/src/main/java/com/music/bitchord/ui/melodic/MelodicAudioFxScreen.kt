@@ -130,10 +130,12 @@ fun MelodicAudioFxScreen(
         }
     }
 
+    val palette = rememberMelodicSettingsPalette()
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(FxBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -148,15 +150,15 @@ fun MelodicAudioFxScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(FxChipBg)
-                .border(0.75.dp, FxBorder, CircleShape)
+                .background(palette.cardBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -165,7 +167,7 @@ fun MelodicAudioFxScreen(
 
         Text(
             text = stringResource(R.string.melodic_sound_engine_effects),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
@@ -741,14 +743,15 @@ private fun FxCard(
     padding: androidx.compose.ui.unit.Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
-            .background(FxCardBg)
-            .border(0.75.dp, FxBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .padding(padding),
         content = content,
     )
@@ -756,13 +759,14 @@ private fun FxCard(
 
 @Composable
 private fun FxPanel(content: @Composable ColumnScope.() -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(FxPanelBg)
-            .border(0.5.dp, FxBorder, shape)
+            .background(palette.rowBg)
+            .border(0.5.dp, palette.border, shape)
             .padding(12.dp),
         content = content,
     )
@@ -776,6 +780,7 @@ private fun FxToggleRow(
     subtitle: String? = null,
     enabled: Boolean = true,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -786,7 +791,7 @@ private fun FxToggleRow(
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -794,7 +799,7 @@ private fun FxToggleRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = FxSecondary,
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                 )
             }
@@ -816,17 +821,18 @@ private fun FxSliderRow(
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
-                color = FxSecondary,
+                color = palette.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = valueText,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -836,9 +842,9 @@ private fun FxSliderRow(
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = palette.textPrimary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.14f),
             ),
         )
     }
@@ -850,17 +856,18 @@ private fun FxChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) Color.White else FxChipBg)
-            .border(0.75.dp, if (selected) Color.White else FxBorder, CircleShape)
+            .background(if (selected) palette.segmentThumb else palette.rowBg)
+            .border(0.75.dp, if (selected) palette.pillSelectedBorder else palette.border, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
         Text(
             text = label,
-            color = if (selected) Color.Black else FxSecondary,
+            color = if (selected) palette.segmentThumbText else palette.textSecondary,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         )
@@ -869,18 +876,19 @@ private fun FxChip(
 
 @Composable
 private fun FxStepButton(label: String, onClick: () -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     Box(
         modifier = Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .background(FxChipBg)
-            .border(0.5.dp, FxBorder, CircleShape)
+            .background(palette.rowBg)
+            .border(0.5.dp, palette.border, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -889,19 +897,20 @@ private fun FxStepButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun FxDiagnosticPill(label: String, value: String) {
+    val palette = rememberMelodicSettingsPalette()
     Column {
         Text(
             text = label.uppercase(Locale.ROOT),
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.8.sp,
-            color = FxSecondary.copy(alpha = 0.7f),
+            color = palette.textMuted,
         )
         Text(
             text = value,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = palette.textPrimary,
         )
     }
 }

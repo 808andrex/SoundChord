@@ -162,6 +162,8 @@ enum class ThemeMode(val label: String) {
  */
 enum class AppFont { DEFAULT, LEGACY }
 
+enum class BlurQuality { LOW, HIGH }
+
 /** Global interface accent, with separate foreground contrast for each theme. */
 enum class AccentColor(
     val lightColor: Long,
@@ -641,6 +643,18 @@ object AppSettings {
     /** Swiping a song row plays it next instead of adding it to the end of the queue. */
     val swipeToPlayNext = MutableStateFlow(false)
 
+    /** Action triggered when swiping a song row to the right. */
+    val swipeRightAction = MutableStateFlow(SwipeAction.ADD_TO_LIBRARY)
+
+    /** Action triggered when swiping a song row to the left. */
+    val swipeLeftAction = MutableStateFlow(SwipeAction.ADD_TO_QUEUE)
+
+    /** Allows swiping down anywhere on the expanded player to dismiss it. */
+    val playerSwipeDownAnywhereToDismiss = MutableStateFlow(true)
+
+    /** Allows dragging up on the mini-player bar to open the expanded player. */
+    val playerDragToOpen = MutableStateFlow(false)
+
     /** Once a song has been suggested or played this session, AutoPlay won't offer it again. */
     val dontRepeatSuggestions = MutableStateFlow(false)
 
@@ -702,7 +716,19 @@ object AppSettings {
     val glassPerformance = MutableStateFlow(false)
 
     /** Derived compatibility flow kept for Liquid Glass bridge until Ticket #106. */
-    val progressiveBlur = MutableStateFlow(false)
+    val progressiveBlur = MutableStateFlow(true)
+
+    /** Master toggle for Liquid Glass backdrop blur. */
+    val blurEnabled = MutableStateFlow(true)
+
+    /** Sampling resolution quality for Liquid Glass backdrop blur. */
+    val blurQuality = MutableStateFlow(BlurQuality.HIGH)
+
+    /** Blur radius intensity in px (10f..50f, default 25f) for Liquid Glass surfaces. */
+    val blurStrengthPx = MutableStateFlow(25f)
+
+    /** Enables blur on secondary Liquid Glass elements and overlays. */
+    val elementBlur = MutableStateFlow(true)
 
     /** Blurs unfocused lyric lines, keeping the active line sharp. */
     val lyricsBlur = MutableStateFlow(true)
@@ -1200,11 +1226,45 @@ object AppSettings {
         }.getOrDefault(AccentColor.DEFAULT)
         visualTheme.value = parseVisualTheme(prefs.getString(KEY_VISUAL_THEME, null))
         syncVisualThemeFlags(visualTheme.value)
+        blurEnabled.value = prefs.getBoolean(KEY_BLUR_ENABLED, true)
+        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, true)
+        blurQuality.value = runCatching {
+            BlurQuality.valueOf(prefs.getString(KEY_BLUR_QUALITY, null).orEmpty())
+        }.getOrDefault(BlurQuality.HIGH)
+        blurStrengthPx.value = prefs.getFloat(KEY_BLUR_STRENGTH_PX, 25f).coerceIn(10f, 50f)
+        elementBlur.value = prefs.getBoolean(KEY_ELEMENT_BLUR, true)
+        swipeRightAction.value = runCatching {
+            SwipeAction.valueOf(prefs.getString(KEY_SWIPE_RIGHT_ACTION, null).orEmpty())
+        }.getOrDefault(SwipeAction.ADD_TO_LIBRARY)
+        swipeLeftAction.value = runCatching {
+            SwipeAction.valueOf(prefs.getString(KEY_SWIPE_LEFT_ACTION, null).orEmpty())
+        }.getOrElse {
+            if (prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)) SwipeAction.PLAY_NEXT else SwipeAction.ADD_TO_QUEUE
+        }
+        playerSwipeDownAnywhereToDismiss.value = prefs.getBoolean(KEY_PLAYER_SWIPE_DOWN_ANYWHERE, true)
+        playerDragToOpen.value = prefs.getBoolean(KEY_PLAYER_DRAG_TO_OPEN, false)
         liquidGlassClarity.value = runCatching {
             LiquidGlassClarity.valueOf(prefs.getString(KEY_LIQUID_GLASS_CLARITY, null).orEmpty())
         }.getOrDefault(LiquidGlassClarity.BALANCED)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)
+        blurEnabled.value = prefs.getBoolean(KEY_BLUR_ENABLED, true)
+        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, true)
+        blurQuality.value = runCatching {
+            BlurQuality.valueOf(prefs.getString(KEY_BLUR_QUALITY, null).orEmpty())
+        }.getOrDefault(BlurQuality.HIGH)
+        blurStrengthPx.value = prefs.getFloat(KEY_BLUR_STRENGTH_PX, 25f).coerceIn(10f, 50f)
+        elementBlur.value = prefs.getBoolean(KEY_ELEMENT_BLUR, true)
+        swipeRightAction.value = runCatching {
+            SwipeAction.valueOf(prefs.getString(KEY_SWIPE_RIGHT_ACTION, null).orEmpty())
+        }.getOrDefault(SwipeAction.ADD_TO_LIBRARY)
+        swipeLeftAction.value = runCatching {
+            SwipeAction.valueOf(prefs.getString(KEY_SWIPE_LEFT_ACTION, null).orEmpty())
+        }.getOrElse {
+            if (prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)) SwipeAction.PLAY_NEXT else SwipeAction.ADD_TO_QUEUE
+        }
+        playerSwipeDownAnywhereToDismiss.value = prefs.getBoolean(KEY_PLAYER_SWIPE_DOWN_ANYWHERE, true)
+        playerDragToOpen.value = prefs.getBoolean(KEY_PLAYER_DRAG_TO_OPEN, false)
     }
 
     /**
@@ -1421,6 +1481,23 @@ object AppSettings {
             LiquidGlassClarity.valueOf(prefs.getString(KEY_LIQUID_GLASS_CLARITY, null).orEmpty())
         }.getOrDefault(LiquidGlassClarity.BALANCED)
         syncVisualThemeFlags(visualTheme.value)
+        blurEnabled.value = prefs.getBoolean(KEY_BLUR_ENABLED, true)
+        progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, true)
+        blurQuality.value = runCatching {
+            BlurQuality.valueOf(prefs.getString(KEY_BLUR_QUALITY, null).orEmpty())
+        }.getOrDefault(BlurQuality.HIGH)
+        blurStrengthPx.value = prefs.getFloat(KEY_BLUR_STRENGTH_PX, 25f).coerceIn(10f, 50f)
+        elementBlur.value = prefs.getBoolean(KEY_ELEMENT_BLUR, true)
+        swipeRightAction.value = runCatching {
+            SwipeAction.valueOf(prefs.getString(KEY_SWIPE_RIGHT_ACTION, null).orEmpty())
+        }.getOrDefault(SwipeAction.ADD_TO_LIBRARY)
+        swipeLeftAction.value = runCatching {
+            SwipeAction.valueOf(prefs.getString(KEY_SWIPE_LEFT_ACTION, null).orEmpty())
+        }.getOrElse {
+            if (prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)) SwipeAction.PLAY_NEXT else SwipeAction.ADD_TO_QUEUE
+        }
+        playerSwipeDownAnywhereToDismiss.value = prefs.getBoolean(KEY_PLAYER_SWIPE_DOWN_ANYWHERE, true)
+        playerDragToOpen.value = prefs.getBoolean(KEY_PLAYER_DRAG_TO_OPEN, false)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
@@ -2146,6 +2223,31 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SWIPE_TO_PLAY_NEXT, value).apply()
     }
 
+    fun setSwipeRightAction(action: SwipeAction) {
+        swipeRightAction.value = action
+        prefs.edit().putString(KEY_SWIPE_RIGHT_ACTION, action.name).apply()
+    }
+
+    fun setSwipeLeftAction(action: SwipeAction) {
+        swipeLeftAction.value = action
+        val playNext = action == SwipeAction.PLAY_NEXT
+        swipeToPlayNext.value = playNext
+        prefs.edit()
+            .putString(KEY_SWIPE_LEFT_ACTION, action.name)
+            .putBoolean(KEY_SWIPE_TO_PLAY_NEXT, playNext)
+            .apply()
+    }
+
+    fun setPlayerSwipeDownAnywhereToDismiss(value: Boolean) {
+        playerSwipeDownAnywhereToDismiss.value = value
+        prefs.edit().putBoolean(KEY_PLAYER_SWIPE_DOWN_ANYWHERE, value).apply()
+    }
+
+    fun setPlayerDragToOpen(value: Boolean) {
+        playerDragToOpen.value = value
+        prefs.edit().putBoolean(KEY_PLAYER_DRAG_TO_OPEN, value).apply()
+    }
+
     fun setDontRepeatSuggestions(value: Boolean) {
         dontRepeatSuggestions.value = value
         prefs.edit().putBoolean(KEY_DONT_REPEAT_SUGGESTIONS, value).apply()
@@ -2225,7 +2327,6 @@ object AppSettings {
         reduceDynamicBlur.value = !glass
         disableBlendEffects.value = false
         glassPerformance.value = false
-        progressiveBlur.value = false
     }
 
     fun setVisualTheme(theme: AppVisualTheme) {
@@ -2244,6 +2345,32 @@ object AppSettings {
     fun setLiquidGlassClarity(clarity: LiquidGlassClarity) {
         liquidGlassClarity.value = clarity
         prefs.edit().putString(KEY_LIQUID_GLASS_CLARITY, clarity.name).apply()
+    }
+
+    fun setBlurEnabled(value: Boolean) {
+        blurEnabled.value = value
+        prefs.edit().putBoolean(KEY_BLUR_ENABLED, value).apply()
+    }
+
+    fun setProgressiveBlur(value: Boolean) {
+        progressiveBlur.value = value
+        prefs.edit().putBoolean(KEY_PROGRESSIVE_BLUR, value).apply()
+    }
+
+    fun setBlurQuality(value: BlurQuality) {
+        blurQuality.value = value
+        prefs.edit().putString(KEY_BLUR_QUALITY, value.name).apply()
+    }
+
+    fun setBlurStrengthPx(value: Float) {
+        val clamped = value.coerceIn(10f, 50f)
+        blurStrengthPx.value = clamped
+        prefs.edit().putFloat(KEY_BLUR_STRENGTH_PX, clamped).apply()
+    }
+
+    fun setElementBlur(value: Boolean) {
+        elementBlur.value = value
+        prefs.edit().putBoolean(KEY_ELEMENT_BLUR, value).apply()
     }
 
     fun setHighPerformanceMode(value: Boolean) {
@@ -3169,6 +3296,15 @@ object AppSettings {
     private const val KEY_VISUAL_THEME = "app_visual_theme"
     private const val KEY_LIQUID_GLASS_CLARITY = "liquid_glass_clarity"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
+    private const val KEY_BLUR_ENABLED = "blur_enabled"
+    private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
+    private const val KEY_BLUR_QUALITY = "blur_quality"
+    private const val KEY_BLUR_STRENGTH_PX = "blur_strength_px"
+    private const val KEY_ELEMENT_BLUR = "element_blur"
+    private const val KEY_SWIPE_RIGHT_ACTION = "swipe_right_action"
+    private const val KEY_SWIPE_LEFT_ACTION = "swipe_left_action"
+    private const val KEY_PLAYER_SWIPE_DOWN_ANYWHERE = "player_swipe_down_anywhere"
+    private const val KEY_PLAYER_DRAG_TO_OPEN = "player_drag_to_open"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"

@@ -86,6 +86,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import com.music.bitchord.data.model.LibraryState
+import com.music.bitchord.ui.components.SwipeToQueueBox
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -1085,13 +1086,21 @@ fun DetailScreen(
                     contentType = { _, _ -> "melodic_playlist_track" },
                 ) { position, entry ->
                     val song = entry.value
-                    MelodicPlaylistTrackRow(
+                    SwipeToQueueBox(
+                        onSwipeToQueue = { latestOnSongSwipe(song) },
                         song = song,
-                        onClick = { latestOnSongClick(latestQueue, position) },
-                        onLongClick = { latestOnSongLongPress(song) },
-                        downloadState = melodicDownloadActive,
-                        downloadedSongs = melodicDownloadedSongs,
-                    )
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(Modifier.fillMaxWidth().background(MELODIC_PLAYLIST_BLACK)) {
+                            MelodicPlaylistTrackRow(
+                                song = song,
+                                onClick = { latestOnSongClick(latestQueue, position) },
+                                onLongClick = { latestOnSongLongPress(song) },
+                                downloadState = melodicDownloadActive,
+                                downloadedSongs = melodicDownloadedSongs,
+                            )
+                        }
+                    }
                 }
             }
 

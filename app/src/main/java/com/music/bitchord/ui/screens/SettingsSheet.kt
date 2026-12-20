@@ -600,6 +600,16 @@ fun SettingsScreen(
     if (section == SettingsCategory.MELODIC_PERSONALIZATION) {
         com.music.bitchord.ui.melodic.MelodicPersonalizationScreen(
             onBack = onBack,
+            onOpenGestures = { onOpenSection(SettingsCategory.MELODIC_GESTURES) },
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_GESTURES) {
+        com.music.bitchord.ui.melodic.MelodicGesturesScreen(
+            onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -4060,6 +4070,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MELODIC_DAC_OUTPUT(R.string.melodic_sound_engine_dac),
     MELODIC_PLAYBACK(R.string.playback),
     MELODIC_PERSONALIZATION(R.string.melodic_settings_personalization),
+    MELODIC_GESTURES(R.string.melodic_gestures_title),
     ;
 
     val icon: ImageVector
@@ -4089,6 +4100,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MELODIC_DAC_OUTPUT -> SfIcons.Usb
             MELODIC_PLAYBACK -> SfIcons.PlayCircle
             MELODIC_PERSONALIZATION -> SfIcons.Appearance
+            MELODIC_GESTURES -> SfIcons.Appearance
         }
 }
 

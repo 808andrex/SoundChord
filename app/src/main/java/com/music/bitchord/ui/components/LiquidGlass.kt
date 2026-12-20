@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.BlurQuality
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
@@ -163,7 +164,9 @@ fun Modifier.lightweightLiquidGlass(
             .background(visualConfig.tintedControlSurface, shape)
             .border(TINTED_BORDER_WIDTH, visualConfig.tintedControlBorder, shape)
     }
-    val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
+    val blurEnabled by AppSettings.blurEnabled.collectAsStateWithLifecycle()
+    val elementBlur by AppSettings.elementBlur.collectAsStateWithLifecycle()
+    val useGlass = LocalLiquidGlassEnabled.current && blurEnabled && elementBlur && isGlassSupported()
     val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
     } else {
@@ -265,19 +268,27 @@ fun Modifier.liquidGlass(
     }
     if (!isGlassSupported()) return this
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    if (reduceDynamicBlur) {
+    val blurEnabled by AppSettings.blurEnabled.collectAsStateWithLifecycle()
+    if (reduceDynamicBlur || !blurEnabled) {
         return background(MaterialTheme.colorScheme.surface, shape)
             .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
     }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    val blurQuality by AppSettings.blurQuality.collectAsStateWithLifecycle()
+    val blurStrengthPx by AppSettings.blurStrengthPx.collectAsStateWithLifecycle()
     val clarity = visualConfig.glassClarity
     val backdrop = source ?: LocalAppBackdrop.current
     val exportedBackdrop = if (source == null) LocalGlassExport.current else null
     val density = LocalDensity.current
-    val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else clarity.resolutionScale
+    val resolutionScale = when {
+        glassPerformance -> FROST_RESOLUTION_SCALE
+        blurQuality == BlurQuality.LOW -> minOf(clarity.resolutionScale, 0.45f)
+        else -> clarity.resolutionScale
+    }
     val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
     val blurFactor = blurScaleOverride ?: if (glassPerformance) 1f else clarity.blurScale
-    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale * blurFactor
+    val strengthScale = (blurStrengthPx / 25f).coerceIn(0.4f, 2f)
+    val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale * blurFactor * strengthScale
     val edgeBoost = edgeDepth.coerceAtLeast(1f)
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } *
         resolutionScale * edgeBoost * refractionWidthScale
@@ -388,7 +399,8 @@ fun Modifier.zenithGlassBarSurface(shape: CornerBasedShape): Modifier {
             .border(0.5.dp, visualConfig.solidBarBorder, shape)
     }
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    if (reduceDynamicBlur || !isGlassSupported()) {
+    val blurEnabled by AppSettings.blurEnabled.collectAsStateWithLifecycle()
+    if (reduceDynamicBlur || !blurEnabled || !isGlassSupported()) {
         return background(MaterialTheme.colorScheme.surface, shape)
             .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
     }

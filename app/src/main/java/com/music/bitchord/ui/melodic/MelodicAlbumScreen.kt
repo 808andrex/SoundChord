@@ -98,6 +98,7 @@ import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.LiquidGlassDialog
 import com.music.bitchord.ui.components.LiquidGlassDialogButton
 import com.music.bitchord.ui.components.LiquidGlassDialogDivider
+import com.music.bitchord.ui.components.SwipeToQueueBox
 import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.theme.rememberArtworkPalette
@@ -684,15 +685,23 @@ fun MelodicAlbumScreen(
                     key = { idx, song -> "melodic-album-track-$idx-${song.videoId}" },
                 ) { index, song ->
                     val isCurrent = song.videoId == currentSong?.videoId
-                    MelodicAlbumTrackRow(
-                        trackNumber = index + 1,
+                    SwipeToQueueBox(
+                        onSwipeToQueue = {},
                         song = song,
-                        isCurrent = isCurrent,
-                        onClick = { onSongClick(songs, index) },
-                        onMoreClick = { onSongLongPress(song) },
-                        downloadState = downloadActive,
-                        downloadedSongs = downloadedSongs,
-                    )
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(Modifier.fillMaxWidth().background(MelodicAlbumBackground)) {
+                            MelodicAlbumTrackRow(
+                                trackNumber = index + 1,
+                                song = song,
+                                isCurrent = isCurrent,
+                                onClick = { onSongClick(songs, index) },
+                                onMoreClick = { onSongLongPress(song) },
+                                downloadState = downloadActive,
+                                downloadedSongs = downloadedSongs,
+                            )
+                        }
+                    }
                     if (index < songs.lastIndex) {
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 48.dp, end = 20.dp),

@@ -42,14 +42,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,6 +87,9 @@ import com.music.bitchord.R
 import com.music.bitchord.data.settings.AccentColor
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.BlurQuality
+import com.music.bitchord.data.settings.ThemeMode
+import kotlin.math.roundToInt
 import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.components.isGlassSupported
 import com.music.bitchord.ui.theme.AppVisualTheme
@@ -107,15 +116,17 @@ private val IconTileRingPicked = Color.White.copy(alpha = 0.9f)
 @Composable
 fun MelodicPersonalizationScreen(
     onBack: () -> Unit,
+    onOpenGestures: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val visualTheme by AppSettings.visualTheme.collectAsStateWithLifecycle()
+    val palette = rememberMelodicSettingsPalette()
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(PersonalizationBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -128,15 +139,15 @@ fun MelodicPersonalizationScreen(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(PersonalizationCardBg)
-                    .border(1.dp, PersonalizationBorder, CircleShape)
+                    .background(palette.cardBg)
+                    .border(1.dp, palette.border, CircleShape)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     contentDescription = stringResource(R.string.back),
-                    tint = Color.White,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -150,7 +161,7 @@ fun MelodicPersonalizationScreen(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp,
                 ),
-                color = Color.White,
+                color = palette.textPrimary,
             )
 
             Spacer(Modifier.height(22.dp))
@@ -168,6 +179,31 @@ fun MelodicPersonalizationScreen(
             Spacer(Modifier.height(14.dp))
 
             MelodicVisualStyleCard()
+
+            AnimatedVisibility(
+                visible = visualTheme == AppVisualTheme.LIQUID_GLASS,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                        visibilityThreshold = IntSize.VisibilityThreshold,
+                    ),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(tween(200)),
+                exit = shrinkVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                        visibilityThreshold = IntSize.VisibilityThreshold,
+                    ),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(tween(150)),
+            ) {
+                Column {
+                    Spacer(Modifier.height(14.dp))
+                    MelodicThemeModeCard()
+                }
+            }
 
             Spacer(Modifier.height(14.dp))
 
@@ -202,6 +238,37 @@ fun MelodicPersonalizationScreen(
         Spacer(Modifier.height(18.dp))
 
         MelodicPlayerStylesPager()
+
+        AnimatedVisibility(
+            visible = visualTheme == AppVisualTheme.LIQUID_GLASS,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(150)),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(18.dp))
+                MelodicBlurSection()
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            MelodicGesturesEntryCard(onClick = onOpenGestures)
+        }
     }
 }
 
@@ -213,6 +280,7 @@ private fun MelodicIconsCard() {
     var picked by remember { mutableStateOf(AppIcon.current(context)) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
 
     fun pick(icon: AppIcon) {
         if (icon == picked) return
@@ -233,8 +301,8 @@ private fun MelodicIconsCard() {
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(PersonalizationCardBg)
-            .border(0.75.dp, PersonalizationBorder, cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
             .padding(top = 18.dp, bottom = 20.dp),
     ) {
         MelodicPickedIconHeader(
@@ -269,7 +337,7 @@ private fun MelodicIconsCard() {
                     text = stringResource(R.string.melodic_personalization_icons_caption),
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
-                    color = Color.White.copy(alpha = 0.45f),
+                    color = palette.textMuted,
                     modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp),
                 )
             }
@@ -289,6 +357,7 @@ private fun MelodicPickedIconHeader(
         label = "melodicIconsChevron",
     )
     val interaction = remember { MutableInteractionSource() }
+    val palette = rememberMelodicSettingsPalette()
 
     Column(
         modifier = Modifier
@@ -304,7 +373,7 @@ private fun MelodicPickedIconHeader(
             text = stringResource(R.string.melodic_personalization_icons),
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White.copy(alpha = 0.9f),
+            color = palette.textPrimary.copy(alpha = 0.9f),
         )
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,7 +384,7 @@ private fun MelodicPickedIconHeader(
                     text = stringResource(icon.labelRes),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -324,7 +393,7 @@ private fun MelodicPickedIconHeader(
                 Text(
                     text = stringResource(R.string.app_name),
                     fontSize = 13.sp,
-                    color = Color.White.copy(alpha = 0.5f),
+                    color = palette.textSecondary,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -334,7 +403,7 @@ private fun MelodicPickedIconHeader(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(palette.pillSelectedBg),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
@@ -342,7 +411,7 @@ private fun MelodicPickedIconHeader(
                         if (expanded) R.string.melodic_personalization_icons_show_less
                         else R.string.melodic_personalization_icons_show_all,
                     ),
-                    tint = Color.White.copy(alpha = 0.8f),
+                    tint = palette.textPrimary.copy(alpha = 0.8f),
                     modifier = Modifier
                         .size(22.dp)
                         .graphicsLayer { rotationZ = chevronRotation },
@@ -358,6 +427,7 @@ private fun MelodicIconTile(
     picked: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -370,7 +440,7 @@ private fun MelodicIconTile(
             text = stringResource(icon.labelRes),
             fontSize = 12.sp,
             fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
-            color = Color.White.copy(alpha = if (picked) 0.95f else 0.6f),
+            color = palette.textPrimary.copy(alpha = if (picked) 0.95f else 0.6f),
             maxLines = 1,
             softWrap = false,
         )
@@ -383,8 +453,9 @@ private fun MelodicIconPreview(
     picked: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val ringColor by animateColorAsState(
-        targetValue = if (picked) IconTileRingPicked else IconTileRing,
+        targetValue = if (picked) palette.pillSelectedBorder else palette.border,
         animationSpec = tween(220),
         label = "melodicIconRing",
     )
@@ -415,6 +486,7 @@ private fun MelodicFontCard() {
     val selectedFont by AppSettings.appFont.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
     val fontFamily = if (selectedFont == AppFont.LEGACY) SFProDisplayLegacy else SFProDisplay
     val fontTitle = stringResource(
         if (selectedFont == AppFont.LEGACY) R.string.font_legacy else R.string.font_default,
@@ -427,15 +499,15 @@ private fun MelodicFontCard() {
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(PersonalizationCardBg)
-            .border(0.75.dp, PersonalizationBorder, cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
         Text(
             text = stringResource(R.string.font),
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White.copy(alpha = 0.9f),
+            color = palette.textPrimary.copy(alpha = 0.9f),
             maxLines = 1,
             softWrap = false,
         )
@@ -458,7 +530,7 @@ private fun MelodicFontCard() {
                         fontSize = 48.sp,
                         lineHeight = 52.sp,
                         letterSpacing = (-0.04).em,
-                        color = Color.White,
+                        color = palette.textPrimary,
                     ),
                     maxLines = 1,
                     softWrap = false,
@@ -472,7 +544,7 @@ private fun MelodicFontCard() {
                     text = fontTitle,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -481,7 +553,7 @@ private fun MelodicFontCard() {
                 Text(
                     text = fontSubtitle,
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.5f),
+                    color = palette.textSecondary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -494,12 +566,12 @@ private fun MelodicFontCard() {
                     AppFont.entries.forEach { option ->
                         val active = option == selectedFont
                         val pillBg by animateColorAsState(
-                            targetValue = if (active) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
+                            targetValue = if (active) palette.pillSelectedBg else palette.pillUnselectedBg,
                             animationSpec = tween(180),
                             label = "fontPillBg",
                         )
                         val pillBorder by animateColorAsState(
-                            targetValue = if (active) IconTileRingPicked else PersonalizationBorder,
+                            targetValue = if (active) palette.pillSelectedBorder else palette.border,
                             animationSpec = tween(180),
                             label = "fontPillBorder",
                         )
@@ -524,7 +596,7 @@ private fun MelodicFontCard() {
                                 text = label,
                                 fontSize = 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = Color.White.copy(alpha = if (active) 1f else 0.68f),
+                                color = palette.textPrimary.copy(alpha = if (active) 1f else 0.68f),
                                 maxLines = 1,
                                 softWrap = false,
                             )
@@ -548,14 +620,16 @@ private fun MelodicAccentColorCard() {
     )
     val interaction = remember { MutableInteractionSource() }
     val cardShape = RoundedCornerShape(24.dp)
-    val activeTint = Color(accentColor.darkColor)
+    val palette = rememberMelodicSettingsPalette()
+    val activeTint = Color(if (palette.isLight) accentColor.lightColor else accentColor.darkColor)
+    val activeOnTint = Color(if (palette.isLight) accentColor.onLightColor else accentColor.onDarkColor)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(PersonalizationCardBg)
-            .border(0.75.dp, PersonalizationBorder, cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
             .padding(top = 18.dp, bottom = 18.dp),
     ) {
         // Collapsed header row (Mochy-style)
@@ -574,7 +648,7 @@ private fun MelodicAccentColorCard() {
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .border(1.5.dp, IconTileRingPicked, CircleShape)
+                    .border(1.5.dp, palette.pillSelectedBorder, CircleShape)
                     .padding(3.dp)
                     .background(activeTint, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -582,7 +656,7 @@ private fun MelodicAccentColorCard() {
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    tint = Color(accentColor.onDarkColor),
+                    tint = activeOnTint,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -592,7 +666,7 @@ private fun MelodicAccentColorCard() {
                     text = stringResource(R.string.accent_color),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -601,7 +675,7 @@ private fun MelodicAccentColorCard() {
                 Text(
                     text = accentColor.melodicLabel(),
                     fontSize = 13.sp,
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = palette.textSecondary,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -612,12 +686,12 @@ private fun MelodicAccentColorCard() {
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(palette.pillSelectedBg),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.8f),
+                    tint = palette.textPrimary.copy(alpha = 0.8f),
                     modifier = Modifier
                         .size(22.dp)
                         .graphicsLayer { rotationZ = chevronRotation },
@@ -657,7 +731,8 @@ private fun MelodicAccentColorCard() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         line.forEach { accent ->
-                            val tint = Color(accent.darkColor)
+                            val tint = Color(if (palette.isLight) accent.lightColor else accent.darkColor)
+                            val onTint = Color(if (palette.isLight) accent.onLightColor else accent.onDarkColor)
                             val selected = accent == accentColor
                             Box(
                                 modifier = Modifier
@@ -678,7 +753,7 @@ private fun MelodicAccentColorCard() {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = accent.melodicLabel(),
-                                        tint = Color(accent.onDarkColor),
+                                        tint = onTint,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -701,20 +776,21 @@ private fun MelodicVisualStyleCard() {
     val liquidGlassSupported = isGlassSupported()
     val haptic = LocalHapticFeedback.current
     val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(PersonalizationCardBg)
-            .border(0.75.dp, PersonalizationBorder, cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
             .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
         Text(
             text = stringResource(R.string.settings_group_visual_style),
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White.copy(alpha = 0.9f),
+            color = palette.textPrimary.copy(alpha = 0.9f),
             maxLines = 1,
             softWrap = false,
         )
@@ -780,7 +856,7 @@ private fun MelodicVisualStyleCard() {
                     text = stringResource(R.string.melodic_personalization_liquid_clarity),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = palette.textSecondary,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -804,13 +880,14 @@ private fun MelodicVisualThemeThumbnailCard(
     modifier: Modifier = Modifier,
 ) {
     val cardShape = RoundedCornerShape(18.dp)
+    val palette = rememberMelodicSettingsPalette()
     val border by animateColorAsState(
-        targetValue = if (selected) IconTileRingPicked else PersonalizationBorder,
+        targetValue = if (selected) palette.pillSelectedBorder else palette.border,
         animationSpec = tween(180),
         label = "visualThemeCardBorder",
     )
     val containerBg by animateColorAsState(
-        targetValue = if (selected) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.03f),
+        targetValue = if (selected) palette.pillSelectedBg else palette.pillUnselectedBg,
         animationSpec = tween(180),
         label = "visualThemeCardBg",
     )
@@ -949,7 +1026,7 @@ private fun MelodicVisualThemeThumbnailCard(
             text = title,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = Color.White.copy(alpha = if (selected) 1f else 0.7f),
+            color = palette.textPrimary.copy(alpha = if (selected) 1f else 0.7f),
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -961,13 +1038,14 @@ private fun MelodicVisualThemeThumbnailCard(
 private fun MelodicReduceMotionCard() {
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(PersonalizationCardBg)
-            .border(0.75.dp, PersonalizationBorder, cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
             .clickable { AppSettings.setReduceAnimation(!reduceAnimation) }
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -977,7 +1055,7 @@ private fun MelodicReduceMotionCard() {
                 text = stringResource(R.string.visual_theme_reduce_motion),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = palette.textPrimary,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -987,7 +1065,7 @@ private fun MelodicReduceMotionCard() {
                 text = stringResource(R.string.visual_theme_reduce_motion_subtitle),
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
-                color = Color.White.copy(alpha = 0.52f),
+                color = palette.textSecondary,
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -1003,6 +1081,7 @@ private fun MelodicLiquidClarityRow(
     selected: LiquidGlassClarity,
     onSelect: (LiquidGlassClarity) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val options = listOf(
         LiquidGlassClarity.CRYSTAL to stringResource(R.string.liquid_glass_clarity_crystal),
         LiquidGlassClarity.BALANCED to stringResource(R.string.liquid_glass_clarity_balanced),
@@ -1015,12 +1094,12 @@ private fun MelodicLiquidClarityRow(
         options.forEach { (clarity, label) ->
             val active = clarity == selected
             val bg by animateColorAsState(
-                targetValue = if (active) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
+                targetValue = if (active) palette.pillSelectedBg else palette.pillUnselectedBg,
                 animationSpec = tween(160),
                 label = "clarityChipBg",
             )
             val border by animateColorAsState(
-                targetValue = if (active) IconTileRingPicked else PersonalizationBorder,
+                targetValue = if (active) palette.pillSelectedBorder else palette.border,
                 animationSpec = tween(160),
                 label = "clarityChipBorder",
             )
@@ -1038,7 +1117,7 @@ private fun MelodicLiquidClarityRow(
                     text = label,
                     fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = Color.White.copy(alpha = if (active) 1f else 0.68f),
+                    color = palette.textPrimary.copy(alpha = if (active) 1f else 0.68f),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
@@ -1167,10 +1246,11 @@ private fun <T> MelodicStylePagerSection(
                 preview(option)
             }
         }
+        val captionPalette = rememberMelodicSettingsPalette()
         Text(
             text = stringResource(R.string.melodic_personalization_swipe_caption),
             fontSize = 12.sp,
-            color = Color.White.copy(alpha = 0.45f),
+            color = captionPalette.textMuted,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
@@ -1187,8 +1267,9 @@ private fun MelodicStyleCarouselCard(
     preview: @Composable BoxScope.() -> Unit,
 ) {
     val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
     val border by animateColorAsState(
-        targetValue = if (highlighted) IconTileRingPicked else PersonalizationBorder,
+        targetValue = if (highlighted) palette.pillSelectedBorder else palette.border,
         animationSpec = tween(220),
         label = "melodicStyleCardBorder",
     )
@@ -1199,7 +1280,7 @@ private fun MelodicStyleCarouselCard(
             .fillMaxWidth()
             .height(186.dp)
             .clip(cardShape)
-            .background(PersonalizationCardBg)
+            .background(palette.cardBg)
             .border(if (highlighted) 1.5.dp else 0.75.dp, border, cardShape)
             .clickable(
                 interactionSource = interaction,
@@ -1227,7 +1308,7 @@ private fun MelodicStyleCarouselCard(
             fontSize = 14.sp,
             lineHeight = 18.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White.copy(alpha = 0.9f),
+            color = palette.textPrimary.copy(alpha = 0.9f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -1242,7 +1323,7 @@ private fun MelodicStyleCarouselCard(
             lineHeight = 34.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.5).sp,
-            color = Color.White,
+            color = palette.textPrimary,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -1465,5 +1546,570 @@ private fun BoxScope.MelodicPlayerStylePreview(flow: Boolean) {
                 )
             }
         }
+    }
+}
+
+private const val MinBlurStrengthPx = 10f
+private const val MaxBlurStrengthPx = 50f
+
+@Composable
+private fun MelodicBlurSection() {
+    val blurEnabled by AppSettings.blurEnabled.collectAsStateWithLifecycle()
+    val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
+    val blurQuality by AppSettings.blurQuality.collectAsStateWithLifecycle()
+    val blurStrengthPx by AppSettings.blurStrengthPx.collectAsStateWithLifecycle()
+    val elementBlur by AppSettings.elementBlur.collectAsStateWithLifecycle()
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        MelodicBlurCard(
+            blurEnabled = blurEnabled,
+            onBlurEnabledChange = AppSettings::setBlurEnabled,
+            progressiveBlur = progressiveBlur,
+            onProgressiveBlurChange = AppSettings::setProgressiveBlur,
+            blurQuality = blurQuality,
+            onBlurQualityChange = AppSettings::setBlurQuality,
+            blurStrengthPx = blurStrengthPx,
+        )
+
+        AnimatedVisibility(
+            visible = blurEnabled,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(150)),
+        ) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                MelodicBlurStrengthCard(
+                    strengthPx = blurStrengthPx,
+                    onStrengthChange = AppSettings::setBlurStrengthPx,
+                )
+                Spacer(Modifier.height(12.dp))
+                MelodicElementBlurCard(
+                    checked = elementBlur,
+                    onCheckedChange = AppSettings::setElementBlur,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicBlurCard(
+    blurEnabled: Boolean,
+    onBlurEnabledChange: (Boolean) -> Unit,
+    progressiveBlur: Boolean,
+    onProgressiveBlurChange: (Boolean) -> Unit,
+    blurQuality: BlurQuality,
+    onBlurQualityChange: (BlurQuality) -> Unit,
+    blurStrengthPx: Float,
+) {
+    val cardShape = RoundedCornerShape(24.dp)
+    val pillShape = RoundedCornerShape(14.dp)
+    val palette = rememberMelodicSettingsPalette()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onBlurEnabledChange(!blurEnabled) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.melodic_personalization_blur),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f),
+            )
+            IosSwitch(
+                checked = blurEnabled,
+                onCheckedChange = onBlurEnabledChange,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = blurEnabled,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(150)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Left column: Progressive blur + Blur quality
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(pillShape)
+                            .background(palette.rowBg)
+                            .clickable { onProgressiveBlurChange(!progressiveBlur) }
+                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.melodic_personalization_progressive_blur),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier.size(width = 36.dp, height = 22.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IosSwitch(
+                                checked = progressiveBlur,
+                                onCheckedChange = onProgressiveBlurChange,
+                                modifier = Modifier.scale(0.72f),
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(pillShape)
+                            .background(palette.rowBg)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.melodic_personalization_blur_quality),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        MelodicMiniSegmented(
+                            options = listOf(
+                                stringResource(R.string.melodic_personalization_blur_low),
+                                stringResource(R.string.melodic_personalization_blur_high),
+                            ),
+                            selectedIndex = if (blurQuality == BlurQuality.LOW) 0 else 1,
+                            onSelect = { index ->
+                                onBlurQualityChange(if (index == 0) BlurQuality.LOW else BlurQuality.HIGH)
+                            },
+                        )
+                    }
+                }
+
+                // Right column: minimalist visual preview
+                MelodicBlurPreview(
+                    progressive = progressiveBlur,
+                    strengthPx = blurStrengthPx,
+                    modifier = Modifier
+                        .width(104.dp)
+                        .height(118.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicBlurPreview(
+    progressive: Boolean,
+    strengthPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val previewShape = RoundedCornerShape(16.dp)
+    val intensity = ((strengthPx - MinBlurStrengthPx) / (MaxBlurStrengthPx - MinBlurStrengthPx))
+        .coerceIn(0f, 1f)
+    val frostAlpha = 0.14f + intensity * 0.24f
+
+    Box(
+        modifier = modifier
+            .clip(previewShape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF4A4E59),
+                        Color(0xFF292B32),
+                        Color(0xFF141518),
+                    ),
+                ),
+            )
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), previewShape),
+    ) {
+        // Frosted top overlay reacting to progressive + strength
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (progressive) 68.dp else 118.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = if (progressive) {
+                            listOf(
+                                Color.White.copy(alpha = frostAlpha),
+                                Color.White.copy(alpha = frostAlpha * 0.35f),
+                                Color.Transparent,
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = frostAlpha),
+                                Color.White.copy(alpha = frostAlpha),
+                            )
+                        },
+                    ),
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.75f)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.55f)),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.82f)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.42f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.54f)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.25f)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicBlurStrengthCard(
+    strengthPx: Float,
+    onStrengthChange: (Float) -> Unit,
+) {
+    val cardShape = RoundedCornerShape(24.dp)
+    val haptic = LocalHapticFeedback.current
+    var lastTick by remember { mutableIntStateOf((strengthPx / 5f).roundToInt()) }
+    val palette = rememberMelodicSettingsPalette()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.melodic_personalization_blur_strength),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${strengthPx.roundToInt()}px",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textSecondary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
+        Slider(
+            value = strengthPx.coerceIn(MinBlurStrengthPx, MaxBlurStrengthPx),
+            onValueChange = { next ->
+                val tick = (next / 5f).roundToInt()
+                if (tick != lastTick) {
+                    lastTick = tick
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                onStrengthChange(next)
+            },
+            valueRange = MinBlurStrengthPx..MaxBlurStrengthPx,
+            colors = SliderDefaults.colors(
+                thumbColor = palette.textPrimary,
+                activeTrackColor = palette.textPrimary,
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.2f),
+            ),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "${MinBlurStrengthPx.roundToInt()}px",
+                fontSize = 11.sp,
+                color = palette.textMuted,
+            )
+            Text(
+                text = "${MaxBlurStrengthPx.roundToInt()}px",
+                fontSize = 11.sp,
+                color = palette.textMuted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MelodicElementBlurCard(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.melodic_personalization_element_blur),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.melodic_personalization_element_blur_subtitle),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = palette.textSecondary,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        IosSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}
+
+@Composable
+private fun MelodicMiniSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val count = options.size.coerceAtLeast(1)
+    val trackShape = RoundedCornerShape(10.dp)
+    val thumbShape = RoundedCornerShape(8.dp)
+    val palette = rememberMelodicSettingsPalette()
+    val slide by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+        label = "melodicMiniSegment",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(26.dp)
+            .clip(trackShape)
+            .background(palette.segmentTrack)
+            .padding(2.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(1f / count)
+                .height(22.dp)
+                .graphicsLayer { translationX = slide * size.width }
+                .clip(thumbShape)
+                .background(palette.segmentThumb),
+        )
+        Row(modifier = Modifier.fillMaxSize()) {
+            options.forEachIndexed { index, label ->
+                val textColor by animateColorAsState(
+                    targetValue = if (index == selectedIndex) palette.segmentThumbText else palette.textPrimary,
+                    animationSpec = tween(160),
+                    label = "melodicMiniSegmentText",
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(22.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(index) },
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textColor,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicGesturesEntryCard(onClick: () -> Unit) {
+    val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Swipe,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = stringResource(R.string.melodic_personalization_gestures),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.textSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun MelodicThemeModeCard() {
+    val themeMode by AppSettings.themeMode.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
+    val options = listOf(
+        stringResource(R.string.system),
+        stringResource(R.string.light),
+        stringResource(R.string.dark),
+    )
+    val selectedIndex = when (themeMode) {
+        ThemeMode.SYSTEM -> 0
+        ThemeMode.LIGHT -> 1
+        ThemeMode.DARK -> 2
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.theme),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary.copy(alpha = 0.9f),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Spacer(Modifier.height(12.dp))
+        MelodicMiniSegmented(
+            options = options,
+            selectedIndex = selectedIndex,
+            onSelect = { index ->
+                val next = ThemeMode.entries[index]
+                if (next != themeMode) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    AppSettings.setThemeMode(next)
+                }
+            },
+        )
     }
 }

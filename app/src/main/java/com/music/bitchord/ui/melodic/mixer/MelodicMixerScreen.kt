@@ -81,6 +81,7 @@ import com.music.bitchord.playback.audio.mixer.MixerNative
 import com.music.bitchord.playback.audio.mixer.MixerState
 import com.music.bitchord.playback.audio.mixer.MixerStore
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -115,6 +116,7 @@ fun MelodicMixerScreen(
     val presets by MixerStore.presets.collectAsStateWithLifecycle()
     val builtins by MixerStore.builtins.collectAsStateWithLifecycle()
     val meters = rememberMixerMeters(active = state.enabled)
+    val palette = rememberMelodicSettingsPalette()
 
     var selectedBusId by rememberSaveable { mutableIntStateOf(state.buses.firstOrNull()?.id ?: MixerNative.Master) }
     val activeBus = state.bus(selectedBusId) ?: state.buses.firstOrNull() ?: state.master
@@ -127,7 +129,7 @@ fun MelodicMixerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MixerBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -141,15 +143,15 @@ fun MelodicMixerScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(MixerChipBg)
-                .border(0.75.dp, MixerBorder, CircleShape)
+                .background(palette.iconCircleBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -158,7 +160,7 @@ fun MelodicMixerScreen(
 
         Text(
             text = stringResource(R.string.mixer_card_title),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
@@ -177,13 +179,13 @@ fun MelodicMixerScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.mixer_switch),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = stringResource(if (state.enabled) R.string.melodic_status_active else R.string.melodic_status_off),
-                        color = MixerSecondary,
+                        color = palette.textSecondary,
                         fontSize = 12.sp,
                     )
                 }
@@ -199,10 +201,10 @@ fun MelodicMixerScreen(
         // Mix presets card
         MixerCardBox {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.mixer_mixes), color = MixerSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.mixer_mixes), color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(
                     text = stringResource(R.string.mixer_reset_mix),
-                    color = MixerSecondary,
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -237,8 +239,8 @@ fun MelodicMixerScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else MixerChipBg)
-                                .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MixerBorder, RoundedCornerShape(14.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else palette.pillUnselectedBg)
+                                .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else palette.border, RoundedCornerShape(14.dp))
                                 .clickable { MixerStore.loadMix(preset.id) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -246,14 +248,14 @@ fun MelodicMixerScreen(
                         ) {
                             Text(
                                 text = preset.name,
-                                color = if (selected) Color.White else MixerSecondary,
+                                color = if (selected) palette.textPrimary else palette.textSecondary,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Delete,
                                 contentDescription = stringResource(R.string.delete),
-                                tint = MixerSecondary,
+                                tint = palette.textSecondary,
                                 modifier = Modifier
                                     .size(14.dp)
                                     .clickable { MixerStore.deleteMix(preset.id) },
@@ -269,7 +271,7 @@ fun MelodicMixerScreen(
         // Buses & live meters
         MixerCardBox(enabled = state.enabled) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.mixer_buses), color = MixerSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.mixer_buses), color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (state.buses.size < MixerNative.MaxBuses) {
                     Row(
                         modifier = Modifier
@@ -326,8 +328,8 @@ fun MelodicMixerScreen(
         ModalBottomSheet(
             onDismissRequest = { showAddEffect = false },
             sheetState = sheetState,
-            containerColor = MixerPanelBg,
-            contentColor = Color.White,
+            containerColor = palette.cardBg,
+            contentColor = palette.textPrimary,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             AddEffectSheet(
@@ -344,9 +346,9 @@ fun MelodicMixerScreen(
     if (showSaveDialog) {
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
-            containerColor = MixerCardBg,
-            titleContentColor = Color.White,
-            textContentColor = Color.White,
+            containerColor = palette.cardBg,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textPrimary,
             title = { Text(stringResource(R.string.mixer_save_mix)) },
             text = {
                 OutlinedTextField(
@@ -383,14 +385,15 @@ private fun BusStripTile(
     enabled: Boolean,
     onSelect: () -> Unit,
 ) {
-    val color = busColor(bus)
+    val palette = rememberMelodicSettingsPalette()
+    val color = if (bus.isMaster && palette.isLight) palette.textPrimary else busColor(bus)
     val label = busLabel(bus)
-    val borderColor by animateColorAsState(if (selected) color else MixerBorder, tween(160), label = "busBorder")
+    val borderColor by animateColorAsState(if (selected) color else palette.border, tween(160), label = "busBorder")
     Column(
         modifier = Modifier
             .width(82.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) color.copy(alpha = 0.14f) else MixerPanelBg)
+            .background(if (selected) color.copy(alpha = 0.14f) else palette.rowBg)
             .border(1.dp, borderColor, RoundedCornerShape(18.dp))
             .clickable(enabled = enabled, onClick = onSelect)
             .padding(10.dp),
@@ -399,7 +402,7 @@ private fun BusStripTile(
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -417,7 +420,7 @@ private fun BusStripTile(
             val w = (size.width - 4.dp.toPx()) / 2f
             val r = CornerRadius(w / 2f, w / 2f)
             listOf(dbL to 0f, dbR to (w + 4.dp.toPx())).forEach { (db, x) ->
-                drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(x, 0f), Size(w, size.height), r)
+                drawRoundRect(palette.textPrimary.copy(alpha = 0.08f), Offset(x, 0f), Size(w, size.height), r)
                 val fill = ((db - MixerMeterState.Floor) / -MixerMeterState.Floor).coerceIn(0f, 1f)
                 val h = size.height * maxOf(fill, 0.04f)
                 val barColor = when {
@@ -430,7 +433,7 @@ private fun BusStripTile(
         }
         Text(
             text = formatDb(bus.gainDb),
-            color = MixerSecondary,
+            color = palette.textSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -462,18 +465,20 @@ private fun BusDetailCard(
     onToggleSlotExpand: (Long) -> Unit,
     onAddEffect: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
+    val busDotColor = if (bus.isMaster && palette.isLight) palette.textPrimary else busColor(bus)
     MixerCardBox(enabled = enabled) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(busColor(bus)),
+                    .background(busDotColor),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = busLabel(bus),
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
@@ -497,8 +502,8 @@ private fun BusDetailCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(MixerPanelBg)
-                .border(0.75.dp, MixerBorder, RoundedCornerShape(18.dp))
+                .background(palette.rowBg)
+                .border(0.75.dp, palette.border, RoundedCornerShape(18.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             MixerSliderRow(
@@ -534,7 +539,7 @@ private fun BusDetailCard(
 
         if (!bus.isMaster) {
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.mixer_focus), color = MixerSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.mixer_focus), color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier
@@ -547,13 +552,17 @@ private fun BusDetailCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Color.White else MixerChipBg)
+                            .background(if (selected) palette.pillSelectedBg else palette.pillUnselectedBg)
                             .clickable(enabled = enabled) { MixerStore.setFocus(bus.id, focus) }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
                             text = focus.name,
-                            color = if (selected) Color.Black else MixerSecondary,
+                            color = if (selected) {
+                                if (palette.isLight) Color.White else Color.Black
+                            } else {
+                                palette.textSecondary
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -563,12 +572,12 @@ private fun BusDetailCard(
         }
 
         Spacer(Modifier.height(14.dp))
-        HorizontalDivider(color = MixerBorder, thickness = 0.5.dp)
+        HorizontalDivider(color = palette.border, thickness = 0.5.dp)
         Spacer(Modifier.height(12.dp))
 
         // Effects chain
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.mixer_effects_chain), color = MixerSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.mixer_effects_chain), color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (bus.slots.size < MixerStore.MaxSlots) {
                 Row(
                     modifier = Modifier
@@ -589,7 +598,7 @@ private fun BusDetailCard(
         if (bus.slots.isEmpty()) {
             Text(
                 text = stringResource(R.string.mixer_no_effects),
-                color = MixerSecondary,
+                color = palette.textSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
@@ -623,12 +632,13 @@ private fun SlotCard(
     enabled: Boolean,
     onToggleExpand: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(MixerPanelBg)
-            .border(0.75.dp, MixerBorder, RoundedCornerShape(18.dp))
+            .background(palette.rowBg)
+            .border(0.75.dp, palette.border, RoundedCornerShape(18.dp))
             .padding(12.dp),
     ) {
         Row(
@@ -640,19 +650,19 @@ private fun SlotCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = kind?.name ?: slot.kind,
-                    color = if (slot.bypass) MixerSecondary else Color.White,
+                    color = if (slot.bypass) palette.textSecondary else palette.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 if (kind != null && kind.category.isNotBlank()) {
-                    Text(kind.category, color = MixerSecondary, fontSize = 11.sp)
+                    Text(kind.category, color = palette.textSecondary, fontSize = 11.sp)
                 }
             }
             if (index > 0) {
                 Icon(
                     Icons.Rounded.KeyboardArrowUp,
                     null,
-                    tint = MixerSecondary,
+                    tint = palette.textSecondary,
                     modifier = Modifier
                         .size(22.dp)
                         .clickable(enabled = enabled) { MixerStore.moveSlot(busId, index, index - 1) },
@@ -662,7 +672,7 @@ private fun SlotCard(
                 Icon(
                     Icons.Rounded.KeyboardArrowDown,
                     null,
-                    tint = MixerSecondary,
+                    tint = palette.textSecondary,
                     modifier = Modifier
                         .size(22.dp)
                         .clickable(enabled = enabled) { MixerStore.moveSlot(busId, index, index + 1) },
@@ -699,11 +709,11 @@ private fun SlotCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(MixerChipBg)
+                                        .background(palette.pillUnselectedBg)
                                         .clickable(enabled = enabled) { MixerStore.setValues(slot.uid, preset.values) }
                                         .padding(horizontal = 10.dp, vertical = 5.dp),
                                 ) {
-                                    Text(preset.name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                    Text(preset.name, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -730,13 +740,14 @@ private fun KnobControl(
     enabled: Boolean,
     onChange: (Float) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     when (knob.scale) {
         KnobScale.Toggle -> {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(knob.name, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(knob.name, color = palette.textPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 IosSwitch(
                     checked = value >= 0.5f,
                     onCheckedChange = { on -> onChange(if (on) knob.max else knob.min) },
@@ -747,7 +758,7 @@ private fun KnobControl(
 
         KnobScale.Choice -> {
             Column(Modifier.fillMaxWidth()) {
-                Text(knob.name, color = MixerSecondary, fontSize = 12.sp)
+                Text(knob.name, color = palette.textSecondary, fontSize = 12.sp)
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
@@ -760,11 +771,20 @@ private fun KnobControl(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) Color.White else MixerChipBg)
+                                .background(if (selected) palette.pillSelectedBg else palette.pillUnselectedBg)
                                 .clickable(enabled = enabled) { onChange(idx.toFloat()) }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
-                            Text(label, color = if (selected) Color.Black else MixerSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                label,
+                                color = if (selected) {
+                                    if (palette.isLight) Color.White else Color.Black
+                                } else {
+                                    palette.textSecondary
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
@@ -794,10 +814,11 @@ private fun KnobControl(
 
 @Composable
 private fun LoudnessMeterCard(meters: MixerMeterState, enabled: Boolean) {
+    val palette = rememberMelodicSettingsPalette()
     MixerCardBox(enabled = enabled) {
         meters.tick.longValue
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.mixer_loudness), color = MixerSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.mixer_loudness), color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
                 text = stringResource(R.string.mixer_reset_mix),
                 color = MaterialTheme.colorScheme.primary,
@@ -821,14 +842,16 @@ private fun LoudnessMeterCard(meters: MixerMeterState, enabled: Boolean) {
 
 @Composable
 private fun LoudnessStat(label: String, value: String) {
+    val palette = rememberMelodicSettingsPalette()
     Column {
-        Text(label, color = MixerSecondary, fontSize = 11.sp)
-        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = palette.textSecondary, fontSize = 11.sp)
+        Text(value, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun AddEffectSheet(builtins: List<FxKind>, onPick: (FxKind) -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val grouped = builtins.groupBy { it.category.ifBlank { "Effects" } }
     Column(
         modifier = Modifier
@@ -838,23 +861,23 @@ private fun AddEffectSheet(builtins: List<FxKind>, onPick: (FxKind) -> Unit) {
             .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(stringResource(R.string.mixer_add_effect), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.mixer_add_effect), color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         grouped.forEach { (category, kinds) ->
-            Text(category, color = MixerSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            Text(category, color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
             kinds.forEach { kind ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(MixerCardBg)
-                        .border(0.75.dp, MixerBorder, RoundedCornerShape(18.dp))
+                        .background(palette.rowBg)
+                        .border(0.75.dp, palette.border, RoundedCornerShape(18.dp))
                         .clickable { onPick(kind) }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    Text(kind.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(kind.name, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     if (kind.description.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
-                        Text(kind.description, color = MixerSecondary, fontSize = 12.sp)
+                        Text(kind.description, color = palette.textSecondary, fontSize = 12.sp)
                     }
                 }
             }
@@ -864,14 +887,15 @@ private fun AddEffectSheet(builtins: List<FxKind>, onPick: (FxKind) -> Unit) {
 
 @Composable
 private fun MixerCardBox(enabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
-            .background(MixerCardBg)
-            .border(0.75.dp, MixerBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .padding(16.dp),
         content = content,
     )
@@ -886,10 +910,11 @@ private fun MixerSliderRow(
     enabled: Boolean,
     onValueChange: (Float) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            Text(valueLabel, color = MixerSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(valueLabel, color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
@@ -897,9 +922,9 @@ private fun MixerSliderRow(
             valueRange = valueRange,
             enabled = enabled,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = palette.textPrimary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.16f),
             ),
         )
     }
@@ -907,8 +932,10 @@ private fun MixerSliderRow(
 
 @Composable
 private fun MixerTogglePill(label: String, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (on) Color.White else MixerChipBg, tween(160), label = "mixPillBg")
-    val fg by animateColorAsState(if (on) Color.Black else Color.White, tween(160), label = "mixPillFg")
+    val palette = rememberMelodicSettingsPalette()
+    val selectedFg = if (palette.isLight) Color.White else Color.Black
+    val bg by animateColorAsState(if (on) palette.pillSelectedBg else palette.pillUnselectedBg, tween(160), label = "mixPillBg")
+    val fg by animateColorAsState(if (on) selectedFg else palette.textPrimary, tween(160), label = "mixPillFg")
     Box(
         modifier = Modifier
             .height(32.dp)

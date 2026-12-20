@@ -162,10 +162,12 @@ fun MelodicSoundEngineScreen(
         else -> stringResource(R.string.melodic_status_not_connected)
     }
 
+    val palette = rememberMelodicSettingsPalette()
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SoundEngineBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -180,15 +182,15 @@ fun MelodicSoundEngineScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(SoundEngineSheetCardBg)
-                .border(0.75.dp, SoundEngineBorder, CircleShape)
+                .background(palette.cardBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -197,7 +199,7 @@ fun MelodicSoundEngineScreen(
 
         Text(
             text = stringResource(R.string.melodic_sound_engine_title),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
@@ -257,13 +259,14 @@ private fun MelodicSoundBigCard(
     sketch: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 128.dp)
             .clip(shape)
-            .background(SoundEngineCardBg)
-            .border(0.75.dp, SoundEngineBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .clickable(onClick = onClick),
     ) {
         Box(Modifier.matchParentSize()) { sketch() }
@@ -280,7 +283,7 @@ private fun MelodicSoundBigCard(
             Spacer(Modifier.height(30.dp))
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 27.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.5).sp,
@@ -300,13 +303,14 @@ private fun MelodicSoundCompactCard(
     sketch: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
+    val palette = rememberMelodicSettingsPalette()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 76.dp)
             .clip(shape)
-            .background(SoundEngineCardBg)
-            .border(0.75.dp, SoundEngineBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -318,7 +322,7 @@ private fun MelodicSoundCompactCard(
         ) {
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
@@ -329,7 +333,7 @@ private fun MelodicSoundCompactCard(
                 text = status,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
-                color = SoundEngineSecondary,
+                color = palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -359,11 +363,12 @@ private fun MelodicStatusLine(
                 .background(dotColor),
         )
         Spacer(Modifier.width(8.dp))
+        val palette = rememberMelodicSettingsPalette()
         Text(
             text = status,
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
-            color = SoundEngineSecondary,
+            color = palette.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

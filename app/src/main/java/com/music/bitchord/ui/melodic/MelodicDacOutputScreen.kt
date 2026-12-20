@@ -128,10 +128,12 @@ fun MelodicDacOutputScreen(
         if (spatialAudio) add(stringResource(R.string.melodic_fx_spatial))
     }
 
+    val palette = rememberMelodicSettingsPalette()
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(DacBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -145,15 +147,15 @@ fun MelodicDacOutputScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(DacChipBg)
-                .border(0.75.dp, DacBorder, CircleShape)
+                .background(palette.iconCircleBg)
+                .border(0.75.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -162,7 +164,7 @@ fun MelodicDacOutputScreen(
 
         Text(
             text = stringResource(R.string.melodic_sound_engine_dac),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
@@ -218,14 +220,14 @@ fun MelodicDacOutputScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.output_precision),
-                            color = Color.White,
+                            color = palette.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = AudioOutputStatus.encodingLabel(outputStatus),
-                            color = DacSecondary,
+                            color = palette.textSecondary,
                             fontSize = 12.sp,
                         )
                         Spacer(Modifier.height(10.dp))
@@ -249,7 +251,7 @@ fun MelodicDacOutputScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.bit_perfect_output),
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -257,7 +259,7 @@ fun MelodicDacOutputScreen(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = stringResource(R.string.bit_perfect_status_unavailable, bitPerfectStatus.fallbackReason!!),
-                            color = DacSecondary,
+                            color = palette.textSecondary,
                             fontSize = 12.sp,
                         )
                     }
@@ -294,13 +296,13 @@ fun MelodicDacOutputScreen(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = bitPerfectModeLabel(mode),
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             )
                             Text(
                                 text = bitPerfectModeDescription(mode),
-                                color = DacSecondary,
+                                color = palette.textSecondary,
                                 fontSize = 12.sp,
                             )
                         }
@@ -400,6 +402,7 @@ private fun OutputStatusCard(
         ?.takeIf { outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH && it.codecName.isNotBlank() && it.codecName != "Unknown" }
         ?.codecName
     val currentRateHz = outputStatus.actualSampleRateHz ?: outputStatus.sampleRatesHz.firstOrNull()
+    val palette = rememberMelodicSettingsPalette()
     val mixerRateHz = outputStatus.systemMixerRateHz
 
     DacCard {
@@ -423,14 +426,14 @@ private fun OutputStatusCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = if (btCodec != null) "$routeTitle · $btCodec" else routeTitle,
-                        color = Color.White,
+                        color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = bitPerfectStatus.deviceName?.takeIf { bitPerfectStatus.active && it.isNotBlank() }
                             ?: outputStatus.deviceName,
-                        color = DacSecondary,
+                        color = palette.textSecondary,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -464,9 +467,10 @@ private fun OutputStatusCard(
 
 @Composable
 private fun StatusMetric(label: String, value: String) {
+    val palette = rememberMelodicSettingsPalette()
     Column {
-        Text(label, color = DacSecondary, fontSize = 11.sp)
-        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = palette.textSecondary, fontSize = 11.sp)
+        Text(value, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -479,12 +483,13 @@ private fun OptionTileCard(
     modifier: Modifier = Modifier,
     onCardClick: (() -> Unit)? = null,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = modifier
             .clip(shape)
-            .background(DacCardBg)
-            .border(0.75.dp, DacBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .clickable { onCardClick?.invoke() ?: onCheckedChange(!checked) }
             .padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -496,7 +501,7 @@ private fun OptionTileCard(
         ) {
             Text(
                 text = subtitle,
-                color = if (checked) SignalGood else DacSecondary,
+                color = if (checked) SignalGood else palette.textSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -508,7 +513,7 @@ private fun OptionTileCard(
         Spacer(Modifier.height(10.dp))
         Text(
             text = title,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 18.sp,
@@ -523,20 +528,21 @@ private fun SignalPathPanel(
     bitPerfectReady: Boolean,
     activeDsps: List<String>,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(DacPanelBg)
-            .border(0.75.dp, DacBorder, shape)
+            .background(palette.rowBg)
+            .border(0.75.dp, palette.border, shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (playing == null) {
             Text(
                 text = stringResource(R.string.signal_path_idle),
-                color = DacSecondary,
+                color = palette.textSecondary,
                 fontSize = 13.sp,
             )
             return
@@ -605,8 +611,9 @@ private fun SignalStageRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(stage, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = DacSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val palette = rememberMelodicSettingsPalette()
+            Text(stage, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Box(
@@ -639,9 +646,10 @@ private fun formatKhz(hz: Int): String =
 
 @Composable
 private fun DacSectionHeading(text: String) {
+    val palette = rememberMelodicSettingsPalette()
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.82f),
+        color = palette.textPrimary.copy(alpha = 0.82f),
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp),
@@ -650,23 +658,25 @@ private fun DacSectionHeading(text: String) {
 
 @Composable
 private fun DacCard(content: @Composable ColumnScope.() -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(DacCardBg)
-            .border(0.75.dp, DacBorder, shape),
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape),
         content = content,
     )
 }
 
 @Composable
 private fun DacDivider(horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp) {
+    val palette = rememberMelodicSettingsPalette()
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = horizontalPadding),
         thickness = 0.5.dp,
-        color = Color.White.copy(alpha = 0.08f),
+        color = palette.border,
     )
 }
 
@@ -685,10 +695,11 @@ private fun DacSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            val palette = rememberMelodicSettingsPalette()
+            Text(title, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, color = DacSecondary, fontSize = 12.sp)
+                Text(subtitle, color = palette.textSecondary, fontSize = 12.sp)
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -706,6 +717,7 @@ private fun DacSliderRow(
     steps: Int,
     onValueChange: (Float) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -713,11 +725,11 @@ private fun DacSliderRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(subtitle, color = DacSecondary, fontSize = 12.sp)
+                Text(title, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(subtitle, color = palette.textSecondary, fontSize = 12.sp)
             }
             Spacer(Modifier.width(12.dp))
-            Text(valueLabel, color = DacSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(valueLabel, color = palette.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
@@ -725,9 +737,9 @@ private fun DacSliderRow(
             valueRange = valueRange,
             steps = steps,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = palette.textPrimary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                inactiveTrackColor = palette.textPrimary.copy(alpha = 0.16f),
             ),
         )
     }
@@ -739,14 +751,15 @@ private fun DacChipRow(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else DacChipBg
-            val border = if (selected) MaterialTheme.colorScheme.primary else DacBorder
+            val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else palette.pillUnselectedBg
+            val border = if (selected) MaterialTheme.colorScheme.primary else palette.border
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -759,7 +772,7 @@ private fun DacChipRow(
             ) {
                 Text(
                     text = label,
-                    color = if (selected) Color.White else DacSecondary,
+                    color = if (selected) palette.textPrimary else palette.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,

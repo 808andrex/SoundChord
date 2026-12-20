@@ -1385,14 +1385,41 @@ private fun MelodicTrackListSection(
         ) {
             tracks.forEach { item ->
                 val isCurrent = item.matchesSong(currentSong)
-                MelodicCompactTrackRow(
-                    item = item,
-                    isCurrent = isCurrent,
-                    isPlaying = isCurrent && isPlaying,
-                    onClick = { onTrackClick(item) },
-                    onLongPress = onTrackLongPress?.let { cb -> { cb(item) } },
-                    downloadStatuses = downloadStatuses,
-                )
+                val swipeSong = item.videoId?.let { vid ->
+                    Song(
+                        videoId = vid,
+                        title = item.title,
+                        artist = item.subtitle.orEmpty(),
+                        thumbnailUrl = item.thumbnailUrl,
+                        isExplicit = item.isExplicit,
+                    )
+                }
+                if (swipeSong != null) {
+                    com.music.bitchord.ui.components.SwipeToQueueBox(
+                        onSwipeToQueue = {},
+                        song = swipeSong,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        MelodicCompactTrackRow(
+                            item = item,
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && isPlaying,
+                            onClick = { onTrackClick(item) },
+                            onLongPress = onTrackLongPress?.let { cb -> { cb(item) } },
+                            downloadStatuses = downloadStatuses,
+                            modifier = Modifier.fillMaxWidth().background(MelodicBackground),
+                        )
+                    }
+                } else {
+                    MelodicCompactTrackRow(
+                        item = item,
+                        isCurrent = isCurrent,
+                        isPlaying = isCurrent && isPlaying,
+                        onClick = { onTrackClick(item) },
+                        onLongPress = onTrackLongPress?.let { cb -> { cb(item) } },
+                        downloadStatuses = downloadStatuses,
+                    )
+                }
             }
         }
     }

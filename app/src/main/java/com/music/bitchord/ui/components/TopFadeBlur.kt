@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.BlurQuality
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeProgressive
@@ -82,6 +83,14 @@ fun TopFadeBlur(
     pageColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val blurEnabled by AppSettings.blurEnabled.collectAsStateWithLifecycle()
+    val elementBlur by AppSettings.elementBlur.collectAsStateWithLifecycle()
+    val blurQuality by AppSettings.blurQuality.collectAsStateWithLifecycle()
+    val blurStrengthPx by AppSettings.blurStrengthPx.collectAsStateWithLifecycle()
+    if (!blurEnabled || !elementBlur) return
+    val strengthScale = (blurStrengthPx / 25f).coerceIn(0.4f, 2f)
+    val scale = if (blurQuality == BlurQuality.LOW) 0.25f else 0.33f
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -98,9 +107,9 @@ fun TopFadeBlur(
             .hazeEffect(state = hazeState) {
                 backgroundColor = pageColor
                 tints = emptyList()
-                blurRadius = BLUR_MAX
+                blurRadius = BLUR_MAX * strengthScale
                 noiseFactor = 0f
-                inputScale = HazeInputScale.Fixed(0.33f)
+                inputScale = HazeInputScale.Fixed(scale)
                 progressive = HazeProgressive.verticalGradient(
                     easing = EaseInOut,
                     startIntensity = 1f,
@@ -129,8 +138,10 @@ fun TopBarBlur(
     modifier: Modifier = Modifier,
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    // FrostedTopBar supplies the solid surface when dynamic blur is reduced.
-    if (reduceDynamicBlur) return
+    val blurEnabled by AppSettings.blurEnabled.collectAsStateWithLifecycle()
+    val elementBlur by AppSettings.elementBlur.collectAsStateWithLifecycle()
+    // FrostedTopBar supplies the solid surface when dynamic blur is reduced or disabled.
+    if (reduceDynamicBlur || !blurEnabled || !elementBlur) return
 
     Box(
         modifier = modifier

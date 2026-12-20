@@ -100,6 +100,7 @@ fun MelodicSettingsScreen(
     val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val density = LocalDensity.current
     val collapseDistancePx = remember(density) { with(density) { CollapseDistance.toPx() } }
+    val palette = rememberMelodicSettingsPalette()
 
     val collapseFraction by remember(collapseDistancePx) {
         derivedStateOf {
@@ -111,7 +112,7 @@ fun MelodicSettingsScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MelodicSettingsBackground)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         // Scrollable body with Melodic Dark category cards.
@@ -161,11 +162,26 @@ fun MelodicSettingsScreen(
             stringResource(R.string.settings_group_visual_style),
             stringResource(R.string.visual_theme_liquid_glass),
             stringResource(R.string.visual_theme_melodic_dark),
+            stringResource(R.string.theme),
+            stringResource(R.string.system),
+            stringResource(R.string.light),
+            stringResource(R.string.dark),
             stringResource(R.string.visual_theme_reduce_motion),
             stringResource(R.string.melodic_personalization_playlist_styles),
             stringResource(R.string.melodic_personalization_player_styles),
             stringResource(R.string.melodic_personalization_style_flow),
             stringResource(R.string.melodic_personalization_style_classic),
+            stringResource(R.string.melodic_personalization_blur),
+            stringResource(R.string.melodic_personalization_progressive_blur),
+            stringResource(R.string.melodic_personalization_blur_quality),
+            stringResource(R.string.melodic_personalization_blur_strength),
+            stringResource(R.string.melodic_personalization_element_blur),
+            stringResource(R.string.melodic_personalization_gestures),
+            stringResource(R.string.melodic_gestures_title),
+            stringResource(R.string.melodic_gestures_swipe_right),
+            stringResource(R.string.melodic_gestures_swipe_left),
+            stringResource(R.string.melodic_gestures_swipe_down_anywhere),
+            stringResource(R.string.melodic_gestures_drag_to_open),
         ).any { it.contains(needle, ignoreCase = true) }
 
         Column(
@@ -212,7 +228,7 @@ fun MelodicSettingsScreen(
             )
         }
 
-        // Collapsible / pinned Melodic Dark header.
+        // Collapsible / pinned header.
         MelodicSettingsCollapsibleHeader(
             signedIn = signedIn,
             account = account,
@@ -220,6 +236,7 @@ fun MelodicSettingsScreen(
             onSearchQueryChange = onSearchQueryChange,
             onAvatarClick = onAvatarClick,
             collapseFractionProvider = { collapseFraction },
+            palette = palette,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .zIndex(2f),
@@ -235,6 +252,7 @@ private fun MelodicSettingsCollapsibleHeader(
     onSearchQueryChange: (String) -> Unit,
     onAvatarClick: () -> Unit,
     collapseFractionProvider: () -> Float,
+    palette: MelodicSettingsPalette,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -260,7 +278,7 @@ private fun MelodicSettingsCollapsibleHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(CollapsedHeaderHeight)
-                    .background(MelodicSettingsBackground),
+                    .background(palette.background),
             )
             Box(
                 modifier = Modifier
@@ -269,8 +287,8 @@ private fun MelodicSettingsCollapsibleHeader(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                MelodicSettingsBackground,
-                                MelodicSettingsBackground.copy(alpha = 0f),
+                                palette.background,
+                                palette.background.copy(alpha = 0f),
                             ),
                         ),
                     ),
@@ -290,8 +308,8 @@ private fun MelodicSettingsCollapsibleHeader(
                     scaleY = scale
                 }
                 .clip(CircleShape)
-                .background(MelodicSettingsAvatarBg)
-                .border(1.dp, MelodicSettingsSearchBorder, CircleShape)
+                .background(palette.cardBg)
+                .border(1.dp, palette.border, CircleShape)
                 .clickable(onClick = onAvatarClick),
             contentAlignment = Alignment.Center,
         ) {
@@ -306,7 +324,7 @@ private fun MelodicSettingsCollapsibleHeader(
                 Icon(
                     imageVector = SfIcons.Person,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.78f),
+                    tint = palette.textPrimary.copy(alpha = 0.78f),
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -315,7 +333,7 @@ private fun MelodicSettingsCollapsibleHeader(
         // Large bold "Configuración" title — fades and slides up on scroll.
         Text(
             text = stringResource(R.string.melodic_settings_title),
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 32.sp,
             lineHeight = 38.sp,
             fontWeight = FontWeight.Bold,
@@ -341,6 +359,7 @@ private fun MelodicSettingsCollapsibleHeader(
             query = searchQuery,
             onQueryChange = onSearchQueryChange,
             placeholder = stringResource(R.string.melodic_settings_search_hint),
+            palette = palette,
             modifier = Modifier
                 .fillMaxWidth()
                 .offset {
@@ -358,6 +377,7 @@ private fun MelodicSettingsSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String,
+    palette: MelodicSettingsPalette,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -366,15 +386,15 @@ private fun MelodicSettingsSearchBar(
         modifier = modifier
             .height(46.dp)
             .clip(CircleShape)
-            .background(MelodicSettingsSearchBg)
-            .border(0.75.dp, MelodicSettingsSearchBorder, CircleShape)
+            .background(palette.searchBg)
+            .border(0.75.dp, palette.border, CircleShape)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = placeholder,
-            tint = MelodicSettingsHintColor,
+            tint = palette.textSecondary,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(10.dp))
@@ -386,7 +406,7 @@ private fun MelodicSettingsSearchBar(
                 Text(
                     text = placeholder,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                    color = MelodicSettingsHintColor,
+                    color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -397,9 +417,9 @@ private fun MelodicSettingsSearchBar(
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 15.sp,
-                    color = Color.White,
+                    color = palette.textPrimary,
                 ),
-                cursorBrush = SolidColor(Color.White),
+                cursorBrush = SolidColor(palette.textPrimary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth(),
@@ -417,7 +437,7 @@ private fun MelodicSettingsSearchBar(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
-                    tint = MelodicSettingsHintColor,
+                    tint = palette.textSecondary,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -432,13 +452,14 @@ private fun MelodicSettingsCategoryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MelodicSettingsCardBg)
-            .border(0.75.dp, MelodicSettingsSearchBorder, shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -447,20 +468,20 @@ private fun MelodicSettingsCategoryCard(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(MelodicSettingsIconCircleBg),
+                .background(palette.iconCircleBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(20.dp),
             )
         }
         Spacer(Modifier.width(14.dp))
         Text(
             text = title,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

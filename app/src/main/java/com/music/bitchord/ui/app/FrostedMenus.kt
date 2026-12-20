@@ -864,6 +864,7 @@ internal fun BitChordChrome(
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
     val melodicSection = (state.route as? AppRoute.SettingsSection)?.category
     val isUnifiedSettingsPage = state.route == AppRoute.Settings ||
+        state.route == AppRoute.Equalizer ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.AUDIO_REPRODUCTION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_AUDIO_FX ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_STAGE ||
@@ -871,9 +872,10 @@ internal fun BitChordChrome(
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_TRANSITION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_DAC_OUTPUT ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PLAYBACK ||
-        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PERSONALIZATION
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PERSONALIZATION ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_GESTURES
     val isMelodicStandaloneSubpage = isUnifiedSettingsPage || (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || state.route == AppRoute.Equalizer || isMelodicAlbumPage || isMelodicPlaylistPage))
+        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || isMelodicAlbumPage || isMelodicPlaylistPage))
 
     Box(modifier) {
         if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicLibraryTab && !isMelodicStandaloneSubpage) {

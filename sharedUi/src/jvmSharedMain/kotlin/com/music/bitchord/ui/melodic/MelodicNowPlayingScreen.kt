@@ -509,6 +509,7 @@ internal fun MelodicNowPlayingScreen(
                             .pointerInput(dragDistancePx, queueOpen, lyricsOpen) {
                                 if (queueOpen) return@pointerInput
                                 val touchSlop = viewConfiguration.touchSlop
+                                val topDismissZonePx = 72.dp.toPx()
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     var totalDx = 0f
@@ -536,9 +537,22 @@ internal fun MelodicNowPlayingScreen(
                                                 break
                                             }
                                             if (abs(totalDy) > touchSlop) {
-                                                // Swipe down while on main player: never consume, let PlayerSheetContainer minimize
                                                 if (totalDy > 0f && lyricsProgress.value <= 0.02f && !lyricsOpen) {
-                                                    break
+                                                    val anywhere = com.music.bitchord.ui.AppUi.host.playerSwipeDownAnywhereToDismiss.value
+                                                    if (anywhere || down.position.y <= topDismissZonePx) {
+                                                        // Let PlayerSheetContainer minimize the sheet
+                                                        break
+                                                    } else {
+                                                        // Consume downward drag outside the top handle when swipe-down-anywhere is off
+                                                        change.consume()
+                                                        while (true) {
+                                                            val nextEvent = awaitPointerEvent()
+                                                            val nextChange = nextEvent.changes.firstOrNull { it.id == down.id } ?: break
+                                                            if (!nextChange.pressed) break
+                                                            nextChange.consume()
+                                                        }
+                                                        break
+                                                    }
                                                 }
                                                 draggingLyrics = true
                                                 isDraggingLyrics = true

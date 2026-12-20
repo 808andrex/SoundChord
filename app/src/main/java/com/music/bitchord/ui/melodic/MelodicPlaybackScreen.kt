@@ -97,11 +97,12 @@ fun MelodicPlaybackScreen(
             pm?.isIgnoringBatteryOptimizations(context.packageName) == true
         }.getOrDefault(false)
     }
+    val palette = rememberMelodicSettingsPalette()
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(PlaybackBg)
+            .background(palette.background)
             .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(
@@ -115,15 +116,15 @@ fun MelodicPlaybackScreen(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(PlaybackCardBg)
-                .border(1.dp, PlaybackBorder, CircleShape)
+                .background(palette.cardBg)
+                .border(1.dp, palette.border, CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.back),
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -137,7 +138,7 @@ fun MelodicPlaybackScreen(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.5).sp,
             ),
-            color = Color.White,
+            color = palette.textPrimary,
         )
 
         Spacer(Modifier.height(22.dp))
@@ -269,9 +270,10 @@ fun MelodicPlaybackScreen(
 
 @Composable
 private fun PlaybackSectionTitle(text: String) {
+    val palette = rememberMelodicSettingsPalette()
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.72f),
+        color = palette.textPrimary.copy(alpha = 0.72f),
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(horizontal = 4.dp),
@@ -280,13 +282,14 @@ private fun PlaybackSectionTitle(text: String) {
 
 @Composable
 private fun PlaybackCard(content: @Composable ColumnScope.() -> Unit) {
+    val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(PlaybackCardBg)
-            .border(1.dp, PlaybackBorder, shape)
+            .background(palette.cardBg)
+            .border(1.dp, palette.border, shape)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         content = content,
     )
@@ -294,8 +297,9 @@ private fun PlaybackCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun PlaybackDivider() {
+    val palette = rememberMelodicSettingsPalette()
     HorizontalDivider(
-        color = Color.White.copy(alpha = 0.06f),
+        color = palette.border,
         thickness = 1.dp,
     )
 }
@@ -308,6 +312,7 @@ private fun PlaybackSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -319,13 +324,13 @@ private fun PlaybackSwitchRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(PlaybackIconBg),
+                .background(palette.iconCircleBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(19.dp),
             )
         }
@@ -333,7 +338,7 @@ private fun PlaybackSwitchRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
@@ -343,7 +348,7 @@ private fun PlaybackSwitchRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = PlaybackSecondary,
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                 )
@@ -364,6 +369,7 @@ private fun PlaybackActionRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -375,13 +381,13 @@ private fun PlaybackActionRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(PlaybackIconBg),
+                .background(palette.iconCircleBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = palette.textPrimary,
                 modifier = Modifier.size(19.dp),
             )
         }
@@ -389,7 +395,7 @@ private fun PlaybackActionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
@@ -398,7 +404,7 @@ private fun PlaybackActionRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = PlaybackSecondary,
+                color = palette.textSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
             )
@@ -407,7 +413,7 @@ private fun PlaybackActionRow(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = PlaybackSecondary,
+            tint = palette.textSecondary,
             modifier = Modifier.size(20.dp),
         )
     }

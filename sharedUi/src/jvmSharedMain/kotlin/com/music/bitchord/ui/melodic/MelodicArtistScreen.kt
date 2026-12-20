@@ -93,6 +93,7 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.ui.theme.rememberArtworkPalette
+import com.music.bitchord.ui.components.SwipeToQueueBox
 import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.player.PlayerSettings
 import org.jetbrains.compose.resources.stringResource
@@ -282,17 +283,23 @@ fun MelodicArtistScreen(
                         if (canShowMore) onSectionMore(popularShelf)
                     }
                     popular.forEachIndexed { index, song ->
-                        Row(Modifier.fillMaxWidth().clickable { onSongClick(popular, index) }.padding(horizontal = 20.dp, vertical = MelodicScale.trackRowVerticalPadding), verticalAlignment = Alignment.CenterVertically) {
-                            Art(song.thumbnailUrl, MelodicScale.trackArtworkSize, MelodicScale.trackArtworkShape)
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(song.title, color = Color.White, fontSize = MelodicScale.songTitleSize, lineHeight = MelodicScale.songTitleLineHeight, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    MelodicTrackStatusBadge(downloadStatuses[song.videoId] ?: MelodicDownloadStatus.NONE)
-                                    if (song.isExplicit == true) MelodicExplicitBadge()
-                                    Text(song.artist, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, lineHeight = MelodicScale.songSubtitleLineHeight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        SwipeToQueueBox(
+                            onSwipeToQueue = {},
+                            song = song,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(Modifier.fillMaxWidth().background(MelodicBase).clickable { onSongClick(popular, index) }.padding(horizontal = 20.dp, vertical = MelodicScale.trackRowVerticalPadding), verticalAlignment = Alignment.CenterVertically) {
+                                Art(song.thumbnailUrl, MelodicScale.trackArtworkSize, MelodicScale.trackArtworkShape)
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text(song.title, color = Color.White, fontSize = MelodicScale.songTitleSize, lineHeight = MelodicScale.songTitleLineHeight, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        MelodicTrackStatusBadge(downloadStatuses[song.videoId] ?: MelodicDownloadStatus.NONE)
+                                        if (song.isExplicit == true) MelodicExplicitBadge()
+                                        Text(song.artist, color = MelodicScale.songSubtitleColor, fontSize = MelodicScale.songSubtitleSize, lineHeight = MelodicScale.songSubtitleLineHeight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
+                                Text("⋮", color = Color.White, fontSize = 23.sp, modifier = Modifier.clickable { onSongLongPress(song) }.padding(horizontal = 12.dp))
                             }
-                            Text("⋮", color = Color.White, fontSize = 23.sp, modifier = Modifier.clickable { onSongLongPress(song) }.padding(horizontal = 12.dp))
                         }
                     }
                 }

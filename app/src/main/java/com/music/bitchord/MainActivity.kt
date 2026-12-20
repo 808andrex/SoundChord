@@ -1758,6 +1758,14 @@ private fun rememberBitChordAppActions(
     val onSongSwipe: (Song) -> Unit = { song ->
         if (AppSettings.swipeToPlayNext.value) playNext(song) else addToQueue(song)
     }
+    com.music.bitchord.ui.AndroidAppUiHost.swipeActionHandler = { action, song ->
+        when (action) {
+            com.music.bitchord.data.settings.SwipeAction.ADD_TO_LIBRARY -> toggleLikeOf(song)
+            com.music.bitchord.data.settings.SwipeAction.PLAY_NEXT -> playNext(song)
+            com.music.bitchord.data.settings.SwipeAction.ADD_TO_QUEUE -> addToQueue(song)
+            com.music.bitchord.data.settings.SwipeAction.NONE -> Unit
+        }
+    }
 
     /**
      * Opens an artist or release page given its browse id — or, failing that,

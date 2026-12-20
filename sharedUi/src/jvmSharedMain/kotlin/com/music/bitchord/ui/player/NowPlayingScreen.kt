@@ -3446,6 +3446,9 @@ fun NowPlayingScreen(
                                     // finger. Holding it here would strand that list
                                     // mid-handback, and the list would never scroll.
                                     if (down.isConsumed) return@awaitEachGesture
+                                    if (com.music.bitchord.ui.AppUi.host.playerSwipeDownAnywhereToDismiss.value && !panelUp) {
+                                        return@awaitEachGesture
+                                    }
                                     // What detectVerticalDragGestures does, minus the
                                     // callbacks: cross the slop, then hold the gesture
                                     // to the end so nothing downstream of the first
