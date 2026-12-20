@@ -101,6 +101,7 @@ fun MelodicSoundEngineScreen(
     val monoAudio by AppSettings.monoAudio.collectAsStateWithLifecycle()
     val eightDAudio by AppSettings.eightDAudio.collectAsStateWithLifecycle()
     val reverbSettings by AppSettings.reverbSettings.collectAsStateWithLifecycle()
+    val stageSettings by AppSettings.stageSettings.collectAsStateWithLifecycle()
     val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val preservePitch by AppSettings.playbackPreservePitch.collectAsStateWithLifecycle()
     val pitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
@@ -120,6 +121,7 @@ fun MelodicSoundEngineScreen(
 
     val speedModified = playbackSpeed != 1f || !preservePitch || pitchSemitones != 0f
     val activeEffectLabels = buildList {
+        if (stageSettings.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_stage_short))
         if ((loudnessNormalization || loudnessFx.enabled) && !bitPerfectReady) add(stringResource(R.string.melodic_fx_normalization))
         if (eightDAudio.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_8d_short))
         if (reverbSettings.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_reverb_short))

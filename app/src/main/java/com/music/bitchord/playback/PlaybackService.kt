@@ -91,6 +91,11 @@ import com.music.bitchord.playback.audio.parametric.ParametricBiquadProcessor
 import com.music.bitchord.playback.audio.parametric.ParametricEQ
 import com.music.bitchord.playback.audio.parametric.ReverbAudioProcessor
 import com.music.bitchord.playback.audio.parametric.ReverbSettings
+import com.music.bitchord.playback.audio.stage.StageAudioProcessor
+import com.music.bitchord.playback.audio.stage.StageLiveState
+import com.music.bitchord.playback.audio.stage.StageNative
+import com.music.bitchord.playback.audio.stage.StageOutput
+import com.music.bitchord.playback.audio.stage.StageParams
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -693,6 +698,8 @@ class PlaybackService : MediaLibraryService() {
     private val reverbB = ReverbAudioProcessor()
     private val loudnessFxA = LoudnessFxProcessor()
     private val loudnessFxB = LoudnessFxProcessor()
+    private val stageA = StageAudioProcessor()
+    private val stageB = StageAudioProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
     private val transitionFilterB = TransitionFilterProcessor()
 
@@ -1956,6 +1963,7 @@ class PlaybackService : MediaLibraryService() {
             eightDA,
             reverbA,
             loudnessFxA,
+            stageA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -1967,6 +1975,7 @@ class PlaybackService : MediaLibraryService() {
             eightDB,
             reverbB,
             loudnessFxB,
+            stageB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -4213,11 +4222,12 @@ class PlaybackService : MediaLibraryService() {
         eightD: EightDAudioProcessor,
         reverb: ReverbAudioProcessor,
         loudnessFx: LoudnessFxProcessor,
+        stage: StageAudioProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, stage, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(mediaAwareLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -7688,6 +7698,7 @@ class PlaybackService : MediaLibraryService() {
         eightD: EightDAudioProcessor,
         reverb: ReverbAudioProcessor,
         loudnessFx: LoudnessFxProcessor,
+        stage: StageAudioProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
     ) = object : FfmpegFallbackRenderersFactory(this) {
@@ -7779,6 +7790,7 @@ class PlaybackService : MediaLibraryService() {
                 eightD = eightD,
                 reverb = reverb,
                 loudnessFx = loudnessFx,
+                stage = stage,
             )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
@@ -8049,6 +8061,7 @@ class PlaybackService : MediaLibraryService() {
             eightDA,
             reverbA,
             loudnessFxA,
+            stageA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -8060,6 +8073,7 @@ class PlaybackService : MediaLibraryService() {
             eightDB,
             reverbB,
             loudnessFxB,
+            stageB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -8273,6 +8287,26 @@ class PlaybackService : MediaLibraryService() {
                 reverbB.settings = reverb
                 loudnessFxA.settings = loudness
                 loudnessFxB.settings = loudness
+            }
+        }
+        scope.launch {
+            combine(
+                AppSettings.visualTheme,
+                AppSettings.stageSettings,
+                AudioOutputStatus.current,
+            ) { theme, stage, _ ->
+                val isMelodic = theme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
+                val output = StageOutput.current(this@PlaybackService)
+                StageLiveState.activeOutput.value = output
+                if (isMelodic && stage.enabled) {
+                    StageNative.ensureHrtfLoaded(this@PlaybackService)
+                }
+                isMelodic to if (isMelodic && stage.enabled) stage.toParams(output.isSpeaker(stage)) else StageParams.Off
+            }.collect { (isMelodic, params) ->
+                stageA.themeActive = isMelodic
+                stageB.themeActive = isMelodic
+                stageA.params = params
+                stageB.params = params
             }
         }
         scope.launch {

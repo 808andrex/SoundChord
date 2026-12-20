@@ -25,6 +25,7 @@ import com.music.bitchord.playback.audio.parametric.ParametricEqSettings
 import com.music.bitchord.playback.audio.parametric.PeakLimiter
 import com.music.bitchord.playback.audio.parametric.ResponseCurve
 import com.music.bitchord.playback.audio.parametric.ReverbSettings
+import com.music.bitchord.playback.audio.stage.StageSettings
 import com.music.bitchord.playback.audio.parametric.VolumeCurveSettings
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
@@ -521,6 +522,7 @@ object AppSettings {
     val eightDAudio = MutableStateFlow(EightDAudioSettings())
     val reverbSettings = MutableStateFlow(ReverbSettings())
     val loudnessFx = MutableStateFlow(LoudnessFxSettings())
+    val stageSettings = MutableStateFlow(StageSettings())
 
     private val parametricJson = Json {
         ignoreUnknownKeys = true
@@ -1295,6 +1297,9 @@ object AppSettings {
         loudnessFx.value = prefs.getString(KEY_LOUDNESS_FX_SETTINGS, null)?.let { raw ->
             runCatching { parametricJson.decodeFromString(LoudnessFxSettings.serializer(), raw) }.getOrNull()
         } ?: LoudnessFxSettings()
+        stageSettings.value = prefs.getString(KEY_STAGE_SETTINGS, null)?.let { raw ->
+            runCatching { parametricJson.decodeFromString(StageSettings.serializer(), raw) }.getOrNull()
+        } ?: StageSettings()
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
@@ -1749,6 +1754,15 @@ object AppSettings {
         prefs.edit().putString(
             KEY_REVERB_SETTINGS,
             parametricJson.encodeToString(ReverbSettings.serializer(), next),
+        ).apply()
+    }
+
+    fun updateStage(transform: (StageSettings) -> StageSettings) {
+        val next = transform(stageSettings.value)
+        stageSettings.value = next
+        prefs.edit().putString(
+            KEY_STAGE_SETTINGS,
+            parametricJson.encodeToString(StageSettings.serializer(), next),
         ).apply()
     }
 
@@ -2974,6 +2988,7 @@ object AppSettings {
     private const val KEY_EIGHT_D_SETTINGS = "eight_d_settings"
     private const val KEY_REVERB_SETTINGS = "reverb_settings"
     private const val KEY_LOUDNESS_FX_SETTINGS = "loudness_fx_settings"
+    private const val KEY_STAGE_SETTINGS = "stage_settings"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"

@@ -66,6 +66,7 @@ import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.parametric.EightDAudioSettings
 import com.music.bitchord.playback.audio.parametric.ReverbPresets
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.melodic.stage.MelodicStageCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -91,12 +92,14 @@ private val FxSecondary = Color(0xFF9A9AA2)
 @Composable
 fun MelodicAudioFxScreen(
     onBack: () -> Unit,
+    onOpenStage: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val (t, dt) = rememberFxAnimationClock()
 
+    val stageSettings by AppSettings.stageSettings.collectAsStateWithLifecycle()
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val loudnessOffOnSpeaker by AppSettings.loudnessOffOnSpeaker.collectAsStateWithLifecycle()
     val loudnessFx by AppSettings.loudnessFx.collectAsStateWithLifecycle()
@@ -167,6 +170,14 @@ fun MelodicAudioFxScreen(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // 0. 3D Simulation ("Stage")
+            MelodicStageCard(
+                settings = stageSettings,
+                enabled = !bitPerfectReady,
+                t = t,
+                onOpenRoom = onOpenStage,
+            )
+
             // 0a. Reverb (Freeverb)
             FxEffectCard(
                 enabled = !bitPerfectReady,

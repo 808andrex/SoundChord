@@ -1,0 +1,73 @@
+package com.music.bitchord.playback.audio.stage
+
+import android.Manifest
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import com.music.bitchord.playback.AudioRouting
+
+/** Active output device classification for 3D simulation (speaker vs headphones). */
+data class StageOutput(
+    val key: String,
+    val name: String,
+    val kind: AudioRouting.Kind,
+    val guessedSpeaker: Boolean,
+) {
+    fun isSpeaker(settings: StageSettings): Boolean = settings.outputKinds[key] ?: guessedSpeaker
+
+    companion object {
+        val PhoneSpeaker = StageOutput("phone", "", AudioRouting.Kind.PHONE, guessedSpeaker = true)
+
+        private val SpeakerClasses = setOf(
+            BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+            BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO,
+            BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO,
+            BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO,
+            BluetoothClass.Device.AUDIO_VIDEO_VIDEO_DISPLAY_AND_LOUDSPEAKER,
+        )
+
+        fun current(context: Context): StageOutput {
+            val am = context.getSystemService(AudioManager::class.java) ?: return PhoneSpeaker
+            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val preferred = outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.USB }
+                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.WIRED }
+                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.BLUETOOTH }
+                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.HDMI }
+                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.PHONE }
+            return of(context, preferred)
+        }
+
+        fun of(context: Context, device: AudioDeviceInfo?): StageOutput {
+            if (device == null) return PhoneSpeaker
+            val kind = AudioRouting.classify(device.type)
+            if (kind == AudioRouting.Kind.PHONE) return PhoneSpeaker
+            val name = if (kind == AudioRouting.Kind.WIRED) "" else device.productName?.toString()?.trim().orEmpty()
+            val speaker = when {
+                kind == AudioRouting.Kind.HDMI -> true
+                device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER -> true
+                device.type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+                    device.type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+                    device.type == AudioDeviceInfo.TYPE_AUX_LINE -> true
+                kind == AudioRouting.Kind.BLUETOOTH -> bluetoothSpeaker(context, device.address)
+                else -> false
+            }
+            return StageOutput("${kind.name}:${device.type}:$name", name, kind, speaker)
+        }
+
+        private fun bluetoothSpeaker(context: Context, address: String?): Boolean {
+            if (address.isNullOrBlank()) return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) return false
+            return runCatching {
+                val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+                adapter?.getRemoteDevice(address)?.bluetoothClass?.deviceClass in SpeakerClasses
+            }.getOrDefault(false)
+        }
+    }
+}

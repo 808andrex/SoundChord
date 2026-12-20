@@ -99,6 +99,17 @@ target_link_options(bitchord_exclusive PRIVATE
 set_property(TARGET bitchord_exclusive APPEND PROPERTY LINK_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/bitperfect/exports.map")
 
+# 3D room simulation (Stage): binaural HRTF & room acoustics for Melodic Dark.
+add_library(soundchord_stage SHARED
+    stage/splitter.cpp
+    stage/hrtf.cpp
+    stage/tail.cpp
+    stage/engine.cpp
+    stage/stage_jni.cpp
+)
+target_compile_options(soundchord_stage PRIVATE -O3 -ffp-contract=fast -Wall -fvisibility=hidden)
+target_link_options(soundchord_stage PRIVATE "-Wl,-z,max-page-size=16384")
+
 # Direct USB output: a userspace USB Audio Class driver on libusb, so a DAC
 # can be streamed to without Android's mixer on any Android version. libusb
 # (LGPL-2.1) is built from its pinned release using the source list and

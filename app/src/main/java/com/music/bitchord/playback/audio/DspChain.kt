@@ -11,6 +11,7 @@ import com.music.bitchord.playback.audio.parametric.LoudnessFxProcessor
 import com.music.bitchord.playback.audio.parametric.ParametricAudioTap
 import com.music.bitchord.playback.audio.parametric.ParametricBiquadProcessor
 import com.music.bitchord.playback.audio.parametric.ReverbAudioProcessor
+import com.music.bitchord.playback.audio.stage.StageAudioProcessor
 
 /**
  * Composite DSP chain executing BitChord's custom audio processors in their canonical sequence:
@@ -45,6 +46,7 @@ class DspChain(
     val eightD: EightDAudioProcessor = EightDAudioProcessor(),
     val reverb: ReverbAudioProcessor = ReverbAudioProcessor(),
     val loudnessFx: LoudnessFxProcessor = LoudnessFxProcessor(),
+    val stage: StageAudioProcessor = StageAudioProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -60,6 +62,7 @@ class DspChain(
         eightD.configure(sampleRate, channelCount)
         reverb.configure(sampleRate, channelCount)
         loudnessFx.configure(sampleRate, channelCount)
+        stage.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
         loudness.configure(sampleRate, channelCount)
     }
@@ -109,6 +112,7 @@ class DspChain(
         }
         eightD.process(block)
         reverb.process(block)
+        stage.process(block)
         loudnessFx.process(block)
         transition.process(block)
         // The equaliser leaves its overs in place for the stages after it to
@@ -117,7 +121,7 @@ class DspChain(
         // past full scale; keep the end-of-chain limiter engaged for them too.
         loudness.holdLimiter = dspNeedsLimiter(
             equalizerShaping = equalizer.isShaping || parametricEqualizer.isShaping ||
-                eightD.isShaping || reverb.isShaping || loudnessFx.isShaping,
+                eightD.isShaping || reverb.isShaping || stage.isShaping || loudnessFx.isShaping,
             spatialEnabled = spatial.enabled,
             transitionFiltering = transition.isFiltering,
             echoEngaged = transition.isEchoing,
@@ -133,6 +137,7 @@ class DspChain(
         parametricEqualizer.flush()
         eightD.flush()
         reverb.flush()
+        stage.flush()
         loudnessFx.flush()
         transition.flush()
         loudness.flush()
@@ -145,6 +150,7 @@ class DspChain(
         parametricEqualizer.reset()
         eightD.reset()
         reverb.reset()
+        stage.reset()
         loudnessFx.reset()
         transition.reset()
         loudness.reset()
