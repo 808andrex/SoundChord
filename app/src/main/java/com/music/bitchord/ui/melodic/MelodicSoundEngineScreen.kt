@@ -100,7 +100,6 @@ private val SoundEngineActiveDot = Color(0xFF8BE07A)
 private val SoundEngineInactiveDot = Color(0xFF5C5C63)
 
 private enum class SoundEngineSheet {
-    EFFECTS,
     TRANSITION,
     DAC_OUTPUT,
 }
@@ -114,6 +113,7 @@ private enum class SoundEngineSheet {
 fun MelodicSoundEngineScreen(
     onBack: () -> Unit,
     onEqualizer: () -> Unit,
+    onAudioFx: () -> Unit,
     onConfirmBitPerfect: (BitPerfectMode) -> Unit,
     onConfirmFixedVolume: () -> Unit,
     contentPadding: PaddingValues,
@@ -122,11 +122,14 @@ fun MelodicSoundEngineScreen(
     val parametricEq by AppSettings.parametricEqSettings.collectAsStateWithLifecycle()
     val equalizerEnabled = parametricEq.enabled
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
-    val loudnessOffOnSpeaker by AppSettings.loudnessOffOnSpeaker.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
     val dolbyAtmosSupported = DeviceCodecs.playsDolbyAtmos
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
-    val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
+    val monoAudio by AppSettings.monoAudio.collectAsStateWithLifecycle()
+    val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
+    val preservePitch by AppSettings.playbackPreservePitch.collectAsStateWithLifecycle()
+    val pitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
+    val volumeCurve by AppSettings.volumeCurve.collectAsStateWithLifecycle()
 
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
     val crossfadeOnSkip by AppSettings.crossfadeOnSkip.collectAsStateWithLifecycle()
@@ -144,8 +147,6 @@ fun MelodicSoundEngineScreen(
     val usbAllowFixedVolume by AppSettings.usbAllowFixedVolume.collectAsStateWithLifecycle()
     val convertForLimitedDac by AppSettings.convertForLimitedDac.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
-    val playingFormat by NerdStats.current.collectAsStateWithLifecycle()
-    val playingDolbyAtmos = playingFormat?.isDolbyAtmos == true
 
     var activeSheet by remember { mutableStateOf<SoundEngineSheet?>(null) }
     var confirmDeleteAutomixModel by remember { mutableStateOf(false) }
@@ -154,13 +155,16 @@ fun MelodicSoundEngineScreen(
         if (equalizerEnabled) R.string.melodic_status_active else R.string.melodic_status_off,
     )
 
+    val speedModified = playbackSpeed != 1f || !preservePitch || pitchSemitones != 0f
     val activeEffectLabels = buildList {
-        if (loudnessNormalization) add(stringResource(R.string.melodic_fx_normalization))
-        if (spatialAudio) add(stringResource(R.string.melodic_fx_spatial))
-        if (dolbyAtmos && dolbyAtmosSupported) add(stringResource(R.string.melodic_fx_dolby_atmos))
-        if (skipSilence) add(stringResource(R.string.melodic_fx_skip_silence))
+        if (loudnessNormalization && !bitPerfectReady) add(stringResource(R.string.melodic_fx_normalization))
+        if (spatialAudio && !bitPerfectReady) add(stringResource(R.string.melodic_fx_spatial))
+        if (monoAudio && !bitPerfectReady) add(stringResource(R.string.melodic_fx_mono_short))
+        if (dolbyAtmos && dolbyAtmosSupported && !bitPerfectReady) add(stringResource(R.string.melodic_fx_dolby_atmos))
+        if (speedModified) add(stringResource(R.string.melodic_fx_speed_short))
+        if (volumeCurve.enabled) add(stringResource(R.string.melodic_fx_volume_short))
     }
-    val fxActive = !bitPerfectReady && activeEffectLabels.isNotEmpty()
+    val fxActive = activeEffectLabels.isNotEmpty()
     val fxStatusLabel = when {
         activeEffectLabels.isEmpty() -> stringResource(R.string.melodic_status_off)
         activeEffectLabels.size <= 2 -> activeEffectLabels.joinToString(" · ")
@@ -244,7 +248,7 @@ fun MelodicSoundEngineScreen(
                 title = stringResource(R.string.melodic_sound_engine_effects),
                 status = fxStatusLabel,
                 active = fxActive,
-                onClick = { activeSheet = SoundEngineSheet.EFFECTS },
+                onClick = onAudioFx,
             ) {
                 MelodicFxSketch(active = fxActive)
             }
@@ -270,19 +274,6 @@ fun MelodicSoundEngineScreen(
     }
 
     when (activeSheet) {
-        SoundEngineSheet.EFFECTS -> MelodicEffectsSheet(
-            bitPerfectReady = bitPerfectReady,
-            loudnessNormalization = loudnessNormalization,
-            loudnessOffOnSpeaker = loudnessOffOnSpeaker,
-            dolbyAtmos = dolbyAtmos,
-            dolbyAtmosSupported = dolbyAtmosSupported,
-            spatialAudio = spatialAudio,
-            playingDolbyAtmos = playingDolbyAtmos,
-            skipSilence = skipSilence,
-            isFloatPcm = outputStatus.actualEncoding == AudioFormat.ENCODING_PCM_FLOAT,
-            onDismiss = { activeSheet = null },
-        )
-
         SoundEngineSheet.TRANSITION -> MelodicTransitionSheet(
             bitPerfectReady = bitPerfectReady,
             crossfade = crossfade,

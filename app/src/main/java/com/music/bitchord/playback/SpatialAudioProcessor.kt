@@ -28,6 +28,9 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
     @Volatile
     var enabled: Boolean = false
 
+    @Volatile
+    var mono: Boolean = false
+
     /** How much wider the stereo image gets. 1.0 = untouched. */
     private val widthGain = 2.5f
 
@@ -80,7 +83,19 @@ class SpatialAudioProcessor : BaseAudioProcessor() {
      * Preserves dynamic headroom without clamping to [-1.0f, +1.0f].
      */
     fun process(block: AudioBlock) {
-        if (!enabled || block.frameCount == 0) return
+        if (block.frameCount == 0) return
+        if (mono && block.channelCount == 2) {
+            val totalSamples = block.frameCount * 2
+            var idx = 0
+            while (idx < totalSamples) {
+                val mid = (block.samples[idx] + block.samples[idx + 1]) * 0.5f
+                block.samples[idx] = mid
+                block.samples[idx + 1] = mid
+                idx += 2
+            }
+            return
+        }
+        if (!enabled) return
         if (block.channelCount != 2) return // Spatial widening only applies to stereo
 
         val delaySize = delayLeft.size

@@ -22,6 +22,7 @@ import com.music.bitchord.playback.audio.parametric.ParametricEqPresets
 import com.music.bitchord.playback.audio.parametric.ParametricEqSettings
 import com.music.bitchord.playback.audio.parametric.PeakLimiter
 import com.music.bitchord.playback.audio.parametric.ResponseCurve
+import com.music.bitchord.playback.audio.parametric.VolumeCurveSettings
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,10 +30,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import kotlin.math.max
+import kotlin.math.pow
 
 
 /**
@@ -506,6 +509,12 @@ object AppSettings {
     /** Melodic Dark parametric biquad equalizer settings & user presets. */
     val parametricEqSettings = MutableStateFlow(ParametricEqSettings())
     val parametricEqPresets = MutableStateFlow<List<ParametricEqPreset>>(emptyList())
+
+    /** Melodic Dark Audio FX settings. */
+    val monoAudio = MutableStateFlow(false)
+    val playbackPreservePitch = MutableStateFlow(true)
+    val playbackPitchSemitones = MutableStateFlow(0f)
+    val volumeCurve = MutableStateFlow(VolumeCurveSettings())
 
     private val parametricJson = Json {
         ignoreUnknownKeys = true
@@ -1263,6 +1272,14 @@ object AppSettings {
                 parametricJson.decodeFromString(ListSerializer(ParametricEqPreset.serializer()), raw)
             }.getOrNull()
         } ?: emptyList()
+        monoAudio.value = prefs.getBoolean(KEY_MONO_AUDIO, false)
+        playbackPreservePitch.value = prefs.getBoolean(KEY_PLAYBACK_PRESERVE_PITCH, true)
+        playbackPitchSemitones.value = prefs.getFloat(KEY_PLAYBACK_PITCH_SEMITONES, 0f).coerceIn(-12f, 12f)
+        volumeCurve.value = VolumeCurveSettings(
+            enabled = prefs.getBoolean(KEY_VOLUME_CURVE_ENABLED, false),
+            exponent = prefs.getFloat(KEY_VOLUME_CURVE_EXPONENT, 2f).coerceIn(1f, 4f),
+            limit = prefs.getFloat(KEY_VOLUME_CURVE_LIMIT, 1f).coerceIn(0.2f, 1f),
+        )
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
@@ -1669,6 +1686,37 @@ object AppSettings {
 
     fun setParametricEqEnabled(value: Boolean) {
         updateParametricEq { it.copy(enabled = value) }
+    }
+
+    fun setMonoAudio(value: Boolean) {
+        monoAudio.value = value
+        prefs.edit().putBoolean(KEY_MONO_AUDIO, value).apply()
+    }
+
+    fun setPlaybackPreservePitch(value: Boolean) {
+        playbackPreservePitch.value = value
+        prefs.edit().putBoolean(KEY_PLAYBACK_PRESERVE_PITCH, value).apply()
+    }
+
+    fun setPlaybackPitchSemitones(value: Float) {
+        val clamped = value.coerceIn(-12f, 12f)
+        playbackPitchSemitones.value = clamped
+        prefs.edit().putFloat(KEY_PLAYBACK_PITCH_SEMITONES, clamped).apply()
+    }
+
+    fun updateVolumeCurve(transform: (VolumeCurveSettings) -> VolumeCurveSettings) {
+        val next = transform(volumeCurve.value).let {
+            it.copy(
+                exponent = it.exponent.coerceIn(1f, 4f),
+                limit = it.limit.coerceIn(0.2f, 1f),
+            )
+        }
+        volumeCurve.value = next
+        prefs.edit()
+            .putBoolean(KEY_VOLUME_CURVE_ENABLED, next.enabled)
+            .putFloat(KEY_VOLUME_CURVE_EXPONENT, next.exponent)
+            .putFloat(KEY_VOLUME_CURVE_LIMIT, next.limit)
+            .apply()
     }
 
     fun saveParametricEqPreset(name: String) {
@@ -2870,6 +2918,12 @@ object AppSettings {
     private const val KEY_EQ_BANDS = "equalizer_bands"
     private const val KEY_PARAMETRIC_EQ_SETTINGS = "parametric_eq_settings"
     private const val KEY_PARAMETRIC_EQ_PRESETS = "parametric_eq_presets"
+    private const val KEY_MONO_AUDIO = "mono_audio"
+    private const val KEY_PLAYBACK_PRESERVE_PITCH = "playback_preserve_pitch"
+    private const val KEY_PLAYBACK_PITCH_SEMITONES = "playback_pitch_semitones"
+    private const val KEY_VOLUME_CURVE_ENABLED = "volume_curve_enabled"
+    private const val KEY_VOLUME_CURVE_EXPONENT = "volume_curve_exponent"
+    private const val KEY_VOLUME_CURVE_LIMIT = "volume_curve_limit"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"

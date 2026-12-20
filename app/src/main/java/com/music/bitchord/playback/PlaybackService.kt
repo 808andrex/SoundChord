@@ -7778,7 +7778,19 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun applySettings(player: ExoPlayer) {
         player.skipSilenceEnabled = AppSettings.skipSilence.value
-        player.setPlaybackSpeed(AppSettings.playbackSpeed.value)
+        val speed = AppSettings.playbackSpeed.value
+        if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
+            val preservePitch = AppSettings.playbackPreservePitch.value
+            val semitones = AppSettings.playbackPitchSemitones.value
+            val pitch = if (preservePitch) 2.0.pow(semitones / 12.0).toFloat() else speed
+            player.playbackParameters = androidx.media3.common.PlaybackParameters(
+                speed.coerceIn(0.1f, 8f),
+                pitch.coerceIn(0.1f, 8f),
+            )
+            player.volume = AppSettings.volumeCurve.value.gain(1f)
+        } else {
+            player.setPlaybackSpeed(speed)
+        }
         // Restore persisted shuffle and repeat states on startup. Assign both
         // values: Android can destroy and recreate the service while retaining
         // this process, so QueueShuffle's process-wide object may still hold
@@ -8182,14 +8194,39 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
-            // Not applied to a player mid-transition: [CrossfadeController]
-            // stacks a beatmatch stretch on top of this setting, and writing the
-            // raw value over it would drop the incoming track back to its own
-            // tempo halfway through a blend. The controller re-reads the setting
-            // when it restores the rate, so the change still lands.
-            AppSettings.playbackSpeed.collect { speed ->
+            combine(
+                AppSettings.playbackSpeed,
+                AppSettings.playbackPreservePitch,
+                AppSettings.playbackPitchSemitones,
+                AppSettings.visualTheme,
+            ) { speed, preservePitch, semitones, theme ->
+                if (theme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
+                    val pitch = if (preservePitch) 2.0.pow(semitones / 12.0).toFloat() else speed
+                    androidx.media3.common.PlaybackParameters(
+                        speed.coerceIn(0.1f, 8f),
+                        pitch.coerceIn(0.1f, 8f),
+                    )
+                } else {
+                    androidx.media3.common.PlaybackParameters(speed, 1f)
+                }
+            }.collect { params ->
                 if (crossfade?.isTransitioning() == true) return@collect
-                crossfade?.applyPlaybackSpeed(speed) ?: eachPlayer { it.setPlaybackSpeed(speed) }
+                if (params.pitch == 1f) {
+                    crossfade?.applyPlaybackSpeed(params.speed) ?: eachPlayer { it.setPlaybackSpeed(params.speed) }
+                } else {
+                    eachPlayer { it.playbackParameters = params }
+                }
+            }
+        }
+        scope.launch {
+            AppSettings.monoAudio.collect { applySpatialAudioEnabled() }
+        }
+        scope.launch {
+            AppSettings.volumeCurve.collect { curve ->
+                if (crossfade?.isTransitioning() == true) return@collect
+                if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
+                    player?.volume = curve.gain(1f)
+                }
             }
         }
         scope.launch {
@@ -8310,8 +8347,12 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun applySpatialAudioEnabled() {
         val enabled = AppSettings.spatialAudio.value && !activeTrackIsDolbyAtmos
+        val mono = AppSettings.monoAudio.value &&
+            AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
         spatialAudioProcessorA.enabled = enabled
         spatialAudioProcessorB.enabled = enabled
+        spatialAudioProcessorA.mono = mono
+        spatialAudioProcessorB.mono = mono
     }
 
     /**

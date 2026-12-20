@@ -528,8 +528,18 @@ fun SettingsScreen(
         com.music.bitchord.ui.melodic.MelodicSoundEngineScreen(
             onBack = onBack,
             onEqualizer = onEqualizer,
+            onAudioFx = { onOpenSection(SettingsCategory.MELODIC_AUDIO_FX) },
             onConfirmBitPerfect = onConfirmBitPerfect,
             onConfirmFixedVolume = onConfirmFixedVolume,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_AUDIO_FX && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        com.music.bitchord.ui.melodic.MelodicAudioFxScreen(
+            onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -3983,6 +3993,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
     LANGUAGE(R.string.language),
+    MELODIC_AUDIO_FX(R.string.melodic_sound_engine_effects),
     ;
 
     val icon: ImageVector
@@ -4005,6 +4016,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
             LANGUAGE -> SfIcons.Language
+            MELODIC_AUDIO_FX -> SfIcons.Tune
         }
 }
 

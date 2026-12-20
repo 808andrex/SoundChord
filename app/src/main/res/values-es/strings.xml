@@ -1419,6 +1419,37 @@
     <string name="melodic_eq_search_headphones">Buscar audífonos (ej. WH1000, KZ EDX)</string>
     <string name="melodic_eq_no_results">No se encontraron modelos</string>
     <string name="melodic_eq_measurements_count">%1$d mediciones</string>
+    <string name="melodic_fx_mono_title">Audio mono</string>
+    <string name="melodic_fx_mono_subtitle">Combina los canales izquierdo y derecho en uno</string>
+    <string name="melodic_fx_atmos_title">Dolby Atmos y envolvente</string>
+    <string name="melodic_fx_atmos_decoder">Decodificador Atmos</string>
+    <string name="melodic_fx_atmos_spatializer">Espacializador Android</string>
+    <string name="melodic_fx_yes">Sí</string>
+    <string name="melodic_fx_no">No</string>
+    <string name="melodic_fx_state_on">Activo</string>
+    <string name="melodic_fx_state_off">Inactivo</string>
+    <string name="melodic_fx_state_unavailable">No disponible</string>
+    <string name="melodic_fx_needs_android_12">Android 12L+</string>
+    <string name="melodic_fx_speed_title">Velocidad de reproducción</string>
+    <string name="melodic_fx_pitch_stays">Tono preservado</string>
+    <string name="melodic_fx_pitch_follows">El tono sigue a la velocidad</string>
+    <string name="melodic_fx_speed_normal">Normal</string>
+    <string name="melodic_fx_speed_slowed">Lento 0.85×</string>
+    <string name="melodic_fx_speed_nightcore">Nightcore</string>
+    <string name="melodic_fx_preserve_pitch">Preservar tono</string>
+    <string name="melodic_fx_pitch">Tono</string>
+    <string name="melodic_fx_semitones">%1$s st</string>
+    <string name="melodic_fx_volume_title">Volumen exponencial</string>
+    <string name="melodic_fx_curve_gentle">Suave</string>
+    <string name="melodic_fx_curve_exponential">Exponencial</string>
+    <string name="melodic_fx_curve_steep">Pronunciada</string>
+    <string name="melodic_fx_curve_label">Curva</string>
+    <string name="melodic_fx_volume_limit">Límite de volumen</string>
+    <string name="melodic_fx_volume_note">Distribuye los niveles bajos con mayor precisión en el deslizador</string>
+    <string name="melodic_fx_stage2_hint">Controles de Boost y Compresión disponibles en la Etapa 2</string>
+    <string name="melodic_fx_mono_short">MONO</string>
+    <string name="melodic_fx_speed_short">VELOCIDAD</string>
+    <string name="melodic_fx_volume_short">VOLUMEN</string>
 
     <string name="settings_search_empty">No hay ajustes que coincidan con “%1$s”</string>
 
