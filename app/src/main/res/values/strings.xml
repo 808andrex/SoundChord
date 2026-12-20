@@ -2265,4 +2265,19 @@
     <string name="signal_badge_processed">PROCESSED</string>
     <string name="signal_badge_bitperfect">BIT-PERFECT</string>
     <string name="signal_badge_mixer">MIXER</string>
+    <string name="crossmix">CrossMix</string>
+    <string name="crossmix_style">Style</string>
+    <string name="crossmix_style_auto">Let SoundChord choose</string>
+    <string name="crossmix_length">Duration</string>
+    <string name="crossmix_length_short">Short</string>
+    <string name="crossmix_length_medium">Medium</string>
+    <string name="crossmix_length_long">Long</string>
+    <string name="crossmix_tempo_match">Tempo match</string>
+    <string name="crossmix_tempo_off">Off</string>
+    <string name="crossmix_tempo_gentle">Gentle</string>
+    <string name="crossmix_tempo_full">Full</string>
+    <string name="crossmix_always_mix">Always mix</string>
+    <string name="crossmix_always_mix_subtitle">Always overlap and blend tracks cleanly, even without a clear beat lock.</string>
+    <string name="crossmix_stunts">Stunts</string>
+    <string name="crossmix_stunts_subtitle">Allow backspins, tape stops, risers and similar effects on energy jumps.</string>
 </resources>

@@ -13,6 +13,7 @@ import com.music.bitchord.playback.audio.parametric.ParametricBiquadProcessor
 import com.music.bitchord.playback.audio.parametric.ReverbAudioProcessor
 import com.music.bitchord.playback.audio.stage.StageAudioProcessor
 import com.music.bitchord.playback.audio.mixer.MixerAudioProcessor
+import com.music.bitchord.playback.crossmix.CrossmixTransitionAudioProcessor
 
 /**
  * Composite DSP chain executing BitChord's custom audio processors in their canonical sequence:
@@ -49,6 +50,7 @@ class DspChain(
     val loudnessFx: LoudnessFxProcessor = LoudnessFxProcessor(),
     val stage: StageAudioProcessor = StageAudioProcessor(),
     val mixer: MixerAudioProcessor = MixerAudioProcessor(),
+    val crossmix: CrossmixTransitionAudioProcessor = CrossmixTransitionAudioProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -66,8 +68,15 @@ class DspChain(
         loudnessFx.configure(sampleRate, channelCount)
         stage.configure(sampleRate, channelCount)
         mixer.configure(sampleRate, channelCount)
+        crossmix.configureFloat(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
         loudness.configure(sampleRate, channelCount)
+    }
+
+    fun onInputTimestamp(presentationTimeUs: Long) {
+        if (presentationTimeUs != androidx.media3.common.C.TIME_UNSET) {
+            crossmix.onInputTimestamp(presentationTimeUs)
+        }
     }
 
     /** A new track has begun gaplessly on this sink; see [LoudnessProcessor.onStreamBoundary]. */
@@ -119,6 +128,7 @@ class DspChain(
         mixer.process(block)
         loudnessFx.process(block)
         transition.process(block)
+        crossmix.processFloatBlock(block.samples, block.frameCount, currentChannelCount, currentSampleRate)
         // The equaliser leaves its overs in place for the stages after it to
         // see; the loudness stage's limiter is what catches whatever survives.
         // Spatial width, transition filtering and echo can all push the mix
@@ -127,7 +137,7 @@ class DspChain(
             equalizerShaping = equalizer.isShaping || parametricEqualizer.isShaping ||
                 eightD.isShaping || reverb.isShaping || stage.isShaping || mixer.isShaping || loudnessFx.isShaping,
             spatialEnabled = spatial.enabled,
-            transitionFiltering = transition.isFiltering,
+            transitionFiltering = transition.isFiltering || !crossmix.idle,
             echoEngaged = transition.isEchoing,
         )
 
@@ -145,6 +155,7 @@ class DspChain(
         mixer.flush()
         loudnessFx.flush()
         transition.flush()
+        crossmix.flushFloat()
         loudness.flush()
     }
 
@@ -159,6 +170,7 @@ class DspChain(
         mixer.reset()
         loudnessFx.reset()
         transition.reset()
+        crossmix.clear()
         loudness.reset()
     }
 

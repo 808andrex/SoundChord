@@ -58,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -658,6 +659,7 @@ private fun EditorialMainPlayerBody(
                 shown = shown,
                 durationMs = durationMs,
                 seekEnabled = !controlsLocked && !radioPlaying && durationMs > 0L,
+                mixing = mixing,
                 onScrub = onScrub,
                 onScrubFinished = onScrubFinished,
             )
@@ -686,6 +688,7 @@ private fun EditorialPlayerScrubber(
     shown: () -> Float,
     durationMs: Long,
     seekEnabled: Boolean,
+    mixing: Boolean,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
 ) {
@@ -695,6 +698,9 @@ private fun EditorialPlayerScrubber(
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var barWidthPx by remember { mutableFloatStateOf(1f) }
+    val mixBlend = PlayerSettings.smartMixBlend.collectAsStateWithLifecycle()
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
 
     val safeDuration = durationMs.coerceAtLeast(0L)
     val liveFraction = shown().coerceIn(0f, 1f)
@@ -789,28 +795,39 @@ private fun EditorialPlayerScrubber(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = formatEditorialTime(displayElapsedMs),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = visualConfig.editorialSecondaryText,
-            )
-            Text(
-                text = if (safeDuration > 0L) formatEditorialTime(safeDuration) else "--:--",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = visualConfig.editorialSecondaryText,
-            )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = formatEditorialTime(displayElapsedMs),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = visualConfig.editorialSecondaryText,
+                )
+                Text(
+                    text = if (safeDuration > 0L) formatEditorialTime(safeDuration) else "--:--",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = visualConfig.editorialSecondaryText,
+                )
+            }
+            val mixingShown by remember { derivedStateOf { mixPulse.cover > 0f } }
+            if (mixingShown || mixing) {
+                MixingLabel(
+                    pulse = mixPulse,
+                    modifier = Modifier.align(Alignment.Center),
+                    tint = accent,
+                    color = visualConfig.editorialOnBackground,
+                )
+            }
         }
     }
 }

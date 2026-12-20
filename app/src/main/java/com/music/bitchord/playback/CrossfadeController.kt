@@ -1091,6 +1091,12 @@ class CrossfadeController(
                 return
             }
         }
+        if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
+            AppSettings.smartFadeEnabled.value
+        ) {
+            AppSettings.smartTransitionWindow.value = null
+            return
+        }
         if (!AppSettings.smartFadeEnabled.value) {
             val item = player.currentMediaItem
             val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
@@ -1222,6 +1228,12 @@ class CrossfadeController(
         // an unlooped queue would have had it measured minutes earlier. The
         // measurement is the same either way, so it may as well be made during
         // the loop rather than after it.
+        if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
+            AppSettings.smartFadeEnabled.value
+        ) {
+            AppSettings.smartTransitionWindow.value = null
+            return
+        }
         if (player.repeatMode == Player.REPEAT_MODE_ONE) {
             if (AppSettings.smartFadeEnabled.value) requestAnalysisAround(player, duration)
             // Stale otherwise: the marker would keep describing the transition

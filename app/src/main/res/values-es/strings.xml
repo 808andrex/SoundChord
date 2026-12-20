@@ -2389,4 +2389,19 @@
     <string name="signal_badge_processed">PROCESADO</string>
     <string name="signal_badge_bitperfect">BIT-PERFECT</string>
     <string name="signal_badge_mixer">MIXER</string>
+    <string name="crossmix">CrossMix</string>
+    <string name="crossmix_style">Estilo</string>
+    <string name="crossmix_style_auto">Que SoundChord elija</string>
+    <string name="crossmix_length">Duración</string>
+    <string name="crossmix_length_short">Corta</string>
+    <string name="crossmix_length_medium">Media</string>
+    <string name="crossmix_length_long">Larga</string>
+    <string name="crossmix_tempo_match">Ajuste de tempo</string>
+    <string name="crossmix_tempo_off">Desactivado</string>
+    <string name="crossmix_tempo_gentle">Suave</string>
+    <string name="crossmix_tempo_full">Completo</string>
+    <string name="crossmix_always_mix">Mezclar siempre</string>
+    <string name="crossmix_always_mix_subtitle">Solapa y mezcla las pistas siempre de forma limpia, incluso sin sincronía exacta de pulso.</string>
+    <string name="crossmix_stunts">Acrobacias</string>
+    <string name="crossmix_stunts_subtitle">Permite backspins, frenados de cinta, risers y efectos similares en saltos de energía.</string>
 </resources>

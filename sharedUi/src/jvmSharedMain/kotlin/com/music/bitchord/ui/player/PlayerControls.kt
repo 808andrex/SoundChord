@@ -316,8 +316,12 @@ internal fun PlayerScrubber(
  * no glow: over artwork, a white haze reads as grey fog rather than light.
  */
 @Composable
-private fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
-    val tint = chromeWhite(1f)
+internal fun MixingLabel(
+    pulse: MixPulse,
+    modifier: Modifier = Modifier,
+    tint: Color = chromeWhite(1f),
+    color: Color = chromeWhite(0.85f),
+) {
     Text(
         text = stringResource(Res.string.mixing),
         modifier = modifier
@@ -355,7 +359,7 @@ private fun MixingLabel(pulse: MixPulse, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.Medium,
             fontSize = (MaterialTheme.typography.labelMedium.fontSize.value + BADGE_SIZE_BUMP).sp,
         ),
-        color = chromeWhite(0.85f),
+        color = color,
         maxLines = 1,
     )
 }

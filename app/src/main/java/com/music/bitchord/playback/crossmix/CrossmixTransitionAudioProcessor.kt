@@ -183,6 +183,80 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
     /** whether this side can play a transition: its track is a format the renderer handles */
     val canRender: Boolean get() = supported && sampleRate > 0
 
+    fun configureFloat(sampleRate: Int, channelCount: Int) {
+        val ok = sampleRate > 0 && (channelCount == 1 || channelCount == 2)
+        pendingSupported = ok
+        pendingRate = sampleRate
+        pendingChannels = channelCount
+        supported = ok
+        this.sampleRate = sampleRate
+        this.channels = channelCount
+        synchronized(dspLock) {
+            if (script != null && ok) dsp.ensure(sampleRate)
+        }
+    }
+
+    fun flushFloat() {
+        synchronized(dspLock) {
+            if (script != null && sampleRate > 0) dsp.ensure(sampleRate)
+            dsp.clearState()
+        }
+        clockValid = false
+        if (scriptHeard) {
+            if (script?.role == CrossmixRole.Incoming) clear() else fadingOut = true
+        }
+    }
+
+    fun processFloatBlock(samples: FloatArray, frames: Int, channelCount: Int, sampleRate: Int) {
+        if (frames <= 0 || channelCount <= 0 || sampleRate <= 0) return
+        if (this.sampleRate != sampleRate || this.channels != channelCount) {
+            configureFloat(sampleRate, channelCount)
+        }
+        val timestamp = pendingTimestampUs
+        if (timestamp != Long.MIN_VALUE) {
+            pendingTimestampUs = Long.MIN_VALUE
+            mediaFrame = (timestamp - streamOffsetUs) * sampleRate / 1_000_000.0
+            clockValid = mediaFrame > -sampleRate
+        }
+        val armed = armedScript
+        if (armed == null || !supported) {
+            mediaFrame += frames
+            if (armed == null) idle = true
+            return
+        }
+        synchronized(dspLock) {
+            if (!dsp.ready(sampleRate)) {
+                mediaFrame += frames
+                return
+            }
+            if (armed.generation != renderedGeneration) {
+                renderedGeneration = armed.generation
+                dsp.resetForNewScript(keepDelayAndHistory = armed.preserveDelayAndHistory)
+            }
+            val active = armed.script
+            if (silenced) {
+                JointLevel.release(active.role)
+                samples.fill(0f, 0, frames * channelCount)
+                mediaFrame += frames
+                return
+            }
+            dsp.renderInternal(
+                input = null,
+                output = null,
+                floatSamples = samples,
+                frames = frames,
+                channelCount = channelCount,
+                s = active,
+                generation = armed.generation,
+            )
+            if (active.role == CrossmixRole.Outgoing && !currentBeat.isNaN() && currentBeat > active.endBeat &&
+                armedScript?.generation == armed.generation
+            ) {
+                silenced = true
+            }
+        }
+    }
+
     override fun isActive(): Boolean = pendingSupported
 
     fun canBypass(): Boolean = armedScript == null || sampleRate <= 0
@@ -450,6 +524,18 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         }
 
         fun render(input: ByteBuffer, output: ByteBuffer, frames: Int, channelCount: Int, s: Script, generation: Int) {
+            renderInternal(input, output, null, frames, channelCount, s, generation)
+        }
+
+        fun renderInternal(
+            input: ByteBuffer?,
+            output: ByteBuffer?,
+            floatSamples: FloatArray?,
+            frames: Int,
+            channelCount: Int,
+            s: Script,
+            generation: Int,
+        ) {
             val sr = rate.toDouble()
             var processed = 0
             while (processed < frames) {
@@ -486,7 +572,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     noiseLevel = params.noiseLevel
                     started = true
                 }
-                renderBlock(input, output, block, channelCount, s, beat)
+                renderBlock(input, output, floatSamples, processed, block, channelCount, s, beat)
                 processed += block
                 mediaFrame += block
             }
@@ -517,7 +603,16 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             clockCorrectionMs = if (abs(clockMs - expected) < 5_000.0) 0.0 else expected + 250.0 - clockMs
         }
 
-        private fun renderBlock(input: ByteBuffer, output: ByteBuffer, block: Int, channelCount: Int, s: Script, beat: Float) {
+        private fun renderBlock(
+            input: ByteBuffer?,
+            output: ByteBuffer?,
+            floatSamples: FloatArray?,
+            floatFrameOffset: Int,
+            block: Int,
+            channelCount: Int,
+            s: Script,
+            beat: Float,
+        ) {
             val sr = rate.toFloat()
             val inv = 1f / block
             val musicalBeatFrames = s.musicalBeatMs * rate / 1_000.0
@@ -587,8 +682,16 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             val crushLevels = 65_536f / (1 shl (crushT * 11f).toInt().coerceIn(0, 11))
 
             for (i in 0 until block) {
-                var l = input.getShort() / 32_768f
-                var r = if (channelCount == 2) input.getShort() / 32_768f else l
+                var l: Float
+                var r: Float
+                if (floatSamples != null) {
+                    val idx = (floatFrameOffset + i) * channelCount
+                    l = floatSamples[idx]
+                    r = if (channelCount == 2) floatSamples[idx + 1] else l
+                } else {
+                    l = input!!.getShort() / 32_768f
+                    r = if (channelCount == 2) input.getShort() / 32_768f else l
+                }
                 val dryL = l; val dryR = r
 
                 // record what just arrived, then read the deck
@@ -765,8 +868,14 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
 
                 mixL = limit(mixL); mixR = limit(mixR)
                 if (mixL.isNaN() || mixR.isNaN()) { mixL = 0f; mixR = 0f; clearState() }
-                output.putShort((mixL * 32_767f).roundToInt().coerceIn(-32_768, 32_767).toShort())
-                if (channelCount == 2) output.putShort((mixR * 32_767f).roundToInt().coerceIn(-32_768, 32_767).toShort())
+                if (floatSamples != null) {
+                    val idx = (floatFrameOffset + i) * channelCount
+                    floatSamples[idx] = mixL
+                    if (channelCount == 2) floatSamples[idx + 1] = mixR
+                } else {
+                    output!!.putShort((mixL * 32_767f).roundToInt().coerceIn(-32_768, 32_767).toShort())
+                    if (channelCount == 2) output.putShort((mixR * 32_767f).roundToInt().coerceIn(-32_768, 32_767).toShort())
+                }
             }
             JointLevel.publish(s.role, peak)
             // faded all the way out: off, and fresh for the next time it's wanted

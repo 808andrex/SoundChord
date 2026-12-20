@@ -27,6 +27,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.core.net.toUri
@@ -98,6 +99,10 @@ import com.music.bitchord.playback.audio.stage.StageOutput
 import com.music.bitchord.playback.audio.stage.StageParams
 import com.music.bitchord.playback.audio.mixer.MixerAudioProcessor
 import com.music.bitchord.playback.audio.mixer.MixerStore
+import com.music.bitchord.playback.crossmix.CrossmixAnalysisRepository
+import com.music.bitchord.playback.crossmix.CrossmixDirector
+import com.music.bitchord.playback.crossmix.CrossmixSettings
+import com.music.bitchord.playback.crossmix.CrossmixTransitionAudioProcessor
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -164,6 +169,7 @@ import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.scrobbling.ListenBrainzManager
 import com.music.bitchord.data.scrobbling.ScrobbleManager
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.MixBlend
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.settings.permits
@@ -706,6 +712,11 @@ class PlaybackService : MediaLibraryService() {
     private val mixerB = MixerAudioProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
     private val transitionFilterB = TransitionFilterProcessor()
+    private val crossmixA = CrossmixTransitionAudioProcessor()
+    private val crossmixB = CrossmixTransitionAudioProcessor()
+    private var crossmixAnalyses: CrossmixAnalysisRepository? = null
+    private var crossmixDirector: CrossmixDirector? = null
+    private var crossmixStartLatencyMs: Double? = null
 
     /**
      * Loudness normalization, one per player like the other stages — see
@@ -720,7 +731,7 @@ class PlaybackService : MediaLibraryService() {
         scopeProvider = { scope },
         playerProvider = { player },
         filterProvider = { activeFilter },
-        isCrossfadeBusy = { crossfade?.isTransitioning() == true },
+        isCrossfadeBusy = { crossfade?.isTransitioning() == true || crossmixDirector?.isTransitioning == true },
         targetVolumeProvider = {
             if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
                 AppSettings.volumeCurve.value.gain(1f)
@@ -766,6 +777,16 @@ class PlaybackService : MediaLibraryService() {
 
     private fun spareLoudness(): LoudnessProcessor =
         if (activeFilter === transitionFilterA) loudnessB else loudnessA
+
+    private fun activeCrossmix(): CrossmixTransitionAudioProcessor =
+        if (activeFilter === transitionFilterA) crossmixA else crossmixB
+
+    private fun spareCrossmix(): CrossmixTransitionAudioProcessor =
+        if (activeFilter === transitionFilterA) crossmixB else crossmixA
+
+    private fun isCrossmixActiveMode(): Boolean =
+        AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
+            AppSettings.smartFadeEnabled.value
 
     /** Automix's DSP analyzer — see [com.music.bitchord.playback.smart.TrackAnalyzer]. */
     private val trackAnalyzer = com.music.bitchord.playback.smart.TrackAnalyzer(this, AudioCache)
@@ -1126,6 +1147,10 @@ class PlaybackService : MediaLibraryService() {
                 clearDiscordPresence()
                 stopLyricsTicker()
             }
+            if (isCrossmixActiveMode()) {
+                crossmixDirector?.nudge()
+                crossmixDirector?.schedule()
+            }
         }
 
         /**
@@ -1150,6 +1175,15 @@ class PlaybackService : MediaLibraryService() {
             // pause the listener asked for from one another app imposed, and
             // [Player] does not keep the answer around to be asked later.
             partySync?.onPlayWhenReadyChanged(playWhenReady, reason)
+            if (isCrossmixActiveMode() && crossmixDirector?.isTransitioning == true) {
+                AppSettings.smartMixInProgress.value = playWhenReady
+                AppSettings.smartMixBlend.value = if (playWhenReady) {
+                    AppSettings.smartMixBlend.value?.copy(playing = true)
+                        ?: MixBlend(beatMs = 500f, beatAnchorNanos = System.nanoTime(), playing = true)
+                } else {
+                    null
+                }
+            }
         }
 
         /**
@@ -1173,6 +1207,7 @@ class PlaybackService : MediaLibraryService() {
                 // The watch extrapolates its progress ring from the last
                 // position it was given, the same way Discord does.
                 WearBridge.republish(this@PlaybackService, exoPlayer)
+                if (isCrossmixActiveMode()) crossmixDirector?.onUserSeek()
             }
         }
 
@@ -1204,6 +1239,10 @@ class PlaybackService : MediaLibraryService() {
             // A queue inverse loads the receiver explicitly with the saved clock/play state.
             // Do not let the ordinary transition path race it with a zero-position load.
             if (!isQueueUndoRestoring(exoPlayer)) speakers.onLocalTransition(mediaItem, reason)
+            if (isCrossmixActiveMode()) {
+                crossmixDirector?.onItemChanged()
+                crossmixDirector?.schedule()
+            }
 
             // No crossfade case to allow for here any more. A blended advance
             // never reaches this callback — the incoming track starts as the
@@ -1258,6 +1297,10 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            if (isCrossmixActiveMode() && state == Player.STATE_READY) {
+                crossmixDirector?.nudge()
+                crossmixDirector?.schedule()
+            }
             if (state == Player.STATE_ENDED) {
                 SleepTimer.cancel()
                 // The queue ran dry, so no transition will ever close the last
@@ -1995,6 +2038,7 @@ class PlaybackService : MediaLibraryService() {
             stageA,
             mixerA,
             transitionFilterA,
+            crossmixA,
             loudnessA,
             ownsSession = true,
         )
@@ -2008,6 +2052,7 @@ class PlaybackService : MediaLibraryService() {
             stageB,
             mixerB,
             transitionFilterB,
+            crossmixB,
             loudnessB,
             ownsSession = false,
         )
@@ -2094,8 +2139,15 @@ class PlaybackService : MediaLibraryService() {
 
         val controller = createCrossfadeController()
         crossfade = controller
-        QueueShuffle.isCrossfadeTransitioning = { crossfade?.isTransitioning() == true }
+        val analyses = CrossmixAnalysisRepository(this) { AudioCache.playbackFactory(defaultDataSourceFactory) }
+        crossmixAnalyses = analyses
+        val director = createCrossmixDirector(analyses)
+        crossmixDirector = director
+        QueueShuffle.isCrossfadeTransitioning = {
+            crossfade?.isTransitioning() == true || crossmixDirector?.isTransitioning == true
+        }
         controller.start()
+        if (isCrossmixActiveMode()) director.schedule()
 
         val initialSessionPlayer = newSessionPlayer(exoPlayer, controller)
         val facade = StableSessionPlayer(initialSessionPlayer)
@@ -2752,6 +2804,7 @@ class PlaybackService : MediaLibraryService() {
                 loudnessB.setBlendTrim(1f)
                 if (!holdsSwitchBar) {
                     AppSettings.smartMixInProgress.value = false
+        AppSettings.smartMixBlend.value = null
                 }
             }
             } finally {
@@ -3059,7 +3112,8 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun settleQueueUndoEdit(): Boolean = withTimeoutOrNull(5_000L) {
         versionSwapJob?.join()
         if (crossfade?.isTransitioning() == true) crossfade?.onSkipRequested()
-        while (crossfade?.isTransitioning() == true || versionSwapJob?.isActive == true) delay(16L)
+        crossmixDirector?.onItemChanged()
+        while (crossfade?.isTransitioning() == true || crossmixDirector?.isTransitioning == true || versionSwapJob?.isActive == true) delay(16L)
         true
     } ?: false
 
@@ -4257,10 +4311,11 @@ class PlaybackService : MediaLibraryService() {
         stage: StageAudioProcessor,
         mixer: MixerAudioProcessor,
         filter: TransitionFilterProcessor,
+        crossmix: CrossmixTransitionAudioProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, stage, mixer, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, stage, mixer, filter, crossmix, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(mediaAwareLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -6943,8 +6998,119 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** Drop every service-side reference that could resurrect the former queue. */
+    private fun createCrossmixDirector(analyses: CrossmixAnalysisRepository): CrossmixDirector =
+        CrossmixDirector(
+            scope = scope,
+            host = object : CrossmixDirector.Host {
+                override val currentPlayer: ExoPlayer
+                    get() = requireNotNull(player)
+
+                override fun processorFor(player: Player): CrossmixTransitionAudioProcessor? = when {
+                    player === this@PlaybackService.player -> activeCrossmix()
+                    player === this@PlaybackService.spare -> spareCrossmix()
+                    else -> null
+                }
+
+                override fun createIncoming(
+                    index: Int,
+                    positionMs: Long,
+                    parameters: PlaybackParameters,
+                ): ExoPlayer? {
+                    val current = this@PlaybackService.player ?: return null
+                    val standby = this@PlaybackService.spare ?: return null
+                    val count = current.mediaItemCount
+                    if (index !in 0 until count) return null
+                    val items = (0 until count).map { current.getMediaItemAt(it) }
+                    standby.stop()
+                    standby.clearMediaItems()
+                    standby.setMediaItems(items, index, positionMs.coerceAtLeast(0L))
+                    standby.repeatMode = current.repeatMode
+                    standby.shuffleModeEnabled = current.shuffleModeEnabled
+                    standby.playbackParameters = parameters
+                    standby.volume = current.volume
+                    standby.playWhenReady = false
+                    return standby
+                }
+
+                override fun promote(incoming: ExoPlayer, outgoing: ExoPlayer) {
+                    adoptPlayer(outgoing, incoming)
+                }
+
+                override fun release(outgoing: ExoPlayer) {
+                    outgoing.stop()
+                    outgoing.clearMediaItems()
+                    outgoing.playbackParameters = baseParameters()
+                    outgoing.volume = this@PlaybackService.player?.volume ?: 1f
+                }
+
+                override fun discard(incoming: ExoPlayer) {
+                    incoming.stop()
+                    incoming.clearMediaItems()
+                    incoming.playbackParameters = baseParameters()
+                }
+
+                override fun crossmixBlocker(): String? = when {
+                    !isCrossmixActiveMode() -> "CrossMix off"
+                    BitPerfectOutput.ready.value -> "Bit-Perfect active"
+                    ListenTogether.state.value.inParty -> "Listen Together active"
+                    SleepTimer.afterTrack.value -> "Sleep timer after track"
+                    versionSwapJob?.isActive == true -> "Version swap active"
+                    currentPlayer.repeatMode == Player.REPEAT_MODE_ONE -> "Repeat one active"
+                    else -> null
+                }
+
+                override fun nextIndex(): Int = currentPlayer.nextMediaItemIndex
+
+                override suspend fun lyrics(item: MediaItem): String? = null
+
+                override fun baseParameters(): PlaybackParameters {
+                    val speed = AppSettings.playbackSpeed.value
+                    val pitch = if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
+                        val semitones = AppSettings.playbackPitchSemitones.value
+                        val preserve = AppSettings.playbackPreservePitch.value
+                        val p = Math.pow(2.0, semitones / 12.0).toFloat()
+                        if (preserve) p else speed * p
+                    } else {
+                        1f
+                    }
+                    return PlaybackParameters(speed, pitch)
+                }
+
+                override fun albumOf(index: Int): String? {
+                    val p = currentPlayer
+                    if (index !in 0 until p.mediaItemCount) return null
+                    return p.getMediaItemAt(index).mediaMetadata.albumTitle?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                }
+
+                override fun keepGaplessAlbums(): Boolean = AppSettings.keepGaplessAlbums.value
+
+                override fun settings(): CrossmixSettings = AppSettings.crossmixSettings.value
+
+                override fun learnedStartLatencyMs(): Double? = crossmixStartLatencyMs
+
+                override fun onMixingChanged(mixing: Boolean, beatMs: Float) {
+                    AppSettings.smartMixInProgress.value = mixing
+                    AppSettings.smartMixBlend.value = if (mixing) {
+                        MixBlend(
+                            beatMs = beatMs.coerceIn(250f, 1500f),
+                            beatAnchorNanos = System.nanoTime(),
+                            playing = true,
+                        )
+                    } else {
+                        null
+                    }
+                }
+
+                override fun onStartLatencyLearned(ms: Double) {
+                    crossmixStartLatencyMs = ms
+                }
+            },
+            analyses = analyses,
+        )
+
     private fun beginRadioQueue() {
         crossfade?.onSkipRequested()
+        crossmixDirector?.onItemChanged()
         clearBoundedContext()
         autoplayLoadJob?.cancel()
         autoplayLoadJob = null
@@ -7734,6 +7900,7 @@ class PlaybackService : MediaLibraryService() {
         stage: StageAudioProcessor,
         mixer: MixerAudioProcessor,
         transition: TransitionFilterProcessor,
+        crossmix: CrossmixTransitionAudioProcessor,
         loudness: LoudnessProcessor,
     ) = object : FfmpegFallbackRenderersFactory(this) {
         init {
@@ -7826,6 +7993,7 @@ class PlaybackService : MediaLibraryService() {
                 loudnessFx = loudnessFx,
                 stage = stage,
                 mixer = mixer,
+                crossmix = crossmix,
             )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
@@ -8083,6 +8251,7 @@ class PlaybackService : MediaLibraryService() {
 
         oldActive.playWhenReady = false
         crossfade?.release()
+        crossmixDirector?.onItemChanged()
         oldActive.removeListener(playbackListener)
         oldActive.removeAnalyticsListener(formatListener)
 
@@ -8099,6 +8268,7 @@ class PlaybackService : MediaLibraryService() {
             stageA,
             mixerA,
             transitionFilterA,
+            crossmixA,
             loudnessA,
             ownsSession = true,
         )
@@ -8112,6 +8282,7 @@ class PlaybackService : MediaLibraryService() {
             stageB,
             mixerB,
             transitionFilterB,
+            crossmixB,
             loudnessB,
             ownsSession = false,
         )
@@ -8352,6 +8523,17 @@ class PlaybackService : MediaLibraryService() {
                 val isMelodic = theme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
                 mixerA.themeActive = isMelodic
                 mixerB.themeActive = isMelodic
+            }
+        }
+        scope.launch {
+            combine(
+                AppSettings.visualTheme,
+                AppSettings.smartFadeEnabled,
+                AppSettings.crossmixSettings,
+                AppSettings.keepGaplessAlbums,
+                AppSettings.playbackSpeed,
+            ) { _, _, _, _, _ -> Unit }.collect {
+                crossmixDirector?.onSettingsChanged()
             }
         }
         scope.launch {
@@ -8991,6 +9173,10 @@ class PlaybackService : MediaLibraryService() {
         QueueShuffle.isCrossfadeTransitioning = null
         crossfade?.release()
         crossfade = null
+        crossmixDirector?.release()
+        crossmixDirector = null
+        AppSettings.smartMixInProgress.value = false
+        AppSettings.smartMixBlend.value = null
         mediaSession?.release()
         mediaSession = null
         player?.removeListener(playbackListener)

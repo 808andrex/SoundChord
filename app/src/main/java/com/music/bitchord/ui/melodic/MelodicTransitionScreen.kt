@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,13 +55,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.data.settings.OutputPcmMode
 import com.music.bitchord.data.settings.TransportFadeEffect
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
-import com.music.bitchord.playback.smart.AutomixModels
-import com.music.bitchord.ui.components.CleanConfirmationAlert
+import com.music.bitchord.playback.crossmix.CrossmixLength
+import com.music.bitchord.playback.crossmix.CrossmixStyle
+import com.music.bitchord.playback.crossmix.CrossmixTempoMatch
 import com.music.bitchord.ui.components.IosSwitch
 import kotlin.math.roundToInt
 
@@ -85,8 +86,7 @@ fun MelodicTransitionScreen(
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
     val crossfadeOnSkip by AppSettings.crossfadeOnSkip.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
-    val automixModels by AutomixModels.state.collectAsStateWithLifecycle()
-    val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
+    val crossmixSettings by AppSettings.crossmixSettings.collectAsStateWithLifecycle()
     val keepGaplessAlbums by AppSettings.keepGaplessAlbums.collectAsStateWithLifecycle()
     val transportFadeEnabled by AppSettings.transportFadeEnabled.collectAsStateWithLifecycle()
     val transportFadeSkipBlend by AppSettings.transportFadeSkipBlend.collectAsStateWithLifecycle()
@@ -96,8 +96,6 @@ fun MelodicTransitionScreen(
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
     val isFloatPcm = outputStatus.requestedPcmMode == OutputPcmMode.FLOAT_32
-
-    var confirmDeleteAutomixModel by remember { mutableStateOf(false) }
 
     val selectedMode = when {
         smartFade -> MelodicTransitionMode.AUTOMIX
@@ -243,7 +241,7 @@ fun MelodicTransitionScreen(
                     }
 
                     MelodicTransitionMode.AUTOMIX -> MelodicTransitionModeCard(
-                        title = stringResource(R.string.automix),
+                        title = stringResource(R.string.crossmix),
                         selected = selected,
                         opened = opened,
                         enabled = !bitPerfectReady,
@@ -256,105 +254,135 @@ fun MelodicTransitionScreen(
                             )
                         },
                     ) {
-                        val modelMb = (AutomixModels.totalBytes / 1_000_000).toInt()
-                        val (modelSubtitle, modelAction, actionColor, onModelClick) = when (val model = automixModels) {
-                            is AutomixModels.State.Downloading -> TransitionModelUi(
-                                stringResource(R.string.automix_models_downloading, modelMb, (model.fraction * 100).toInt()),
-                                null,
-                                Color.White,
-                                null,
-                            )
-                            AutomixModels.State.Failed -> TransitionModelUi(
-                                stringResource(R.string.automix_models_failed),
-                                stringResource(R.string.retry),
-                                MaterialTheme.colorScheme.primary,
-                                {
-                                    AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                                    AutomixModels.download()
-                                },
-                            )
-                            AutomixModels.State.Ready -> TransitionModelUi(
-                                stringResource(R.string.automix_model_ready, modelMb),
-                                stringResource(R.string.delete),
-                                MaterialTheme.colorScheme.error,
-                                {
-                                    AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                                    confirmDeleteAutomixModel = true
-                                },
-                            )
-                            AutomixModels.State.Missing -> TransitionModelUi(
-                                stringResource(R.string.automix_model_missing),
-                                stringResource(R.string.automix_model_download, modelMb),
-                                MaterialTheme.colorScheme.primary,
-                                {
-                                    AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                                    AutomixModels.download()
-                                },
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (onModelClick != null) Modifier.clickable(onClick = onModelClick) else Modifier)
-                                .padding(horizontal = 4.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.automix_model),
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = modelSubtitle,
-                                color = TransitionSecondary,
-                                fontSize = 12.sp,
-                            )
-                            if (modelAction != null) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = modelAction,
-                                    color = actionColor,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-
-                        TransitionDivider()
-
+                        // 1. Estilo
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 4.dp, vertical = 10.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.automix_performance),
+                                text = stringResource(R.string.crossmix_style),
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = stringResource(R.string.automix_performance_subtitle),
+                                text = crossmixSettings.style?.label ?: stringResource(R.string.crossmix_style_auto),
                                 color = TransitionSecondary,
                                 fontSize = 12.sp,
                             )
                             Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CrossmixStyleChip(
+                                    label = stringResource(R.string.crossmix_style_auto),
+                                    selected = crossmixSettings.style == null,
+                                    enabled = !bitPerfectReady,
+                                    onClick = { AppSettings.updateCrossmix { it.copy(style = null) } },
+                                )
+                                CrossmixStyle.entries.forEach { style ->
+                                    CrossmixStyleChip(
+                                        label = style.label,
+                                        selected = crossmixSettings.style == style,
+                                        enabled = !bitPerfectReady,
+                                        onClick = { AppSettings.updateCrossmix { it.copy(style = style) } },
+                                    )
+                                }
+                            }
+                        }
+
+                        TransitionDivider()
+
+                        // 2. Duración
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.crossmix_length),
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(10.dp))
                             TransitionChipRow(
-                                options = AutomixPerformanceMode.entries.map {
+                                options = CrossmixLength.entries.map {
                                     when (it) {
-                                        AutomixPerformanceMode.EFFICIENT -> stringResource(R.string.automix_mode_efficient)
-                                        AutomixPerformanceMode.BALANCED -> stringResource(R.string.automix_mode_balanced)
-                                        AutomixPerformanceMode.PERFORMANCE -> stringResource(R.string.automix_mode_performance)
+                                        CrossmixLength.SHORT -> stringResource(R.string.crossmix_length_short)
+                                        CrossmixLength.MEDIUM -> stringResource(R.string.crossmix_length_medium)
+                                        CrossmixLength.LONG -> stringResource(R.string.crossmix_length_long)
                                     }
                                 },
-                                selectedIndex = AutomixPerformanceMode.entries.indexOf(automixPerformance),
+                                selectedIndex = CrossmixLength.entries.indexOf(crossmixSettings.length),
                                 enabled = !bitPerfectReady,
-                                onSelect = { AppSettings.setAutomixPerformanceMode(AutomixPerformanceMode.entries[it]) },
+                                onSelect = { idx ->
+                                    AppSettings.updateCrossmix { it.copy(length = CrossmixLength.entries[idx]) }
+                                },
                             )
                         }
+
+                        TransitionDivider()
+
+                        // 3. Ajuste de tempo
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.crossmix_tempo_match),
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            TransitionChipRow(
+                                options = CrossmixTempoMatch.entries.map {
+                                    when (it) {
+                                        CrossmixTempoMatch.OFF -> stringResource(R.string.crossmix_tempo_off)
+                                        CrossmixTempoMatch.GENTLE -> stringResource(R.string.crossmix_tempo_gentle)
+                                        CrossmixTempoMatch.FULL -> stringResource(R.string.crossmix_tempo_full)
+                                    }
+                                },
+                                selectedIndex = CrossmixTempoMatch.entries.indexOf(crossmixSettings.tempoMatch),
+                                enabled = !bitPerfectReady,
+                                onSelect = { idx ->
+                                    AppSettings.updateCrossmix { it.copy(tempoMatch = CrossmixTempoMatch.entries[idx]) }
+                                },
+                            )
+                        }
+
+                        TransitionDivider()
+
+                        // 4. Mezclar siempre
+                        TransitionSwitchRow(
+                            title = stringResource(R.string.crossmix_always_mix),
+                            subtitle = stringResource(R.string.crossmix_always_mix_subtitle),
+                            checked = crossmixSettings.alwaysMix,
+                            enabled = !bitPerfectReady,
+                            onCheckedChange = { checked ->
+                                AppSettings.updateCrossmix { it.copy(alwaysMix = checked) }
+                            },
+                        )
+
+                        TransitionDivider()
+
+                        // 5. Acrobacias
+                        TransitionSwitchRow(
+                            title = stringResource(R.string.crossmix_stunts),
+                            subtitle = stringResource(R.string.crossmix_stunts_subtitle),
+                            checked = crossmixSettings.stunts,
+                            enabled = !bitPerfectReady,
+                            onCheckedChange = { checked ->
+                                AppSettings.updateCrossmix { it.copy(stunts = checked) }
+                            },
+                        )
                     }
                 }
             }
@@ -499,22 +527,31 @@ fun MelodicTransitionScreen(
             }
         }
     }
+}
 
-    if (confirmDeleteAutomixModel) {
-        CleanConfirmationAlert(
-            title = stringResource(R.string.automix_model_delete_title),
-            description = stringResource(
-                R.string.automix_model_delete_warning,
-                (AutomixModels.totalBytes / 1_000_000).toInt(),
-            ),
-            confirmLabel = stringResource(R.string.delete),
-            onConfirm = {
-                confirmDeleteAutomixModel = false
-                AppSettings.setSmartFadeEnabled(false)
-                AutomixModels.delete()
-            },
-            onDismiss = { confirmDeleteAutomixModel = false },
-            destructive = true,
+@Composable
+private fun CrossmixStyleChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) Color.White else TransitionChipBg
+    val fg = if (selected) Color.Black else Color.White.copy(alpha = 0.85f)
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
         )
     }
 }
