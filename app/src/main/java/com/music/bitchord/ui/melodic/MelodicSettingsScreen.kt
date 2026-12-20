@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -92,6 +93,7 @@ fun MelodicSettingsScreen(
     onAvatarClick: () -> Unit,
     onOpenSoundEngine: () -> Unit,
     onOpenPlayback: () -> Unit,
+    onOpenPersonalization: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -143,6 +145,28 @@ fun MelodicSettingsScreen(
             stringResource(R.string.smart_version_alignment),
             stringResource(R.string.skip_unplayable_tracks),
         ).any { it.contains(needle, ignoreCase = true) }
+        val personalizationTitle = stringResource(R.string.melodic_settings_personalization)
+        val personalizationMatches = needle.isEmpty() || listOf(
+            personalizationTitle,
+            stringResource(R.string.melodic_personalization_icons),
+            stringResource(R.string.app_icon),
+            stringResource(R.string.app_icon_default),
+            stringResource(R.string.app_icon_monochrome),
+            stringResource(R.string.app_icon_classic_red),
+            stringResource(R.string.app_icon_spotify_green),
+            stringResource(R.string.font),
+            stringResource(R.string.font_default),
+            stringResource(R.string.font_legacy),
+            stringResource(R.string.accent_color),
+            stringResource(R.string.settings_group_visual_style),
+            stringResource(R.string.visual_theme_liquid_glass),
+            stringResource(R.string.visual_theme_melodic_dark),
+            stringResource(R.string.visual_theme_reduce_motion),
+            stringResource(R.string.melodic_personalization_playlist_styles),
+            stringResource(R.string.melodic_personalization_player_styles),
+            stringResource(R.string.melodic_personalization_style_flow),
+            stringResource(R.string.melodic_personalization_style_classic),
+        ).any { it.contains(needle, ignoreCase = true) }
 
         Column(
             modifier = Modifier
@@ -155,21 +179,30 @@ fun MelodicSettingsScreen(
                     bottom = contentPadding.calculateBottomPadding() + 24.dp,
                 ),
         ) {
+            var hasPreviousCard = false
             if (soundEngineMatches) {
                 MelodicSettingsCategoryCard(
                     icon = Icons.Rounded.BarChart,
                     title = soundEngineTitle,
                     onClick = onOpenSoundEngine,
                 )
-            }
-            if (soundEngineMatches && playbackMatches) {
-                Spacer(Modifier.height(10.dp))
+                hasPreviousCard = true
             }
             if (playbackMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
                     icon = Icons.Rounded.PlayArrow,
                     title = playbackTitle,
                     onClick = onOpenPlayback,
+                )
+                hasPreviousCard = true
+            }
+            if (personalizationMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Rounded.Palette,
+                    title = personalizationTitle,
+                    onClick = onOpenPersonalization,
                 )
             }
             Spacer(

@@ -507,7 +507,7 @@ fun SettingsScreen(
         }
     }
 
-    if (section == null && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == null) {
         com.music.bitchord.ui.melodic.MelodicSettingsScreen(
             signedIn = signedIn,
             account = account,
@@ -519,13 +519,14 @@ fun SettingsScreen(
             },
             onOpenSoundEngine = { onOpenSection(SettingsCategory.AUDIO_REPRODUCTION) },
             onOpenPlayback = { onOpenSection(SettingsCategory.MELODIC_PLAYBACK) },
+            onOpenPersonalization = { onOpenSection(SettingsCategory.MELODIC_PERSONALIZATION) },
             contentPadding = contentPadding,
             modifier = modifier,
         )
         return
     }
 
-    if (section == SettingsCategory.AUDIO_REPRODUCTION && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == SettingsCategory.AUDIO_REPRODUCTION) {
         com.music.bitchord.ui.melodic.MelodicSoundEngineScreen(
             onBack = onBack,
             onEqualizer = onEqualizer,
@@ -538,7 +539,7 @@ fun SettingsScreen(
         return
     }
 
-    if (section == SettingsCategory.MELODIC_AUDIO_FX && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == SettingsCategory.MELODIC_AUDIO_FX) {
         com.music.bitchord.ui.melodic.MelodicAudioFxScreen(
             onBack = onBack,
             onOpenStage = { onOpenSection(SettingsCategory.MELODIC_STAGE) },
@@ -549,7 +550,7 @@ fun SettingsScreen(
         return
     }
 
-    if (section == SettingsCategory.MELODIC_STAGE && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == SettingsCategory.MELODIC_STAGE) {
         com.music.bitchord.ui.melodic.stage.MelodicStageScreen(
             onBack = onBack,
             contentPadding = contentPadding,
@@ -558,7 +559,7 @@ fun SettingsScreen(
         return
     }
 
-    if (section == SettingsCategory.MELODIC_MIXER && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == SettingsCategory.MELODIC_MIXER) {
         com.music.bitchord.ui.melodic.mixer.MelodicMixerScreen(
             onBack = onBack,
             contentPadding = contentPadding,
@@ -567,7 +568,7 @@ fun SettingsScreen(
         return
     }
 
-    if (section == SettingsCategory.MELODIC_TRANSITION && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == SettingsCategory.MELODIC_TRANSITION) {
         com.music.bitchord.ui.melodic.MelodicTransitionScreen(
             onBack = onBack,
             contentPadding = contentPadding,
@@ -576,7 +577,7 @@ fun SettingsScreen(
         return
     }
 
-    if (section == SettingsCategory.MELODIC_DAC_OUTPUT && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == SettingsCategory.MELODIC_DAC_OUTPUT) {
         com.music.bitchord.ui.melodic.MelodicDacOutputScreen(
             onBack = onBack,
             onConfirmBitPerfect = onConfirmBitPerfect,
@@ -587,8 +588,17 @@ fun SettingsScreen(
         return
     }
 
-    if (section == SettingsCategory.MELODIC_PLAYBACK && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+    if (section == SettingsCategory.MELODIC_PLAYBACK) {
         com.music.bitchord.ui.melodic.MelodicPlaybackScreen(
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_PERSONALIZATION) {
+        com.music.bitchord.ui.melodic.MelodicPersonalizationScreen(
             onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
@@ -4049,6 +4059,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MELODIC_TRANSITION(R.string.melodic_sound_engine_transition),
     MELODIC_DAC_OUTPUT(R.string.melodic_sound_engine_dac),
     MELODIC_PLAYBACK(R.string.playback),
+    MELODIC_PERSONALIZATION(R.string.melodic_settings_personalization),
     ;
 
     val icon: ImageVector
@@ -4077,6 +4088,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MELODIC_TRANSITION -> SfIcons.Waves
             MELODIC_DAC_OUTPUT -> SfIcons.Usb
             MELODIC_PLAYBACK -> SfIcons.PlayCircle
+            MELODIC_PERSONALIZATION -> SfIcons.Appearance
         }
 }
 

@@ -1329,6 +1329,17 @@
     <string name="melodic_settings_title">Configuración</string>
     <string name="melodic_settings_search_hint">Buscar ajustes</string>
     <string name="melodic_settings_sound_engine">Ajustes de sonido</string>
+    <string name="melodic_settings_personalization">Personalización</string>
+    <string name="melodic_personalization_icons">Íconos</string>
+    <string name="melodic_personalization_icons_caption">La pantalla de inicio puede tardar unos segundos en mostrar el nuevo ícono.</string>
+    <string name="melodic_personalization_icons_show_all">Mostrar todos los íconos</string>
+    <string name="melodic_personalization_icons_show_less">Mostrar menos íconos</string>
+    <string name="melodic_personalization_liquid_clarity">Claridad de Liquid Glass</string>
+    <string name="melodic_personalization_playlist_styles">Estilos de lista de reproducción</string>
+    <string name="melodic_personalization_player_styles">Estilos de reproductor</string>
+    <string name="melodic_personalization_style_flow">Flow</string>
+    <string name="melodic_personalization_style_classic">Clásico</string>
+    <string name="melodic_personalization_swipe_caption">Desliza y toca uno para usarlo</string>
     <string name="melodic_sound_engine_title">Ajustes de sonido</string>
     <string name="melodic_sound_engine_effects">Efectos de audio</string>
     <string name="melodic_sound_engine_transition">Transición</string>

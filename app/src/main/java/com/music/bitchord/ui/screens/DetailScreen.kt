@@ -890,7 +890,7 @@ fun DetailScreen(
                 val fullBleedSleeve = fullBleedArtwork && maxWidth <= maxHeight * FULL_BLEED_MAX_HEIGHT
                 val gridColumns = libraryGrid(maxWidth - PAGE_GUTTER * 2).columns
                 val usesTopAnchoredOverscroll = isArtist || isMelodicPlaylist ||
-                    isLiquidGlassReleaseHero ||
+                    (fullBleedSleeve && isLiquidGlassReleaseHero) ||
                     (fullBleedSleeve && folder == null && hasHeaderArtwork)
                 val listOverscroll = if (usesTopAnchoredOverscroll) {
                     rememberIosOverscrollEffect(HERO_MAX_PULL)
@@ -1943,7 +1943,7 @@ private fun ReleaseHeader(
     // full-bleed atmospheric hero with continuous fade into palette.wash, scroll parallax,
     // and top-anchored zoomOnPull overscroll.
     val isLiquidGlassHero = isLiquidGlass && !isDeviceFolder && effectiveCover != null && !artFailed
-    val bleed = (fullBleed || isLiquidGlassHero) && effectiveCover != null && !artFailed
+    val bleed = fullBleed && effectiveCover != null && !artFailed
     val replayAnnualYear = remember(page.browseId, page.type) {
         if (page.type == BrowseType.PLAYLIST) replayYearFromPlaylistId(page.browseId) else null
     }

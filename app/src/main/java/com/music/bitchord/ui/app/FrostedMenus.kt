@@ -863,8 +863,17 @@ internal fun BitChordChrome(
     val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
     val melodicSection = (state.route as? AppRoute.SettingsSection)?.category
-    val isMelodicStandaloneSubpage = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || state.route == AppRoute.Settings || state.route == AppRoute.Equalizer || melodicSection == com.music.bitchord.ui.screens.SettingsCategory.AUDIO_REPRODUCTION || melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_AUDIO_FX || melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_STAGE || melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_MIXER || melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_TRANSITION || melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_DAC_OUTPUT || isMelodicAlbumPage || isMelodicPlaylistPage)
+    val isUnifiedSettingsPage = state.route == AppRoute.Settings ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.AUDIO_REPRODUCTION ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_AUDIO_FX ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_STAGE ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_MIXER ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_TRANSITION ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_DAC_OUTPUT ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PLAYBACK ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PERSONALIZATION
+    val isMelodicStandaloneSubpage = isUnifiedSettingsPage || (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
+        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || state.route == AppRoute.Equalizer || isMelodicAlbumPage || isMelodicPlaylistPage))
 
     Box(modifier) {
         if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicLibraryTab && !isMelodicStandaloneSubpage) {

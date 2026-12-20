@@ -239,6 +239,17 @@
     <string name="melodic_settings_title">Settings</string>
     <string name="melodic_settings_search_hint">Search settings</string>
     <string name="melodic_settings_sound_engine">Sound Settings</string>
+    <string name="melodic_settings_personalization">Personalization</string>
+    <string name="melodic_personalization_icons">Icons</string>
+    <string name="melodic_personalization_icons_caption">The home screen may take a few seconds to show the new icon.</string>
+    <string name="melodic_personalization_icons_show_all">Show all icons</string>
+    <string name="melodic_personalization_icons_show_less">Show fewer icons</string>
+    <string name="melodic_personalization_liquid_clarity">Liquid Glass clarity</string>
+    <string name="melodic_personalization_playlist_styles">Playlist styles</string>
+    <string name="melodic_personalization_player_styles">Player styles</string>
+    <string name="melodic_personalization_style_flow">Flow</string>
+    <string name="melodic_personalization_style_classic">Classic</string>
+    <string name="melodic_personalization_swipe_caption">Swipe and tap one to use it</string>
     <string name="melodic_sound_engine_title">Sound Settings</string>
     <string name="melodic_sound_engine_effects">Audio effects</string>
     <string name="melodic_sound_engine_transition">Transition</string>
