@@ -66,6 +66,7 @@ import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.mixer.MixerStore
 
 private val SoundEngineBg = Color(0xFF0D0D0D)
 private val SoundEngineCardBg = Color(0xFF1A1A1A)
@@ -102,6 +103,7 @@ fun MelodicSoundEngineScreen(
     val eightDAudio by AppSettings.eightDAudio.collectAsStateWithLifecycle()
     val reverbSettings by AppSettings.reverbSettings.collectAsStateWithLifecycle()
     val stageSettings by AppSettings.stageSettings.collectAsStateWithLifecycle()
+    val mixerState by MixerStore.state.collectAsStateWithLifecycle()
     val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val preservePitch by AppSettings.playbackPreservePitch.collectAsStateWithLifecycle()
     val pitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
@@ -122,6 +124,7 @@ fun MelodicSoundEngineScreen(
     val speedModified = playbackSpeed != 1f || !preservePitch || pitchSemitones != 0f
     val activeEffectLabels = buildList {
         if (stageSettings.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_stage_short))
+        if (mixerState.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_mixer_short))
         if ((loudnessNormalization || loudnessFx.enabled) && !bitPerfectReady) add(stringResource(R.string.melodic_fx_normalization))
         if (eightDAudio.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_8d_short))
         if (reverbSettings.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_reverb_short))

@@ -541,6 +541,7 @@ fun SettingsScreen(
         com.music.bitchord.ui.melodic.MelodicAudioFxScreen(
             onBack = onBack,
             onOpenStage = { onOpenSection(SettingsCategory.MELODIC_STAGE) },
+            onOpenMixer = { onOpenSection(SettingsCategory.MELODIC_MIXER) },
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -549,6 +550,15 @@ fun SettingsScreen(
 
     if (section == SettingsCategory.MELODIC_STAGE && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
         com.music.bitchord.ui.melodic.stage.MelodicStageScreen(
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_MIXER && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        com.music.bitchord.ui.melodic.mixer.MelodicMixerScreen(
             onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
@@ -4025,6 +4035,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     LANGUAGE(R.string.language),
     MELODIC_AUDIO_FX(R.string.melodic_sound_engine_effects),
     MELODIC_STAGE(R.string.stage_card_title),
+    MELODIC_MIXER(R.string.mixer_card_title),
     MELODIC_TRANSITION(R.string.melodic_sound_engine_transition),
     MELODIC_DAC_OUTPUT(R.string.melodic_sound_engine_dac),
     ;
@@ -4050,7 +4061,8 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MISCELLANEOUS -> SfIcons.Miscellaneous
             LANGUAGE -> SfIcons.Language
             MELODIC_AUDIO_FX -> SfIcons.Tune
-            MELODIC_STAGE -> SfIcons.SpatialAudio
+            MELODIC_STAGE -> SfIcons.Tune
+            MELODIC_MIXER -> SfIcons.Tune
             MELODIC_TRANSITION -> SfIcons.Waves
             MELODIC_DAC_OUTPUT -> SfIcons.Usb
         }

@@ -2320,4 +2320,28 @@
     <string name="stage_add_title">Añadir fuente sonora</string>
     <string name="stage_add_full">Máximo alcanzado (%1$d/%1$d)</string>
     <string name="stage_add_count">%1$d de %2$d en la sala</string>
+    <string name="melodic_fx_mixer_short">MEZCLADOR</string>
+    <string name="mixer_card_title">Mezclador de sonido</string>
+    <string name="mixer_switch">Activar mezclador</string>
+    <string name="mixer_open">Abrir</string>
+    <string name="mixer_mixes">Mezclas guardadas</string>
+    <string name="mixer_reset_mix">Restablecer</string>
+    <string name="mixer_save_mix">Guardar</string>
+    <string name="mixer_mix_name_hint">Nombre de la mezcla</string>
+    <string name="mixer_buses">Buses</string>
+    <string name="mixer_add_bus">Añadir bus</string>
+    <string name="mixer_master">Master</string>
+    <string name="mixer_bus_numbered">Bus %1$d</string>
+    <string name="mixer_gain">Ganancia</string>
+    <string name="mixer_pan">Panorama</string>
+    <string name="mixer_song_in">Entrada de canción</string>
+    <string name="mixer_focus">Enfoque</string>
+    <string name="mixer_effects_chain">Cadena de efectos</string>
+    <string name="mixer_add_effect">Añadir efecto</string>
+    <string name="mixer_no_effects">Aún no hay efectos en este bus</string>
+    <string name="mixer_loudness">Sonoridad</string>
+    <plurals name="mixer_effect_count">
+        <item quantity="one">%d efecto</item>
+        <item quantity="other">%d efectos</item>
+    </plurals>
 </resources>

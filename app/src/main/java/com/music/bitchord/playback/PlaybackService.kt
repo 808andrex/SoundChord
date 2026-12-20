@@ -96,6 +96,8 @@ import com.music.bitchord.playback.audio.stage.StageLiveState
 import com.music.bitchord.playback.audio.stage.StageNative
 import com.music.bitchord.playback.audio.stage.StageOutput
 import com.music.bitchord.playback.audio.stage.StageParams
+import com.music.bitchord.playback.audio.mixer.MixerAudioProcessor
+import com.music.bitchord.playback.audio.mixer.MixerStore
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -700,6 +702,8 @@ class PlaybackService : MediaLibraryService() {
     private val loudnessFxB = LoudnessFxProcessor()
     private val stageA = StageAudioProcessor()
     private val stageB = StageAudioProcessor()
+    private val mixerA = MixerAudioProcessor()
+    private val mixerB = MixerAudioProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
     private val transitionFilterB = TransitionFilterProcessor()
 
@@ -1964,6 +1968,7 @@ class PlaybackService : MediaLibraryService() {
             reverbA,
             loudnessFxA,
             stageA,
+            mixerA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -1976,6 +1981,7 @@ class PlaybackService : MediaLibraryService() {
             reverbB,
             loudnessFxB,
             stageB,
+            mixerB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -4223,11 +4229,12 @@ class PlaybackService : MediaLibraryService() {
         reverb: ReverbAudioProcessor,
         loudnessFx: LoudnessFxProcessor,
         stage: StageAudioProcessor,
+        mixer: MixerAudioProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, stage, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, stage, mixer, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(mediaAwareLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -7699,6 +7706,7 @@ class PlaybackService : MediaLibraryService() {
         reverb: ReverbAudioProcessor,
         loudnessFx: LoudnessFxProcessor,
         stage: StageAudioProcessor,
+        mixer: MixerAudioProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
     ) = object : FfmpegFallbackRenderersFactory(this) {
@@ -7791,6 +7799,7 @@ class PlaybackService : MediaLibraryService() {
                 reverb = reverb,
                 loudnessFx = loudnessFx,
                 stage = stage,
+                mixer = mixer,
             )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
@@ -8062,6 +8071,7 @@ class PlaybackService : MediaLibraryService() {
             reverbA,
             loudnessFxA,
             stageA,
+            mixerA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -8074,6 +8084,7 @@ class PlaybackService : MediaLibraryService() {
             reverbB,
             loudnessFxB,
             stageB,
+            mixerB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -8307,6 +8318,14 @@ class PlaybackService : MediaLibraryService() {
                 stageB.themeActive = isMelodic
                 stageA.params = params
                 stageB.params = params
+            }
+        }
+        MixerStore.init(this)
+        scope.launch {
+            AppSettings.visualTheme.collect { theme ->
+                val isMelodic = theme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK
+                mixerA.themeActive = isMelodic
+                mixerB.themeActive = isMelodic
             }
         }
         scope.launch {

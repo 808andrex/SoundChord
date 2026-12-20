@@ -2196,4 +2196,28 @@
     <string name="stage_add_title">Add sound source</string>
     <string name="stage_add_full">Maximum reached (%1$d/%1$d)</string>
     <string name="stage_add_count">%1$d of %2$d in room</string>
+    <string name="melodic_fx_mixer_short">MIXER</string>
+    <string name="mixer_card_title">Sound mixer</string>
+    <string name="mixer_switch">Enable mixer</string>
+    <string name="mixer_open">Open</string>
+    <string name="mixer_mixes">Mix presets</string>
+    <string name="mixer_reset_mix">Reset</string>
+    <string name="mixer_save_mix">Save</string>
+    <string name="mixer_mix_name_hint">Preset name</string>
+    <string name="mixer_buses">Buses</string>
+    <string name="mixer_add_bus">Add bus</string>
+    <string name="mixer_master">Master</string>
+    <string name="mixer_bus_numbered">Bus %1$d</string>
+    <string name="mixer_gain">Gain</string>
+    <string name="mixer_pan">Pan</string>
+    <string name="mixer_song_in">Song input</string>
+    <string name="mixer_focus">Focus</string>
+    <string name="mixer_effects_chain">Effects chain</string>
+    <string name="mixer_add_effect">Add effect</string>
+    <string name="mixer_no_effects">No effects on this bus yet</string>
+    <string name="mixer_loudness">Loudness</string>
+    <plurals name="mixer_effect_count">
+        <item quantity="one">%d effect</item>
+        <item quantity="other">%d effects</item>
+    </plurals>
 </resources>

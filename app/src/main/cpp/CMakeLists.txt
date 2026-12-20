@@ -110,6 +110,21 @@ add_library(soundchord_stage SHARED
 target_compile_options(soundchord_stage PRIVATE -O3 -ffp-contract=fast -Wall -fvisibility=hidden)
 target_link_options(soundchord_stage PRIVATE "-Wl,-z,max-page-size=16384")
 
+# Sound Mixer (buses, sends, builtin effects, loudness metering) for Melodic Dark.
+add_library(soundchord_mixer SHARED
+    fx/engine.cpp
+    fx/engine_build.cpp
+    fx/model.cpp
+    fx/tail.cpp
+    fx/fx_jni.cpp
+    fx/plugins/builtin.cpp
+    fx/reverb/progenitor.cpp
+)
+target_include_directories(soundchord_mixer PRIVATE fx)
+target_compile_options(soundchord_mixer PRIVATE -O3 -ffp-contract=fast -Wall -fvisibility=hidden)
+target_link_libraries(soundchord_mixer ${log-lib})
+target_link_options(soundchord_mixer PRIVATE "-Wl,-z,max-page-size=16384")
+
 # Direct USB output: a userspace USB Audio Class driver on libusb, so a DAC
 # can be streamed to without Android's mixer on any Android version. libusb
 # (LGPL-2.1) is built from its pinned release using the source list and

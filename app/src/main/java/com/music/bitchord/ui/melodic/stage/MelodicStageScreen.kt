@@ -59,7 +59,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioRouting
-import com.music.bitchord.playback.PlaybackService
 import com.music.bitchord.playback.audio.stage.StageBox
 import com.music.bitchord.playback.audio.stage.StageListener
 import com.music.bitchord.playback.audio.stage.StageLiveState
@@ -94,7 +93,6 @@ fun MelodicStageScreen(
 ) {
     val stageState = AppSettings.stageSettings.collectAsStateWithLifecycle()
     val stage = stageState.value
-    val isPlaying by PlaybackService.isPlayingState.collectAsStateWithLifecycle()
     val activeOutput by StageLiveState.activeOutput.collectAsStateWithLifecycle()
     var selected by rememberSaveable { mutableStateOf<Int?>(stage.objects.firstOrNull()?.id) }
     var showAddSheet by remember { mutableStateOf(false) }
@@ -161,7 +159,7 @@ fun MelodicStageScreen(
                 }
             },
             levels = StageLiveState.levels,
-            isPlaying = { isPlaying },
+            isPlaying = { StageLiveState.levels.any { it > 1e-5f } },
             onAdd = { showAddSheet = true },
         )
 

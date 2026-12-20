@@ -34,17 +34,17 @@ data class StageOutput(
         fun current(context: Context): StageOutput {
             val am = context.getSystemService(AudioManager::class.java) ?: return PhoneSpeaker
             val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            val preferred = outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.USB }
-                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.WIRED }
-                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.BLUETOOTH }
-                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.HDMI }
-                ?: outputs.firstOrNull { AudioRouting.classify(it.type) == AudioRouting.Kind.PHONE }
+            val preferred = outputs.firstOrNull { AudioRouting.kindOf(it.type) == AudioRouting.Kind.USB }
+                ?: outputs.firstOrNull { AudioRouting.kindOf(it.type) == AudioRouting.Kind.WIRED }
+                ?: outputs.firstOrNull { AudioRouting.kindOf(it.type) == AudioRouting.Kind.BLUETOOTH }
+                ?: outputs.firstOrNull { AudioRouting.kindOf(it.type) == AudioRouting.Kind.HDMI }
+                ?: outputs.firstOrNull { AudioRouting.kindOf(it.type) == AudioRouting.Kind.PHONE }
             return of(context, preferred)
         }
 
         fun of(context: Context, device: AudioDeviceInfo?): StageOutput {
             if (device == null) return PhoneSpeaker
-            val kind = AudioRouting.classify(device.type)
+            val kind = AudioRouting.kindOf(device.type) ?: return PhoneSpeaker
             if (kind == AudioRouting.Kind.PHONE) return PhoneSpeaker
             val name = if (kind == AudioRouting.Kind.WIRED) "" else device.productName?.toString()?.trim().orEmpty()
             val speaker = when {
