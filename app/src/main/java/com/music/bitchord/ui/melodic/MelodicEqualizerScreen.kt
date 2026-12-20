@@ -557,7 +557,7 @@ private fun MelodicEqPresetsRow(
         )
         if (ownSelected != null) {
             Text(
-                text = stringResource(R.string.edit),
+                text = stringResource(R.string.melodic_eq_edit),
                 color = MelodicEqSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -779,27 +779,27 @@ private fun MelodicPresetNameDialog(
 @Composable
 private fun builtInPresetLabel(id: String): String? {
     val res = when (id) {
-        "flat" -> R.string.eq_preset_flat
-        "acoustic" -> R.string.eq_preset_acoustic
-        "bass_boost" -> R.string.eq_preset_bass_boost
-        "bass_cut" -> R.string.eq_preset_bass_cut
-        "classical" -> R.string.eq_preset_classical
-        "dance" -> R.string.eq_preset_dance
-        "deep" -> R.string.eq_preset_deep
-        "electronic" -> R.string.eq_preset_electronic
-        "hiphop" -> R.string.eq_preset_hiphop
-        "jazz" -> R.string.eq_preset_jazz
-        "loudness" -> R.string.eq_preset_loudness
-        "lounge" -> R.string.eq_preset_lounge
-        "piano" -> R.string.eq_preset_piano
-        "pop" -> R.string.eq_preset_pop
-        "rnb" -> R.string.eq_preset_rnb
-        "rock" -> R.string.eq_preset_rock
-        "small_speakers" -> R.string.eq_preset_small_speakers
-        "spoken" -> R.string.eq_preset_spoken
-        "treble_boost" -> R.string.eq_preset_treble_boost
-        "treble_cut" -> R.string.eq_preset_treble_cut
-        "vocal" -> R.string.eq_preset_vocal
+        "flat" -> R.string.melodic_eq_preset_flat
+        "acoustic" -> R.string.melodic_eq_preset_acoustic
+        "bass_boost" -> R.string.melodic_eq_preset_bass_boost
+        "bass_cut" -> R.string.melodic_eq_preset_bass_cut
+        "classical" -> R.string.melodic_eq_preset_classical
+        "dance" -> R.string.melodic_eq_preset_dance
+        "deep" -> R.string.melodic_eq_preset_deep
+        "electronic" -> R.string.melodic_eq_preset_electronic
+        "hiphop" -> R.string.melodic_eq_preset_hiphop
+        "jazz" -> R.string.melodic_eq_preset_jazz
+        "loudness" -> R.string.melodic_eq_preset_loudness
+        "lounge" -> R.string.melodic_eq_preset_lounge
+        "piano" -> R.string.melodic_eq_preset_piano
+        "pop" -> R.string.melodic_eq_preset_pop
+        "rnb" -> R.string.melodic_eq_preset_rnb
+        "rock" -> R.string.melodic_eq_preset_rock
+        "small_speakers" -> R.string.melodic_eq_preset_small_speakers
+        "spoken" -> R.string.melodic_eq_preset_spoken
+        "treble_boost" -> R.string.melodic_eq_preset_treble_boost
+        "treble_cut" -> R.string.melodic_eq_preset_treble_cut
+        "vocal" -> R.string.melodic_eq_preset_vocal
         else -> return null
     }
     return stringResource(res)

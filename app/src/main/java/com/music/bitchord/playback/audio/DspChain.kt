@@ -6,6 +6,7 @@ import com.music.bitchord.playback.EqualizerProcessor
 import com.music.bitchord.playback.LoudnessProcessor
 import com.music.bitchord.playback.SpatialAudioProcessor
 import com.music.bitchord.playback.TransitionFilterProcessor
+import com.music.bitchord.playback.audio.parametric.ParametricAudioTap
 import com.music.bitchord.playback.audio.parametric.ParametricBiquadProcessor
 
 /**
@@ -41,10 +42,12 @@ class DspChain(
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
+    private var currentChannelCount: Int = 0
     private var processCounter: Long = 0L
 
     override fun configure(sampleRate: Int, channelCount: Int) {
         this.currentSampleRate = sampleRate
+        this.currentChannelCount = channelCount
         spatial.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
         parametricEqualizer.configure(sampleRate, channelCount)
@@ -86,6 +89,15 @@ class DspChain(
         } else {
             equalizer.process(block)
         }
+        if (ParametricAudioTap.wanted) {
+            ParametricAudioTap.write(
+                writer = System.identityHashCode(this),
+                samples = block.samples,
+                frames = block.frameCount,
+                channels = currentChannelCount,
+                rate = currentSampleRate,
+            )
+        }
         transition.process(block)
         // The equaliser leaves its overs in place for the stages after it to
         // see; the loudness stage's limiter is what catches whatever survives.
@@ -105,6 +117,7 @@ class DspChain(
     override fun flush() {
         spatial.flush()
         equalizer.flush()
+        parametricEqualizer.flush()
         transition.flush()
         loudness.flush()
     }

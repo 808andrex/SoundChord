@@ -31,11 +31,15 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,11 +63,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.music.bitchord.R
 import com.music.bitchord.playback.audio.parametric.Biquad
+import com.music.bitchord.playback.audio.parametric.ParametricAudioTap
 import com.music.bitchord.playback.audio.parametric.ParametricEQBand
 import com.music.bitchord.playback.audio.parametric.ParametricFilterType
 import com.music.bitchord.playback.audio.parametric.ResponseCurve
+import com.music.bitchord.playback.audio.parametric.SpectrumAnalyzer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.log10
@@ -75,6 +84,8 @@ private const val MIN_LOG = 1.30103 // log10(20)
 private const val MAX_LOG = 4.30103 // log10(20000)
 
 private val GraphFrequencies = ResponseCurve.logSpaced(220)
+private val SpectrumBands = ResponseCurve.logSpaced(56, 24.0, 18_000.0)
+private val SpectrumGradientColors = listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.01f))
 private val GridFrequencies = listOf(20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0, 20_000.0)
 private val GridLabels = listOf("20", "50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k")
 
@@ -298,6 +309,33 @@ private fun MelodicEqGraphCanvas(
         }
     }
 
+    val analyzer = remember { SpectrumAnalyzer(SpectrumBands) }
+    var isResumed by remember { mutableStateOf(false) }
+    var spectrumTick by remember { mutableLongStateOf(0L) }
+
+    LifecycleResumeEffect(Unit) {
+        isResumed = true
+        ParametricAudioTap.listen()
+        onPauseOrDispose {
+            isResumed = false
+            ParametricAudioTap.stopListening()
+        }
+    }
+
+    LaunchedEffect(isResumed) {
+        if (!isResumed) return@LaunchedEffect
+        while (isActive) {
+            if (ParametricAudioTap.isLive || analyzer.levels.any { it > -89f }) {
+                withFrameNanos { frameTime ->
+                    analyzer.update()
+                    spectrumTick = frameTime
+                }
+            } else {
+                delay(120)
+            }
+        }
+    }
+
     val currentNodes by rememberUpdatedState(nodes)
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -316,8 +354,11 @@ private fun MelodicEqGraphCanvas(
         Stroke(width = with(density) { 2.5.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
     val selectedStroke = remember(density) { Stroke(width = with(density) { 1.5.dp.toPx() }) }
+    val spectrumStroke = remember(density) { Stroke(width = with(density) { 1.dp.toPx() }) }
     val scratchCurve = remember { Path() }
     val scratchFill = remember { Path() }
+    val scratchSpectrum = remember { Path() }
+    val scratchSpectrumLine = remember { Path() }
 
     val plotOf: DrawScope.() -> EqPlot = {
         EqPlot(
@@ -434,6 +475,19 @@ private fun MelodicEqGraphCanvas(
                     (plot.left - measured.size.width - 5.dp.toPx()).coerceAtLeast(2.dp.toPx()),
                     y - measured.size.height / 2f,
                 ),
+            )
+        }
+
+        // Live spectrum silhouette behind the frequency response curve
+        @Suppress("UNUSED_EXPRESSION")
+        spectrumTick
+        clipRect(plot.left, plot.top, plot.right, plot.bottom) {
+            drawSpectrum(
+                plot = plot,
+                levels = analyzer.levels,
+                path = scratchSpectrum,
+                strokePath = scratchSpectrumLine,
+                stroke = spectrumStroke,
             )
         }
 
@@ -690,4 +744,42 @@ private fun filterTypeLabelRes(type: ParametricFilterType): Int = when (type) {
     ParametricFilterType.HSC -> R.string.melodic_eq_filter_high_shelf
     ParametricFilterType.LPQ -> R.string.melodic_eq_filter_low_pass
     ParametricFilterType.HPQ -> R.string.melodic_eq_filter_high_pass
+}
+
+private fun DrawScope.drawSpectrum(
+    plot: EqPlot,
+    levels: FloatArray,
+    path: Path,
+    strokePath: Path,
+    stroke: Stroke,
+) {
+    val height = (plot.bottom - plot.top) * 0.58f
+    path.reset()
+    var any = false
+    for (i in levels.indices) {
+        val v = ((levels[i] + 78f) / 66f).coerceIn(0f, 1f)
+        if (v > 0.01f) any = true
+        val x = plot.x(SpectrumBands[i])
+        val y = plot.bottom - v * height
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    if (!any) return
+    strokePath.reset()
+    strokePath.addPath(path)
+    path.lineTo(plot.right, plot.bottom)
+    path.lineTo(plot.left, plot.bottom)
+    path.close()
+    drawPath(
+        path = path,
+        brush = Brush.verticalGradient(
+            colors = SpectrumGradientColors,
+            startY = plot.bottom - height,
+            endY = plot.bottom,
+        ),
+    )
+    drawPath(
+        path = strokePath,
+        color = Color.White.copy(alpha = 0.15f),
+        style = stroke,
+    )
 }

@@ -62,12 +62,20 @@ class ParametricBiquadProcessor : FloatAudioProcessor {
         }
     }
 
-    fun reset() {
+    override fun flush() {
         bank?.reset()
         limiter.reset()
         fading = false
         fadingFrom = null
         snapNextDesign = true
+    }
+
+    override fun reset() {
+        flush()
+        sampleRate = 0
+        channels = 0
+        bank = null
+        builtVersion = -1
     }
 
     override fun process(block: AudioBlock) {
