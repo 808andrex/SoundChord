@@ -529,8 +529,8 @@ fun SettingsScreen(
             onBack = onBack,
             onEqualizer = onEqualizer,
             onAudioFx = { onOpenSection(SettingsCategory.MELODIC_AUDIO_FX) },
-            onConfirmBitPerfect = onConfirmBitPerfect,
-            onConfirmFixedVolume = onConfirmFixedVolume,
+            onTransition = { onOpenSection(SettingsCategory.MELODIC_TRANSITION) },
+            onDacOutput = { onOpenSection(SettingsCategory.MELODIC_DAC_OUTPUT) },
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -540,6 +540,26 @@ fun SettingsScreen(
     if (section == SettingsCategory.MELODIC_AUDIO_FX && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
         com.music.bitchord.ui.melodic.MelodicAudioFxScreen(
             onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_TRANSITION && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        com.music.bitchord.ui.melodic.MelodicTransitionScreen(
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_DAC_OUTPUT && LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK) {
+        com.music.bitchord.ui.melodic.MelodicDacOutputScreen(
+            onBack = onBack,
+            onConfirmBitPerfect = onConfirmBitPerfect,
+            onConfirmFixedVolume = onConfirmFixedVolume,
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -3994,6 +4014,8 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MISCELLANEOUS(R.string.miscellaneous),
     LANGUAGE(R.string.language),
     MELODIC_AUDIO_FX(R.string.melodic_sound_engine_effects),
+    MELODIC_TRANSITION(R.string.melodic_sound_engine_transition),
+    MELODIC_DAC_OUTPUT(R.string.melodic_sound_engine_dac),
     ;
 
     val icon: ImageVector
@@ -4017,6 +4039,8 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MISCELLANEOUS -> SfIcons.Miscellaneous
             LANGUAGE -> SfIcons.Language
             MELODIC_AUDIO_FX -> SfIcons.Tune
+            MELODIC_TRANSITION -> SfIcons.Waves
+            MELODIC_DAC_OUTPUT -> SfIcons.Usb
         }
 }
 
