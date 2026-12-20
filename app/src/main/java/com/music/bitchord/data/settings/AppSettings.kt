@@ -26,6 +26,10 @@ import com.music.bitchord.playback.audio.parametric.PeakLimiter
 import com.music.bitchord.playback.audio.parametric.ResponseCurve
 import com.music.bitchord.playback.audio.parametric.ReverbSettings
 import com.music.bitchord.playback.audio.stage.StageSettings
+import com.music.bitchord.playback.crossmix.CrossmixLength
+import com.music.bitchord.playback.crossmix.CrossmixSettings
+import com.music.bitchord.playback.crossmix.CrossmixStyle
+import com.music.bitchord.playback.crossmix.CrossmixTempoMatch
 import com.music.bitchord.playback.audio.parametric.VolumeCurveSettings
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
@@ -360,6 +364,7 @@ object AppSettings {
     val transportFadeSkipBlend = MutableStateFlow(false)
     val transportFadeSeconds = MutableStateFlow(1.5f)
     val transportFadeEffect = MutableStateFlow(TransportFadeEffect.OFF)
+    val crossmixSettings = MutableStateFlow(CrossmixSettings.Default)
 
     /**
      * Lets Automix's analyzer decide the transition's timing and length
@@ -1253,6 +1258,20 @@ object AppSettings {
         transportFadeEffect.value = runCatching {
             TransportFadeEffect.valueOf(prefs.getString(KEY_TRANSPORT_FADE_EFFECT, null) ?: "OFF")
         }.getOrDefault(TransportFadeEffect.OFF)
+        crossmixSettings.value = CrossmixSettings(
+            length = runCatching {
+                CrossmixLength.valueOf(prefs.getString(KEY_CROSSMIX_LENGTH, null) ?: CrossmixLength.MEDIUM.name)
+            }.getOrDefault(CrossmixLength.MEDIUM),
+            tempoMatch = runCatching {
+                CrossmixTempoMatch.valueOf(prefs.getString(KEY_CROSSMIX_TEMPO_MATCH, null) ?: CrossmixTempoMatch.FULL.name)
+            }.getOrDefault(CrossmixTempoMatch.FULL),
+            style = prefs.getString(KEY_CROSSMIX_STYLE, null)?.let { name ->
+                runCatching { CrossmixStyle.valueOf(name) }.getOrNull()
+            },
+            stunts = prefs.getBoolean(KEY_CROSSMIX_STUNTS, true),
+            alwaysMix = prefs.getBoolean(KEY_CROSSMIX_ALWAYS_MIX, true),
+            stretches = prefs.getBoolean(KEY_CROSSMIX_STRETCHES, true),
+        )
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         albumGaplessPlayback.value = prefs.getBoolean(KEY_ALBUM_GAPLESS_PLAYBACK, true)
         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, false)
@@ -1685,6 +1704,19 @@ object AppSettings {
     fun setTransportFadeEffect(effect: TransportFadeEffect) {
         transportFadeEffect.value = effect
         prefs.edit().putString(KEY_TRANSPORT_FADE_EFFECT, effect.name).apply()
+    }
+
+    fun updateCrossmix(transform: (CrossmixSettings) -> CrossmixSettings) {
+        val next = transform(crossmixSettings.value)
+        crossmixSettings.value = next
+        prefs.edit()
+            .putString(KEY_CROSSMIX_LENGTH, next.length.name)
+            .putString(KEY_CROSSMIX_TEMPO_MATCH, next.tempoMatch.name)
+            .putString(KEY_CROSSMIX_STYLE, next.style?.name)
+            .putBoolean(KEY_CROSSMIX_STUNTS, next.stunts)
+            .putBoolean(KEY_CROSSMIX_ALWAYS_MIX, next.alwaysMix)
+            .putBoolean(KEY_CROSSMIX_STRETCHES, next.stretches)
+            .apply()
     }
 
     fun setSmartFadeEnabled(value: Boolean) {
@@ -3003,6 +3035,12 @@ object AppSettings {
     private const val KEY_TRANSPORT_FADE_SKIP_BLEND = "transport_fade_skip_blend"
     private const val KEY_TRANSPORT_FADE_SECONDS = "transport_fade_seconds"
     private const val KEY_TRANSPORT_FADE_EFFECT = "transport_fade_effect"
+    private const val KEY_CROSSMIX_LENGTH = "crossmix_length"
+    private const val KEY_CROSSMIX_TEMPO_MATCH = "crossmix_tempo_match"
+    private const val KEY_CROSSMIX_STYLE = "crossmix_style"
+    private const val KEY_CROSSMIX_STUNTS = "crossmix_stunts"
+    private const val KEY_CROSSMIX_ALWAYS_MIX = "crossmix_always_mix"
+    private const val KEY_CROSSMIX_STRETCHES = "crossmix_stretches"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_ALBUM_GAPLESS_PLAYBACK = "album_gapless_playback"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"

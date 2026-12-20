@@ -65,6 +65,7 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BitPerfectMode
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.mixer.MixerStore
 
@@ -155,7 +156,9 @@ fun MelodicSoundEngineScreen(
             ?: bitPerfectModeLabel(bitPerfectMode).uppercase()
         bitPerfectMode != BitPerfectMode.OFF && bitPerfectMode.isBitPerfectSupported() ->
             bitPerfectModeLabel(bitPerfectMode).uppercase()
-        outputStatus.isUsb -> stringResource(R.string.melodic_status_connected)
+        outputStatus.routeKind == AudioRouting.Kind.USB -> stringResource(R.string.dac_route_usb).uppercase()
+        outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH -> stringResource(R.string.dac_route_bluetooth).uppercase()
+        outputStatus.routeKind == AudioRouting.Kind.WIRED -> stringResource(R.string.dac_route_jack_short)
         else -> stringResource(R.string.melodic_status_not_connected)
     }
 
