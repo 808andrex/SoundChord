@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.melodic
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -24,9 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -39,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +51,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.R
+import com.music.bitchord.data.settings.TransportFadeEffect
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -376,3 +383,139 @@ private fun square(x: Float) = x * x
 private fun smoothStep(x: Float) = x * x * (3f - 2f * x)
 
 private fun smootherStep(x: Float) = x * x * x * (x * (x * 6f - 15f) + 10f)
+
+private val TransportEffectRed = Color(0xFFF26B6B)
+
+/**
+ * Animated fade curve & layered effect Canvas for pause/play/skip transport transitions.
+ * Reuses [rememberFxAnimationClock] (`LifecycleResumeEffect`) for 0% CPU cost off-screen.
+ */
+@Composable
+internal fun FadeCurvePicture(
+    enabled: Boolean,
+    seconds: Float,
+    effect: TransportFadeEffect,
+    modifier: Modifier = Modifier,
+) {
+    val softnessState = animateFloatAsState(
+        if (enabled) 1f else 0f,
+        spring(dampingRatio = 0.85f, stiffness = 260f),
+        label = "transportSoftness",
+    )
+    val spanState = animateFloatAsState(
+        0.12f + 0.5f * ((seconds - 0.5f) / 9.5f).coerceIn(0f, 1f),
+        spring(dampingRatio = 0.85f, stiffness = 220f),
+        label = "transportSpan",
+    )
+    val redOnState = animateFloatAsState(
+        if (effect != TransportFadeEffect.OFF && enabled) 1f else 0f,
+        tween(380),
+        label = "transportRed",
+    )
+    var shown by remember { mutableStateOf(effect) }
+    var previous by remember { mutableStateOf(effect) }
+    val swap = remember { Animatable(1f) }
+    LaunchedEffect(effect) {
+        if (effect == shown) return@LaunchedEffect
+        if (effect != TransportFadeEffect.OFF) {
+            previous = shown
+            shown = effect
+            swap.snapTo(0f)
+            swap.animateTo(1f, tween(420))
+        }
+    }
+    val (t, _) = rememberFxAnimationClock()
+    val scratchPath = remember { Path() }
+    val density = LocalDensity.current
+    val curveStroke = remember(density) { Stroke(with(density) { 1.6.dp.toPx() }, cap = StrokeCap.Round) }
+    val stageShape = RoundedCornerShape(18.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(144.dp)
+            .clip(stageShape)
+            .background(Color(0xFF0E0E10))
+            .border(1.dp, Color(0xFF2E2E32), stageShape),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val softness = softnessState.value
+            val span = spanState.value
+            val redOn = redOnState.value
+            val left = 24.dp.toPx()
+            val right = size.width - 24.dp.toPx()
+            val top = size.height * 0.27f
+            val bottom = size.height * 0.72f
+            val width = right - left
+            val fadeWidth = width * span
+            val fadeStart = left + (width - fadeWidth) * 0.48f
+
+            fun u(x: Float) = (x - fadeStart) / fadeWidth
+            fun white(x: Float): Float {
+                val uVal = u(x).coerceIn(0f, 1f)
+                val step = if (u(x) >= 0.5f) 1f else 0f
+                return softness * smoothStep(uVal) + (1f - softness) * step
+            }
+            fun yOf(level: Float) = top + (bottom - top) * level
+
+            val nudge = Offset(7.dp.toPx() * redOn, -10.dp.toPx() * redOn)
+            if (redOn > 0.01f) {
+                val oldAlpha = (1f - swap.value) * redOn
+                if (oldAlpha > 0.01f && previous != TransportFadeEffect.OFF) {
+                    drawFadeCurve(scratchPath, left, right, nudge, TransportEffectRed.copy(alpha = oldAlpha), curveStroke) {
+                        yOf(redShape(previous, u(it), white(it)))
+                    }
+                }
+                drawFadeCurve(scratchPath, left, right, nudge, TransportEffectRed.copy(alpha = redOn * swap.value), curveStroke) {
+                    yOf(redShape(shown, u(it), white(it)))
+                }
+            }
+            drawFadeCurve(scratchPath, left, right, Offset.Zero, Color.White, curveStroke) { yOf(white(it)) }
+
+            if (enabled) {
+                val loop = 1.4f + seconds.coerceAtMost(4f) * 0.35f
+                val p = (t % loop) / loop
+                val x = left + width * p
+                val y = yOf(white(x))
+                drawLine(Color.White.copy(alpha = 0.14f), Offset(x, top - 14.dp.toPx()), Offset(x, bottom + 14.dp.toPx()), 1.dp.toPx())
+                drawCircle(Color.White, 3.dp.toPx(), Offset(x, y))
+                if (redOn > 0.01f) {
+                    val ry = yOf(redShape(shown, u(x), white(x)))
+                    drawCircle(TransportEffectRed.copy(alpha = redOn), 2.5.dp.toPx(), Offset(x, ry) + nudge)
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawFadeCurve(
+    path: Path,
+    left: Float,
+    right: Float,
+    offset: Offset,
+    color: Color,
+    stroke: Stroke,
+    y: (Float) -> Float,
+) {
+    path.reset()
+    var x = left
+    path.moveTo(x + offset.x, y(x) + offset.y)
+    val step = 1.5.dp.toPx()
+    while (x < right) {
+        x = (x + step).coerceAtMost(right)
+        path.lineTo(x + offset.x, y(x) + offset.y)
+    }
+    drawPath(path, color, style = stroke)
+}
+
+private fun redShape(effect: TransportFadeEffect, u: Float, plain: Float): Float {
+    val t = u.coerceIn(0f, 1f)
+    return when (effect) {
+        TransportFadeEffect.OFF -> plain
+        TransportFadeEffect.ECHO -> {
+            val after = (u - 0.55f).coerceAtLeast(0f)
+            plain - 0.22f * exp(-3.2f * after) * abs(sin(after * 9f * PI.toFloat())) * if (u > 0.55f) 1f else 0f
+        }
+        TransportFadeEffect.VINYL_BRAKE -> t * t * t
+    }
+}

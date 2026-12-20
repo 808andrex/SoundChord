@@ -716,6 +716,31 @@ class PlaybackService : MediaLibraryService() {
     private val loudnessA = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
     private val loudnessB = LoudnessProcessor().apply { gainFor = ::loudnessGainFor }
     private var loudnessRetryJob: Job? = null
+    private val melodicTransportFade = MelodicTransportFade(
+        scopeProvider = { scope },
+        playerProvider = { player },
+        filterProvider = { activeFilter },
+        isCrossfadeBusy = { crossfade?.isTransitioning() == true },
+        targetVolumeProvider = {
+            if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
+                AppSettings.volumeCurve.value.gain(1f)
+            } else {
+                1f
+            }
+        },
+        baseParametersProvider = {
+            val speed = AppSettings.playbackSpeed.value
+            val pitch = if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) {
+                val semitones = AppSettings.playbackPitchSemitones.value
+                val preserve = AppSettings.playbackPreservePitch.value
+                val p = Math.pow(2.0, semitones / 12.0).toFloat()
+                if (preserve) p else speed * p
+            } else {
+                1f
+            }
+            androidx.media3.common.PlaybackParameters(speed, pitch)
+        },
+    )
 
     /** The platform audio session currently advertised to system audio tools. */
     private var advertisedAudioEffectSessionId: Int = C.AUDIO_SESSION_ID_UNSET
@@ -2121,6 +2146,7 @@ class PlaybackService : MediaLibraryService() {
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
         onShuffleRequest = ::toggleShuffleFromSession,
+        transportFade = melodicTransportFade,
     ) { lastPublishedSubtitle }
 
     /**
@@ -9127,6 +9153,7 @@ class PlaybackService : MediaLibraryService() {
         private val onQueueUndoRouteChanged: () -> Unit,
         /** Flips the app's own shuffle — the queue edit in [QueueShuffle]. */
         private val onShuffleRequest: () -> Unit,
+        private val transportFade: MelodicTransportFade,
         private val getSubtitle: () -> String?,
     ) : ForwardingPlayer(player), CastSink {
 
@@ -9449,7 +9476,7 @@ class PlaybackService : MediaLibraryService() {
                 cast.play()
                 return
             }
-            super.play()
+            transportFade.play { super.play() }
         }
 
         override fun pause() {
@@ -9459,7 +9486,7 @@ class PlaybackService : MediaLibraryService() {
                 cast.pause()
                 return
             }
-            super.pause()
+            transportFade.pause { super.pause() }
         }
 
         // Not blocked when locked: stopping is this device going quiet, which

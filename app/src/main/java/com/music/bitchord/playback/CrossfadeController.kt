@@ -869,12 +869,17 @@ class CrossfadeController(
      * Arm a next/previous crossfade on the standby player. False leaves the
      * caller responsible for performing its ordinary seek.
      */
+    private fun isSkipBlendEnabled(): Boolean =
+        AppSettings.crossfadeOnSkip.value ||
+            (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
+                AppSettings.transportFadeSkipBlend.value)
+
     fun trySkipWithCrossfade(forward: Boolean): Boolean {
         if (phase != Phase.IDLE) {
             onSkipRequested()
             return false
         }
-        if (!AppSettings.crossfadeOnSkip.value) return false
+        if (!isSkipBlendEnabled()) return false
         if (versionSwapActive() || ListenTogether.state.value.inParty) return false
         if (BitPerfectOutput.status.value.active) return false
         val out = active()
@@ -928,7 +933,7 @@ class CrossfadeController(
             manualFade = false
             finish()
         }
-        if (phase != Phase.IDLE || !AppSettings.crossfadeOnSkip.value) return false
+        if (phase != Phase.IDLE || !isSkipBlendEnabled()) return false
         if (versionSwapActive() || ListenTogether.state.value.inParty) return false
         if (BitPerfectOutput.status.value.active) return false
         val out = active()
@@ -986,7 +991,7 @@ class CrossfadeController(
     private fun driveManualArming() {
         val out = outgoing ?: return abandonManual()
         val into = incoming ?: return abandonManual()
-        if (!AppSettings.crossfadeOnSkip.value || !out.playWhenReady) return abandonManual()
+        if (!isSkipBlendEnabled() || !out.playWhenReady) return abandonManual()
         val ready = into.playbackState == Player.STATE_READY
         if (!ready && SystemClock.elapsedRealtime() > armDeadline) return abandonManual()
         if (ready) startFade()
@@ -2139,7 +2144,7 @@ class CrossfadeController(
         // [configuredFadeMs] at zero, and reading that as "turned off" would
         // end every Automix on its first tick.
         val settingSwitchedOff = if (manualFade) {
-            !AppSettings.crossfadeOnSkip.value
+            !isSkipBlendEnabled()
         } else if (smartFadeActive) {
             !AppSettings.smartFadeEnabled.value
         } else {
@@ -3374,7 +3379,7 @@ class CrossfadeController(
 
     /** Still a next track, still playing, still switched on — by whichever setting armed this one. */
     private fun stillWorthFading(): Boolean {
-        if (manualFade) return AppSettings.crossfadeOnSkip.value
+        if (manualFade) return isSkipBlendEnabled()
         val stillOn = if (smartFadeActive) AppSettings.smartFadeEnabled.value else configuredFadeMs() > 0L
         if (!stillOn) return false
         if (AppSettings.albumGaplessPlayback.value) {

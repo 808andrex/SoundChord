@@ -224,6 +224,12 @@ enum class SongSort {
     DATE_ADDED_DESC,
 }
 
+enum class TransportFadeEffect {
+    OFF,
+    ECHO,
+    VINYL_BRAKE,
+}
+
 /**
  * App settings, backed by SharedPreferences and exposed as flows.
  *
@@ -350,6 +356,10 @@ object AppSettings {
     /** Blend manually requested next/previous track changes, when possible. */
     val crossfadeOnSkip = MutableStateFlow(false)
     val keepGaplessAlbums = MutableStateFlow(true)
+    val transportFadeEnabled = MutableStateFlow(true)
+    val transportFadeSkipBlend = MutableStateFlow(false)
+    val transportFadeSeconds = MutableStateFlow(1.5f)
+    val transportFadeEffect = MutableStateFlow(TransportFadeEffect.OFF)
 
     /**
      * Lets Automix's analyzer decide the transition's timing and length
@@ -1237,6 +1247,12 @@ object AppSettings {
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         crossfadeOnSkip.value = prefs.getBoolean(KEY_CROSSFADE_ON_SKIP, false)
         keepGaplessAlbums.value = prefs.getBoolean(KEY_KEEP_GAPLESS_ALBUMS, true)
+        transportFadeEnabled.value = prefs.getBoolean(KEY_TRANSPORT_FADE_ENABLED, true)
+        transportFadeSkipBlend.value = prefs.getBoolean(KEY_TRANSPORT_FADE_SKIP_BLEND, false)
+        transportFadeSeconds.value = prefs.getFloat(KEY_TRANSPORT_FADE_SECONDS, 1.5f).coerceIn(0.5f, 10f)
+        transportFadeEffect.value = runCatching {
+            TransportFadeEffect.valueOf(prefs.getString(KEY_TRANSPORT_FADE_EFFECT, null) ?: "OFF")
+        }.getOrDefault(TransportFadeEffect.OFF)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         albumGaplessPlayback.value = prefs.getBoolean(KEY_ALBUM_GAPLESS_PLAYBACK, true)
         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, false)
@@ -1648,6 +1664,27 @@ object AppSettings {
     fun setKeepGaplessAlbums(value: Boolean) {
         keepGaplessAlbums.value = value
         prefs.edit().putBoolean(KEY_KEEP_GAPLESS_ALBUMS, value).apply()
+    }
+
+    fun setTransportFadeEnabled(value: Boolean) {
+        transportFadeEnabled.value = value
+        prefs.edit().putBoolean(KEY_TRANSPORT_FADE_ENABLED, value).apply()
+    }
+
+    fun setTransportFadeSkipBlend(value: Boolean) {
+        transportFadeSkipBlend.value = value
+        prefs.edit().putBoolean(KEY_TRANSPORT_FADE_SKIP_BLEND, value).apply()
+    }
+
+    fun setTransportFadeSeconds(value: Float) {
+        val clamped = (kotlin.math.round(value.coerceIn(0.5f, 10f) * 2f) / 2f).coerceIn(0.5f, 10f)
+        transportFadeSeconds.value = clamped
+        prefs.edit().putFloat(KEY_TRANSPORT_FADE_SECONDS, clamped).apply()
+    }
+
+    fun setTransportFadeEffect(effect: TransportFadeEffect) {
+        transportFadeEffect.value = effect
+        prefs.edit().putString(KEY_TRANSPORT_FADE_EFFECT, effect.name).apply()
     }
 
     fun setSmartFadeEnabled(value: Boolean) {
@@ -2962,6 +2999,10 @@ object AppSettings {
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_CROSSFADE_ON_SKIP = "crossfade_on_skip"
     private const val KEY_KEEP_GAPLESS_ALBUMS = "keep_gapless_albums"
+    private const val KEY_TRANSPORT_FADE_ENABLED = "transport_fade_enabled"
+    private const val KEY_TRANSPORT_FADE_SKIP_BLEND = "transport_fade_skip_blend"
+    private const val KEY_TRANSPORT_FADE_SECONDS = "transport_fade_seconds"
+    private const val KEY_TRANSPORT_FADE_EFFECT = "transport_fade_effect"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
     private const val KEY_ALBUM_GAPLESS_PLAYBACK = "album_gapless_playback"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"

@@ -2227,4 +2227,15 @@
     <string name="transition_gapless_desc">Plays tracks seamlessly without overlapping or altering their endings.</string>
     <string name="transition_keep_gapless_albums">Keep gapless albums intact</string>
     <string name="transition_keep_gapless_albums_subtitle">Skip crossfade and Automix when consecutive tracks belong to the same album.</string>
+    <string name="transition_transport_heading">Pause, play, forward and back transitions</string>
+    <string name="transition_fade_title">Enable fade</string>
+    <string name="transition_skip_blend">Blend skips</string>
+    <string name="transition_skip_blend_subtitle">Crossfade into the next or previous track when skipping manually.</string>
+    <string name="transition_fade_duration">Duration</string>
+    <string name="transition_fade_duration_subtitle">Length of the fade on pause, play and manual skip transitions.</string>
+    <string name="transition_layered_effect">Layered effect</string>
+    <string name="transition_layered_effect_subtitle">Optional effect overlaid onto the pause fade-out.</string>
+    <string name="transition_effect_none">None</string>
+    <string name="transition_effect_echo">Echo</string>
+    <string name="transition_effect_vinyl">Vinyl brake</string>
 </resources>

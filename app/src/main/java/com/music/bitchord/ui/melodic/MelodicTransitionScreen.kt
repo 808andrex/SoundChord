@@ -56,6 +56,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.music.bitchord.data.settings.OutputPcmMode
+import com.music.bitchord.data.settings.TransportFadeEffect
 import com.music.bitchord.playback.AudioOutputStatus
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.smart.AutomixModels
@@ -87,6 +88,10 @@ fun MelodicTransitionScreen(
     val automixModels by AutomixModels.state.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
     val keepGaplessAlbums by AppSettings.keepGaplessAlbums.collectAsStateWithLifecycle()
+    val transportFadeEnabled by AppSettings.transportFadeEnabled.collectAsStateWithLifecycle()
+    val transportFadeSkipBlend by AppSettings.transportFadeSkipBlend.collectAsStateWithLifecycle()
+    val transportFadeSeconds by AppSettings.transportFadeSeconds.collectAsStateWithLifecycle()
+    val transportFadeEffect by AppSettings.transportFadeEffect.collectAsStateWithLifecycle()
     val skipSilence by AppSettings.skipSilence.collectAsStateWithLifecycle()
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
@@ -368,6 +373,96 @@ fun MelodicTransitionScreen(
                         enabled = !bitPerfectReady,
                         onCheckedChange = AppSettings::setKeepGaplessAlbums,
                     )
+                }
+            }
+
+            // Transport transitions (pause, play, forward, back)
+            Text(
+                text = stringResource(R.string.transition_transport_heading),
+                color = Color.White.copy(alpha = 0.82f),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+            )
+            TransitionCard(enabled = !bitPerfectReady) {
+                Spacer(Modifier.height(10.dp))
+                FadeCurvePicture(
+                    enabled = transportFadeEnabled && !bitPerfectReady,
+                    seconds = transportFadeSeconds,
+                    effect = if (transportFadeEnabled) transportFadeEffect else TransportFadeEffect.OFF,
+                )
+                Spacer(Modifier.height(6.dp))
+                TransitionSwitchRow(
+                    title = stringResource(R.string.transition_fade_title),
+                    checked = transportFadeEnabled,
+                    enabled = !bitPerfectReady,
+                    onCheckedChange = AppSettings::setTransportFadeEnabled,
+                )
+                TransitionDivider()
+                TransitionSwitchRow(
+                    title = stringResource(R.string.transition_skip_blend),
+                    subtitle = stringResource(R.string.transition_skip_blend_subtitle),
+                    checked = transportFadeSkipBlend,
+                    enabled = !bitPerfectReady,
+                    onCheckedChange = AppSettings::setTransportFadeSkipBlend,
+                )
+                AnimatedVisibility(
+                    visible = transportFadeEnabled || transportFadeSkipBlend,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Column {
+                        TransitionDivider()
+                        TransitionSliderRow(
+                            title = stringResource(R.string.transition_fade_duration),
+                            subtitle = stringResource(R.string.transition_fade_duration_subtitle),
+                            valueLabel = if (transportFadeSeconds % 1f == 0f) {
+                                "${transportFadeSeconds.toInt()} s"
+                            } else {
+                                "${"%.1f".format(transportFadeSeconds)} s"
+                            },
+                            value = transportFadeSeconds,
+                            valueRange = 0.5f..10f,
+                            steps = 18,
+                            enabled = !bitPerfectReady,
+                            onValueChange = AppSettings::setTransportFadeSeconds,
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = transportFadeEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        TransitionDivider()
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.transition_layered_effect),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.transition_layered_effect_subtitle),
+                            color = TransitionSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TransitionChipRow(
+                            options = listOf(
+                                stringResource(R.string.transition_effect_none),
+                                stringResource(R.string.transition_effect_echo),
+                                stringResource(R.string.transition_effect_vinyl),
+                            ),
+                            selectedIndex = TransportFadeEffect.entries.indexOf(transportFadeEffect),
+                            enabled = !bitPerfectReady,
+                            onSelect = { AppSettings.setTransportFadeEffect(TransportFadeEffect.entries[it]) },
+                        )
+                    }
                 }
             }
 

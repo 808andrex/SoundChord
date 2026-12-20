@@ -2351,4 +2351,15 @@
     <string name="transition_gapless_desc">Reproduce las pistas de forma continua sin solaparlas ni alterar el final.</string>
     <string name="transition_keep_gapless_albums">Mantener álbumes sin pausas intactos</string>
     <string name="transition_keep_gapless_albums_subtitle">Evita crossfade y Automix cuando la pista actual y la siguiente pertenecen al mismo álbum.</string>
+    <string name="transition_transport_heading">Transiciones al pausar, reproducir, avanzar y retroceder</string>
+    <string name="transition_fade_title">Activar fundido</string>
+    <string name="transition_skip_blend">Mezclar al saltar</string>
+    <string name="transition_skip_blend_subtitle">Hace un fundido cruzado hacia la siguiente o anterior pista al saltar manualmente.</string>
+    <string name="transition_fade_duration">Duración</string>
+    <string name="transition_fade_duration_subtitle">Duración del fundido al pausar, reproducir o saltar de pista.</string>
+    <string name="transition_layered_effect">Efecto en capas</string>
+    <string name="transition_layered_effect_subtitle">Efecto opcional superpuesto al fundido de salida al pausar.</string>
+    <string name="transition_effect_none">Ninguno</string>
+    <string name="transition_effect_echo">Eco</string>
+    <string name="transition_effect_vinyl">Frenado de vinilo</string>
 </resources>
