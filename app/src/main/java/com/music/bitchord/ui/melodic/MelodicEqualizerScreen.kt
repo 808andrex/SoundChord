@@ -116,7 +116,11 @@ fun MelodicEqualizerScreen(
         stringResource(R.string.melodic_eq_tab_autoeq),
     )
 
-    val headroom = remember(eq.nodes) { AppSettings.parametricAutoHeadroomDb(eq.nodes) }
+    val headroom = remember(eq.nodes, eq.correction, eq.correctionEnabled) {
+        val activeCorrection = eq.correction?.takeIf { eq.correctionEnabled }
+        val combined = if (activeCorrection != null) eq.nodes + activeCorrection.filters else eq.nodes
+        AppSettings.parametricAutoHeadroomDb(combined)
+    }
 
     Column(
         modifier = modifier
@@ -344,7 +348,7 @@ fun MelodicEqualizerScreen(
                         }
 
                         else -> {
-                            MelodicAutoEqPlaceholderCard()
+                            MelodicAutoEqTab(eq = eq)
                         }
                     }
                 }
@@ -475,7 +479,9 @@ private fun eqStatusSubtitle(eq: ParametricEqSettings, userPresets: List<Paramet
     val presetName = eq.presetId?.let { id ->
         userPresets.firstOrNull { it.id == id }?.name ?: builtInPresetLabel(id)
     } ?: stringResource(R.string.melodic_eq_custom)
-    return "${stringResource(R.string.melodic_eq_status_on)} · $presetName"
+    val corr = eq.correction?.takeIf { eq.correctionEnabled }?.model
+    val summary = if (corr != null) "$presetName + $corr" else presetName
+    return "${stringResource(R.string.melodic_eq_status_on)} · $summary"
 }
 
 @Composable

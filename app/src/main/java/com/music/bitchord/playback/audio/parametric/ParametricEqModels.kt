@@ -39,12 +39,49 @@ data class ParametricEqPreset(
 )
 
 @Serializable
+enum class HeadphoneForm {
+    OverEar,
+    InEar,
+    Earbud,
+}
+
+@Serializable
+data class AutoEqTuning(
+    val bands: Int = 10,
+    val maxHz: Int = 16_000,
+    val bassDb: Double = 0.0,
+    val tiltDbPerOctave: Double = 0.0,
+) {
+    val isDefault: Boolean
+        get() = bands == 10 && maxHz == 16_000 && bassDb == 0.0 && tiltDbPerOctave == 0.0
+
+    companion object {
+        val BandChoices = listOf(5, 8, 10, 15)
+        val MaxHzChoices = listOf(10_000, 16_000, 20_000)
+    }
+}
+
+@Serializable
+data class AutoEqCorrection(
+    val model: String,
+    val source: String,
+    val rig: String? = null,
+    val path: String,
+    val form: HeadphoneForm = HeadphoneForm.OverEar,
+    val tuning: AutoEqTuning = AutoEqTuning(),
+    val filters: List<ParametricEQBand>,
+    val preamp: Double,
+)
+
+@Serializable
 data class ParametricEqSettings(
     val enabled: Boolean = false,
     val nodes: List<ParametricEQBand> = ParametricEqPresets.flatNodes(),
     val preamp: Double = 0.0,
     val autoPreamp: Boolean = true,
     val presetId: String? = ParametricEqPresets.FLAT_ID,
+    val correction: AutoEqCorrection? = null,
+    val correctionEnabled: Boolean = true,
 )
 
 /** Built-in 10-band curves for the Melodic Dark parametric equalizer. */

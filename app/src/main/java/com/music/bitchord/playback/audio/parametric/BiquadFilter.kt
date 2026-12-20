@@ -96,6 +96,11 @@ object Biquad {
         out[offset + 4] = a2 / a0
     }
 
+    fun magnitudeDb(c: DoubleArray, offset: Int, frequency: Double, sampleRate: Int): Double {
+        val w = 2.0 * PI * frequency / sampleRate
+        return magnitudeDb(c, offset, cos(w), cos(2.0 * w))
+    }
+
     fun magnitudeDb(c: DoubleArray, offset: Int, cos1: Double, cos2: Double): Double {
         val b0 = c[offset]
         val b1 = c[offset + 1]

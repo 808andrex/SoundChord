@@ -1399,6 +1399,25 @@
     <string name="melodic_eq_auto_preamp">Auto-preamp</string>
     <string name="melodic_eq_auto_preamp_lowering">Reduciendo %1$s dB para evitar distorsión</string>
     <string name="melodic_eq_auto_preamp_nothing">Sin reducción necesaria para esta curva</string>
+    <string name="melodic_eq_hp_correction">Corrección de audífonos</string>
+    <string name="melodic_eq_legend_original">Original</string>
+    <string name="melodic_eq_legend_target">Objetivo</string>
+    <string name="melodic_eq_legend_corrected">Corregido</string>
+    <string name="melodic_eq_pick_headphones">Elige tu modelo de audífonos abajo para ver su respuesta</string>
+    <string name="melodic_eq_loading_model">Cargando %1$s…</string>
+    <string name="melodic_eq_apply_correction">Aplicar corrección de audífonos</string>
+    <string name="melodic_eq_filter_bands">Bandas de filtro</string>
+    <string name="melodic_eq_bands_count">%1$d bandas</string>
+    <string name="melodic_eq_correct_up_to">Corregir hasta</string>
+    <string name="melodic_eq_bass">Graves</string>
+    <string name="melodic_eq_tilt">Inclinación</string>
+    <string name="melodic_eq_use_autoeq_fit">Usar ajuste AutoEQ</string>
+    <string name="melodic_eq_remove">Quitar</string>
+    <string name="melodic_eq_database">Base de datos AutoEQ</string>
+    <string name="melodic_eq_database_count">%1$d modelos disponibles</string>
+    <string name="melodic_eq_search_headphones">Buscar audífonos (ej. WH1000, KZ EDX)</string>
+    <string name="melodic_eq_no_results">No se encontraron modelos</string>
+    <string name="melodic_eq_measurements_count">%1$d mediciones</string>
 
     <string name="settings_search_empty">No hay ajustes que coincidan con “%1$s”</string>
 

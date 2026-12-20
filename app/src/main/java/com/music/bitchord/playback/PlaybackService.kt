@@ -8264,14 +8264,20 @@ class PlaybackService : MediaLibraryService() {
                 parametricEqualizerA.disable()
                 parametricEqualizerB.disable()
             } else {
+                val activeCorrection = eqSettings.correction?.takeIf { eqSettings.correctionEnabled }
+                val combinedBands = if (activeCorrection != null) {
+                    eqSettings.nodes + activeCorrection.filters
+                } else {
+                    eqSettings.nodes
+                }
                 val headroom = if (eqSettings.autoPreamp) {
-                    AppSettings.parametricAutoHeadroomDb(eqSettings.nodes)
+                    AppSettings.parametricAutoHeadroomDb(combinedBands)
                 } else {
                     0.0
                 }
                 val profile = ParametricEQ(
                     preamp = eqSettings.preamp + headroom,
-                    bands = eqSettings.nodes,
+                    bands = combinedBands,
                 )
                 parametricEqualizerA.applyProfile(profile)
                 parametricEqualizerB.applyProfile(profile)
