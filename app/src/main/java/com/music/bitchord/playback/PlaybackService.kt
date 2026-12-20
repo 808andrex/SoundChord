@@ -83,8 +83,14 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.guava.future
 import com.music.bitchord.playback.audio.DspChain
+import com.music.bitchord.playback.audio.parametric.EightDAudioProcessor
+import com.music.bitchord.playback.audio.parametric.EightDAudioSettings
+import com.music.bitchord.playback.audio.parametric.LoudnessFxProcessor
+import com.music.bitchord.playback.audio.parametric.LoudnessFxSettings
 import com.music.bitchord.playback.audio.parametric.ParametricBiquadProcessor
 import com.music.bitchord.playback.audio.parametric.ParametricEQ
+import com.music.bitchord.playback.audio.parametric.ReverbAudioProcessor
+import com.music.bitchord.playback.audio.parametric.ReverbSettings
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -681,6 +687,12 @@ class PlaybackService : MediaLibraryService() {
     private val equalizerProcessorB = EqualizerProcessor()
     private val parametricEqualizerA = ParametricBiquadProcessor()
     private val parametricEqualizerB = ParametricBiquadProcessor()
+    private val eightDA = EightDAudioProcessor()
+    private val eightDB = EightDAudioProcessor()
+    private val reverbA = ReverbAudioProcessor()
+    private val reverbB = ReverbAudioProcessor()
+    private val loudnessFxA = LoudnessFxProcessor()
+    private val loudnessFxB = LoudnessFxProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
     private val transitionFilterB = TransitionFilterProcessor()
 
@@ -1941,6 +1953,9 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorA,
             equalizerProcessorA,
             parametricEqualizerA,
+            eightDA,
+            reverbA,
+            loudnessFxA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -1949,6 +1964,9 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorB,
             equalizerProcessorB,
             parametricEqualizerB,
+            eightDB,
+            reverbB,
+            loudnessFxB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -4192,11 +4210,14 @@ class PlaybackService : MediaLibraryService() {
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
         parametricEqualizer: ParametricBiquadProcessor,
+        eightD: EightDAudioProcessor,
+        reverb: ReverbAudioProcessor,
+        loudnessFx: LoudnessFxProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEqualizer, eightD, reverb, loudnessFx, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(mediaAwareLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -7664,6 +7685,9 @@ class PlaybackService : MediaLibraryService() {
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
         parametricEqualizer: ParametricBiquadProcessor,
+        eightD: EightDAudioProcessor,
+        reverb: ReverbAudioProcessor,
+        loudnessFx: LoudnessFxProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
     ) = object : FfmpegFallbackRenderersFactory(this) {
@@ -7752,6 +7776,9 @@ class PlaybackService : MediaLibraryService() {
                 transition = transition,
                 loudness = loudness,
                 parametricEqualizer = parametricEqualizer,
+                eightD = eightD,
+                reverb = reverb,
+                loudnessFx = loudnessFx,
             )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
@@ -8019,6 +8046,9 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorA,
             equalizerProcessorA,
             parametricEqualizerA,
+            eightDA,
+            reverbA,
+            loudnessFxA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -8027,6 +8057,9 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorB,
             equalizerProcessorB,
             parametricEqualizerB,
+            eightDB,
+            reverbB,
+            loudnessFxB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -8220,6 +8253,27 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             AppSettings.monoAudio.collect { applySpatialAudioEnabled() }
+        }
+        scope.launch {
+            combine(
+                AppSettings.visualTheme,
+                AppSettings.eightDAudio,
+                AppSettings.reverbSettings,
+                AppSettings.loudnessFx,
+            ) { theme, eightD, reverb, loudness ->
+                Triple(
+                    if (theme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) eightD else EightDAudioSettings(),
+                    if (theme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) reverb else ReverbSettings(),
+                    if (theme == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK) loudness else LoudnessFxSettings(),
+                )
+            }.collect { (eightD, reverb, loudness) ->
+                eightDA.settings = eightD
+                eightDB.settings = eightD
+                reverbA.settings = reverb
+                reverbB.settings = reverb
+                loudnessFxA.settings = loudness
+                loudnessFxB.settings = loudness
+            }
         }
         scope.launch {
             AppSettings.volumeCurve.collect { curve ->

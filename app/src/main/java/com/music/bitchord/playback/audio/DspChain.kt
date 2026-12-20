@@ -6,8 +6,11 @@ import com.music.bitchord.playback.EqualizerProcessor
 import com.music.bitchord.playback.LoudnessProcessor
 import com.music.bitchord.playback.SpatialAudioProcessor
 import com.music.bitchord.playback.TransitionFilterProcessor
+import com.music.bitchord.playback.audio.parametric.EightDAudioProcessor
+import com.music.bitchord.playback.audio.parametric.LoudnessFxProcessor
 import com.music.bitchord.playback.audio.parametric.ParametricAudioTap
 import com.music.bitchord.playback.audio.parametric.ParametricBiquadProcessor
+import com.music.bitchord.playback.audio.parametric.ReverbAudioProcessor
 
 /**
  * Composite DSP chain executing BitChord's custom audio processors in their canonical sequence:
@@ -39,6 +42,9 @@ class DspChain(
     val transition: TransitionFilterProcessor = TransitionFilterProcessor(),
     val loudness: LoudnessProcessor = LoudnessProcessor(),
     val parametricEqualizer: ParametricBiquadProcessor = ParametricBiquadProcessor(),
+    val eightD: EightDAudioProcessor = EightDAudioProcessor(),
+    val reverb: ReverbAudioProcessor = ReverbAudioProcessor(),
+    val loudnessFx: LoudnessFxProcessor = LoudnessFxProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -51,6 +57,9 @@ class DspChain(
         spatial.configure(sampleRate, channelCount)
         equalizer.configure(sampleRate, channelCount)
         parametricEqualizer.configure(sampleRate, channelCount)
+        eightD.configure(sampleRate, channelCount)
+        reverb.configure(sampleRate, channelCount)
+        loudnessFx.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
         loudness.configure(sampleRate, channelCount)
     }
@@ -98,13 +107,17 @@ class DspChain(
                 rate = currentSampleRate,
             )
         }
+        eightD.process(block)
+        reverb.process(block)
+        loudnessFx.process(block)
         transition.process(block)
         // The equaliser leaves its overs in place for the stages after it to
         // see; the loudness stage's limiter is what catches whatever survives.
         // Spatial width, transition filtering and echo can all push the mix
         // past full scale; keep the end-of-chain limiter engaged for them too.
         loudness.holdLimiter = dspNeedsLimiter(
-            equalizerShaping = equalizer.isShaping || parametricEqualizer.isShaping,
+            equalizerShaping = equalizer.isShaping || parametricEqualizer.isShaping ||
+                eightD.isShaping || reverb.isShaping || loudnessFx.isShaping,
             spatialEnabled = spatial.enabled,
             transitionFiltering = transition.isFiltering,
             echoEngaged = transition.isEchoing,
@@ -118,6 +131,9 @@ class DspChain(
         spatial.flush()
         equalizer.flush()
         parametricEqualizer.flush()
+        eightD.flush()
+        reverb.flush()
+        loudnessFx.flush()
         transition.flush()
         loudness.flush()
     }
@@ -127,6 +143,9 @@ class DspChain(
         spatial.reset()
         equalizer.reset()
         parametricEqualizer.reset()
+        eightD.reset()
+        reverb.reset()
+        loudnessFx.reset()
         transition.reset()
         loudness.reset()
     }

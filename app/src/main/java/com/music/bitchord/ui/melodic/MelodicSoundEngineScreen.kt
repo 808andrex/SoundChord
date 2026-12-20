@@ -122,10 +122,13 @@ fun MelodicSoundEngineScreen(
     val parametricEq by AppSettings.parametricEqSettings.collectAsStateWithLifecycle()
     val equalizerEnabled = parametricEq.enabled
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
+    val loudnessFx by AppSettings.loudnessFx.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
     val dolbyAtmosSupported = DeviceCodecs.playsDolbyAtmos
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val monoAudio by AppSettings.monoAudio.collectAsStateWithLifecycle()
+    val eightDAudio by AppSettings.eightDAudio.collectAsStateWithLifecycle()
+    val reverbSettings by AppSettings.reverbSettings.collectAsStateWithLifecycle()
     val playbackSpeed by AppSettings.playbackSpeed.collectAsStateWithLifecycle()
     val preservePitch by AppSettings.playbackPreservePitch.collectAsStateWithLifecycle()
     val pitchSemitones by AppSettings.playbackPitchSemitones.collectAsStateWithLifecycle()
@@ -157,7 +160,9 @@ fun MelodicSoundEngineScreen(
 
     val speedModified = playbackSpeed != 1f || !preservePitch || pitchSemitones != 0f
     val activeEffectLabels = buildList {
-        if (loudnessNormalization && !bitPerfectReady) add(stringResource(R.string.melodic_fx_normalization))
+        if ((loudnessNormalization || loudnessFx.enabled) && !bitPerfectReady) add(stringResource(R.string.melodic_fx_normalization))
+        if (eightDAudio.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_8d_short))
+        if (reverbSettings.enabled && !bitPerfectReady) add(stringResource(R.string.melodic_fx_reverb_short))
         if (spatialAudio && !bitPerfectReady) add(stringResource(R.string.melodic_fx_spatial))
         if (monoAudio && !bitPerfectReady) add(stringResource(R.string.melodic_fx_mono_short))
         if (dolbyAtmos && dolbyAtmosSupported && !bitPerfectReady) add(stringResource(R.string.melodic_fx_dolby_atmos))

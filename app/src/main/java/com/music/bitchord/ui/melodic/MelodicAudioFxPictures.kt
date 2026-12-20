@@ -35,10 +35,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.music.bitchord.playback.audio.parametric.EightDAudioSettings
+import com.music.bitchord.playback.audio.parametric.ReverbSettings
 import com.music.bitchord.playback.audio.parametric.VolumeCurveSettings
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -405,5 +408,200 @@ internal fun MelodicVolumeCurvePicture(settings: VolumeCurveSettings, t: Float) 
         val dot = at(0.65f)
         drawCircle(Color.White.copy(alpha = 0.18f + 0.15f * pulse), 10.dp.toPx(), dot)
         drawCircle(Color.White, 5.dp.toPx(), dot)
+    }
+}
+
+private class RoomBounceWaves {
+    val born = FloatArray(14) { -100f }
+    val strength = FloatArray(14)
+    var next = 0
+    var nextEmit = 0f
+
+    fun emit(t: Float, s: Float) {
+        born[next] = t
+        strength[next] = s
+        next = (next + 1) % born.size
+    }
+}
+
+@Composable
+internal fun MelodicReverbPicture(settings: ReverbSettings, t: Float) {
+    val room by animateFloatAsState(settings.roomSize, spring(dampingRatio = 0.8f, stiffness = 120f), label = "fxReverbRoom")
+    val on by animateFloatAsState(if (settings.enabled) 1f else 0f, tween(350), label = "fxReverbOn")
+    val waves = remember { RoomBounceWaves() }
+
+    if (t >= waves.nextEmit) {
+        waves.emit(t, 0.78f)
+        waves.nextEmit = t + 1.15f
+    }
+
+    MelodicFxStageCanvas(t = t) { time ->
+        val w = size.width
+        val h = size.height
+        val cy = h / 2f
+        val speakerX = w * 0.15f
+        val backX = w * 0.05f
+        val wallX = w * (0.52f + 0.4f * room)
+        val speed = w * 0.42f
+
+        val reflectivity = (0.35f + 0.55f * settings.roomSize) * (1f - 0.55f * settings.damping)
+        val echoAlpha = on * (0.35f + 0.65f * settings.wet) * (0.4f + 0.6f * settings.mix)
+        var flash = 0f
+        val span = (wallX - backX).coerceAtLeast(1f)
+
+        for (i in waves.born.indices) {
+            val age = time - waves.born[i]
+            if (age < 0f || age > 8f) continue
+            val d = age * speed
+            val first = wallX - speakerX
+            if (d <= first || on < 0.01f) {
+                val x = speakerX + d
+                if (x > w + 20f) continue
+                val a = waves.strength[i] * exp(-d / (w * 1.6f))
+                drawReverbWave(x, cy, h, d, a * (if (d > first) 1f - on else 1f), rightward = true, softness = 0f)
+                continue
+            }
+            val past = d - first
+            val bounces = 1 + (past / span).toInt()
+            val inLeg = past % span
+            val rightward = bounces % 2 == 0
+            val x = if (rightward) backX + inLeg else wallX - inLeg
+            val a = waves.strength[i] * reflectivity.pow(bounces) * exp(-d / (w * 2.2f)) * echoAlpha
+            if (a < 0.02f) continue
+            if (inLeg < span * 0.08f && !rightward) flash = max(flash, a * (1f - inLeg / (span * 0.08f)))
+            drawReverbWave(x, cy, h, d, a, rightward, softness = settings.damping)
+        }
+
+        val wallH = h * 0.62f
+        drawRoundRect(
+            color = Color.White.copy(alpha = (0.18f + 0.55f * on + 0.6f * flash).coerceAtMost(1f)),
+            topLeft = Offset(wallX, cy - wallH / 2f),
+            size = Size(5.dp.toPx(), wallH),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+        )
+        drawReverbSpeaker(Offset(speakerX, cy))
+    }
+}
+
+private fun DrawScope.drawReverbWave(
+    x: Float,
+    cy: Float,
+    h: Float,
+    travelled: Float,
+    alpha: Float,
+    rightward: Boolean,
+    softness: Float,
+) {
+    if (alpha <= 0.005f) return
+    val reach = min(h * 0.42f, 14.dp.toPx() + travelled * 0.18f)
+    val bulge = reach * 0.42f * if (rightward) 1f else -1f
+    val path = Path().apply {
+        moveTo(x - bulge * 0.2f, cy - reach)
+        quadraticTo(x + bulge, cy, x - bulge * 0.2f, cy + reach)
+    }
+    if (softness > 0.15f) {
+        drawPath(
+            path,
+            Color.White.copy(alpha = alpha * 0.25f * softness),
+            style = Stroke(7.dp.toPx() * softness, cap = StrokeCap.Round),
+        )
+    }
+    drawPath(
+        path,
+        Color.White.copy(alpha = alpha.coerceAtMost(1f)),
+        style = Stroke((2.2f - softness).dp.toPx(), cap = StrokeCap.Round),
+    )
+}
+
+private fun DrawScope.drawReverbSpeaker(center: Offset) {
+    val s = 9.dp.toPx()
+    val body = Path().apply {
+        moveTo(center.x - s * 1.1f, center.y - s * 0.45f)
+        lineTo(center.x - s * 0.4f, center.y - s * 0.45f)
+        lineTo(center.x + s * 0.5f, center.y - s * 1.1f)
+        lineTo(center.x + s * 0.5f, center.y + s * 1.1f)
+        lineTo(center.x - s * 0.4f, center.y + s * 0.45f)
+        lineTo(center.x - s * 1.1f, center.y + s * 0.45f)
+        close()
+    }
+    drawPath(body, Color.White.copy(alpha = 0.92f), style = Stroke(1.6.dp.toPx()))
+}
+
+private class OrbitAngleState {
+    var angle = 0f
+}
+
+@Composable
+internal fun MelodicEightDPicture(settings: EightDAudioSettings, dt: Float, t: Float) {
+    val orbit = remember { OrbitAngleState() }
+    if (settings.enabled) {
+        orbit.angle = (orbit.angle + dt * 360f * settings.rotationSpeedHz) % 360f
+    } else {
+        orbit.angle = 0f
+    }
+
+    MelodicFxStageCanvas(t = t) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val radius = min(size.width * 0.34f, size.height * 0.43f)
+        val line = FxStageBorder
+
+        repeat(3) { index ->
+            drawCircle(
+                color = line,
+                radius = radius * (index + 1) / 3f,
+                center = center,
+                style = Stroke(1.dp.toPx()),
+            )
+        }
+        drawLine(line, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), 1.dp.toPx())
+        drawLine(line, Offset(center.x, center.y - radius), Offset(center.x, center.y + radius), 1.dp.toPx())
+
+        val radians = (orbit.angle - 90f) * PI.toFloat() / 180f
+        val orbitRadius = radius * (0.25f + settings.depth * 0.75f)
+        val source = Offset(
+            center.x + cos(radians) * orbitRadius,
+            center.y + sin(radians) * orbitRadius,
+        )
+        drawLine(
+            color = Color.White.copy(alpha = if (settings.enabled) 0.35f else 0.12f),
+            start = center,
+            end = source,
+            strokeWidth = 1.dp.toPx(),
+        )
+        if (settings.enabled) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.22f),
+                radius = 10.dp.toPx(),
+                center = source,
+            )
+        }
+        drawCircle(
+            color = Color.White.copy(alpha = if (settings.enabled) 1f else 0.35f),
+            radius = 5.dp.toPx(),
+            center = source,
+        )
+
+        val headsetRadius = radius * 0.22f
+        drawArc(
+            color = Color.White,
+            startAngle = 200f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = Offset(center.x - headsetRadius, center.y - headsetRadius),
+            size = Size(headsetRadius * 2f, headsetRadius * 2f),
+            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round),
+        )
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(center.x - headsetRadius, center.y - 2.dp.toPx()),
+            size = Size(4.5.dp.toPx(), 12.dp.toPx()),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+        )
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(center.x + headsetRadius - 4.5.dp.toPx(), center.y - 2.dp.toPx()),
+            size = Size(4.5.dp.toPx(), 12.dp.toPx()),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+        )
     }
 }

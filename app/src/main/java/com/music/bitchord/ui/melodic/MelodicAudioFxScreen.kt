@@ -63,6 +63,8 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.DeviceCodecs
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
+import com.music.bitchord.playback.audio.parametric.EightDAudioSettings
+import com.music.bitchord.playback.audio.parametric.ReverbPresets
 import com.music.bitchord.ui.components.IosSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,6 +99,9 @@ fun MelodicAudioFxScreen(
 
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
     val loudnessOffOnSpeaker by AppSettings.loudnessOffOnSpeaker.collectAsStateWithLifecycle()
+    val loudnessFx by AppSettings.loudnessFx.collectAsStateWithLifecycle()
+    val eightDAudio by AppSettings.eightDAudio.collectAsStateWithLifecycle()
+    val reverbSettings by AppSettings.reverbSettings.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val monoAudio by AppSettings.monoAudio.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
@@ -162,34 +167,256 @@ fun MelodicAudioFxScreen(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // 0a. Reverb (Freeverb)
+            FxEffectCard(
+                enabled = !bitPerfectReady,
+                picture = { MelodicReverbPicture(settings = reverbSettings, t = t) },
+                header = {
+                    FxToggleRow(
+                        title = stringResource(R.string.melodic_fx_reverb_title),
+                        checked = reverbSettings.enabled,
+                        enabled = !bitPerfectReady,
+                        onCheckedChange = { on -> AppSettings.updateReverb { it.copy(enabled = on) } },
+                    )
+                },
+                expanded = reverbSettings.enabled,
+                options = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ReverbPresets.All.forEach { preset ->
+                            FxChip(
+                                label = reverbPresetLabel(preset.id),
+                                selected = reverbSettings.presetId == preset.id,
+                                onClick = { AppSettings.updateReverb { it.withPreset(preset) } },
+                            )
+                        }
+                        if (reverbSettings.presetId == null) {
+                            FxChip(
+                                label = stringResource(R.string.melodic_fx_reverb_custom),
+                                selected = true,
+                                onClick = {},
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FxPanel {
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_mix),
+                            valueText = "${(reverbSettings.mix * 100).roundToInt()}%",
+                            value = reverbSettings.mix,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(mix = v, presetId = null) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_room_size),
+                            valueText = "${(reverbSettings.roomSize * 100).roundToInt()}%",
+                            value = reverbSettings.roomSize,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(roomSize = v, presetId = null) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_damping),
+                            valueText = "${(reverbSettings.damping * 100).roundToInt()}%",
+                            value = reverbSettings.damping,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(damping = v, presetId = null) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_wet),
+                            valueText = "${(reverbSettings.wet * 100).roundToInt()}%",
+                            value = reverbSettings.wet,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(wet = v, presetId = null) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_dry),
+                            valueText = "${(reverbSettings.dry * 100).roundToInt()}%",
+                            value = reverbSettings.dry,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(dry = v, presetId = null) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_width),
+                            valueText = "${(reverbSettings.width * 100).roundToInt()}%",
+                            value = reverbSettings.width,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(width = v, presetId = null) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_pre_delay),
+                            valueText = "${reverbSettings.preDelayMs.roundToInt()} ms",
+                            value = reverbSettings.preDelayMs,
+                            valueRange = 0f..120f,
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(preDelayMs = v.roundToInt().toFloat(), presetId = null) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_low_cut),
+                            valueText = "${reverbSettings.lowCutHz.roundToInt()} Hz",
+                            value = log10(reverbSettings.lowCutHz.coerceIn(20f, 1000f)),
+                            valueRange = log10(20f)..log10(1000f),
+                            onValueChange = { v -> AppSettings.updateReverb { it.copy(lowCutHz = 10f.pow(v).roundToInt().toFloat(), presetId = null) } },
+                        )
+                    }
+                },
+            )
+
+            // 0b. 8D Audio
+            FxEffectCard(
+                enabled = !bitPerfectReady,
+                picture = { MelodicEightDPicture(settings = eightDAudio, dt = dt, t = t) },
+                header = {
+                    FxToggleRow(
+                        title = stringResource(R.string.melodic_fx_8d_title),
+                        subtitle = stringResource(R.string.melodic_fx_8d_subtitle),
+                        checked = eightDAudio.enabled,
+                        enabled = !bitPerfectReady,
+                        onCheckedChange = { on -> AppSettings.updateEightD { it.copy(enabled = on) } },
+                    )
+                },
+                expanded = eightDAudio.enabled,
+                options = {
+                    val eightDPresets = listOf(
+                        stringResource(R.string.melodic_fx_8d_chill) to EightDAudioSettings.Chill,
+                        stringResource(R.string.melodic_fx_8d_balanced) to EightDAudioSettings.Balanced,
+                        stringResource(R.string.melodic_fx_8d_extreme) to EightDAudioSettings.Extreme,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        eightDPresets.forEach { (label, preset) ->
+                            val selected = eightDAudio.rotationSpeedHz == preset.rotationSpeedHz &&
+                                eightDAudio.depth == preset.depth &&
+                                eightDAudio.reverbLevel == preset.reverbLevel
+                            FxChip(
+                                label = label,
+                                selected = selected,
+                                onClick = { AppSettings.updateEightD { preset } },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FxPanel {
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_8d_rotation_speed),
+                            valueText = stringResource(
+                                R.string.melodic_fx_8d_rotation_value,
+                                eightDAudio.rotationSpeedHz,
+                                1f / eightDAudio.rotationSpeedHz.coerceAtLeast(0.05f),
+                            ),
+                            value = eightDAudio.rotationSpeedHz,
+                            valueRange = 0.05f..0.5f,
+                            onValueChange = { v ->
+                                val rounded = (v * 20).roundToInt() / 20f
+                                AppSettings.updateEightD { it.copy(rotationSpeedHz = rounded) }
+                            },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_8d_spatial_depth),
+                            valueText = "${(eightDAudio.depth * 100).roundToInt()}%",
+                            value = eightDAudio.depth,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateEightD { it.copy(depth = v) } },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_8d_room_reverb),
+                            valueText = "${(eightDAudio.reverbLevel * 100).roundToInt()}%",
+                            value = eightDAudio.reverbLevel,
+                            valueRange = 0f..1f,
+                            onValueChange = { v -> AppSettings.updateEightD { it.copy(reverbLevel = v) } },
+                        )
+                    }
+                },
+            )
+
             // 1. Loudness & Normalization
             FxEffectCard(
                 enabled = !bitPerfectReady,
-                picture = { MelodicLoudnessPicture(enabled = loudnessNormalization && !bitPerfectReady, t = t, dt = dt) },
-                header = {
-                    FxToggleRow(
-                        title = stringResource(R.string.loudness_normalization),
-                        subtitle = stringResource(R.string.loudness_normalization_subtitle),
-                        checked = loudnessNormalization,
-                        enabled = !bitPerfectReady,
-                        onCheckedChange = AppSettings::setLoudnessNormalization,
+                picture = {
+                    MelodicLoudnessPicture(
+                        enabled = (loudnessFx.enabled || loudnessNormalization) && !bitPerfectReady,
+                        t = t,
+                        dt = dt,
                     )
                 },
-                expanded = loudnessNormalization,
+                header = {
+                    FxToggleRow(
+                        title = stringResource(R.string.melodic_fx_loudness_boost_title),
+                        checked = loudnessFx.enabled,
+                        enabled = !bitPerfectReady,
+                        onCheckedChange = { on -> AppSettings.updateLoudnessFx { it.copy(enabled = on) } },
+                    )
+                },
+                expanded = loudnessFx.enabled,
                 options = {
+                    val loudnessPresets = listOf(
+                        Triple(stringResource(R.string.melodic_fx_loudness_gentle), 2f, 0.15f),
+                        Triple(stringResource(R.string.melodic_fx_loudness_punchy), 4f, 0.3f),
+                        Triple(stringResource(R.string.melodic_fx_loudness_night), 3f, 0.85f),
+                        Triple(stringResource(R.string.melodic_fx_loudness_max), 9f, 0.5f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        loudnessPresets.forEach { (label, boost, comp) ->
+                            FxChip(
+                                label = label,
+                                selected = loudnessFx.boostDb == boost && loudnessFx.compression == comp,
+                                onClick = { AppSettings.updateLoudnessFx { it.copy(boostDb = boost, compression = comp) } },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    FxPanel {
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_boost),
+                            valueText = "+${String.format(Locale.ROOT, "%.1f", loudnessFx.boostDb)} dB",
+                            value = loudnessFx.boostDb,
+                            valueRange = 0f..12f,
+                            onValueChange = { v ->
+                                val rounded = (v * 2).roundToInt() / 2f
+                                AppSettings.updateLoudnessFx { it.copy(boostDb = rounded) }
+                            },
+                        )
+                        FxSliderRow(
+                            label = stringResource(R.string.melodic_fx_compression),
+                            valueText = "${(loudnessFx.compression * 100).roundToInt()}%",
+                            value = loudnessFx.compression,
+                            valueRange = 0f..1f,
+                            onValueChange = { v ->
+                                val rounded = (v * 100).roundToInt() / 100f
+                                AppSettings.updateLoudnessFx { it.copy(compression = rounded) }
+                            },
+                        )
+                    }
+                },
+                footer = {
+                    Spacer(Modifier.height(8.dp))
                     FxPanel {
                         FxToggleRow(
-                            title = stringResource(R.string.loudness_off_on_speaker),
-                            checked = loudnessOffOnSpeaker,
+                            title = stringResource(R.string.loudness_normalization),
+                            subtitle = stringResource(R.string.loudness_normalization_subtitle),
+                            checked = loudnessNormalization,
                             enabled = !bitPerfectReady,
-                            onCheckedChange = AppSettings::setLoudnessOffOnSpeaker,
+                            onCheckedChange = AppSettings::setLoudnessNormalization,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.melodic_fx_stage2_hint),
-                            color = FxSecondary,
-                            fontSize = 12.sp,
-                        )
+                        AnimatedVisibility(visible = loudnessNormalization) {
+                            FxToggleRow(
+                                title = stringResource(R.string.loudness_off_on_speaker),
+                                checked = loudnessOffOnSpeaker,
+                                enabled = !bitPerfectReady,
+                                onCheckedChange = AppSettings::setLoudnessOffOnSpeaker,
+                            )
+                        }
                     }
                 },
             )
@@ -467,6 +694,7 @@ private fun FxEffectCard(
     header: @Composable () -> Unit,
     expanded: Boolean,
     options: @Composable ColumnScope.() -> Unit,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     FxCard(enabled = enabled, padding = 14.dp) {
         picture()
@@ -482,6 +710,7 @@ private fun FxEffectCard(
                 options()
             }
         }
+        footer?.invoke(this)
     }
 }
 
@@ -666,3 +895,17 @@ private fun readSpatializerState(context: Context): Int = runCatching {
         else -> R.string.melodic_fx_state_off
     }
 }.getOrDefault(R.string.melodic_fx_state_unavailable)
+
+@Composable
+private fun reverbPresetLabel(id: String): String = stringResource(
+    when (id) {
+        "studio" -> R.string.melodic_fx_reverb_studio
+        "bathroom" -> R.string.melodic_fx_reverb_bathroom
+        "plate" -> R.string.melodic_fx_reverb_plate
+        "hall" -> R.string.melodic_fx_reverb_hall
+        "cathedral" -> R.string.melodic_fx_reverb_cathedral
+        "stadium" -> R.string.melodic_fx_reverb_stadium
+        "dream" -> R.string.melodic_fx_reverb_dream
+        else -> R.string.melodic_fx_reverb_room
+    },
+)

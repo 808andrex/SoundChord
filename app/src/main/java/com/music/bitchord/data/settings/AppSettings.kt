@@ -16,12 +16,15 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
+import com.music.bitchord.playback.audio.parametric.EightDAudioSettings
+import com.music.bitchord.playback.audio.parametric.LoudnessFxSettings
 import com.music.bitchord.playback.audio.parametric.ParametricEQBand
 import com.music.bitchord.playback.audio.parametric.ParametricEqPreset
 import com.music.bitchord.playback.audio.parametric.ParametricEqPresets
 import com.music.bitchord.playback.audio.parametric.ParametricEqSettings
 import com.music.bitchord.playback.audio.parametric.PeakLimiter
 import com.music.bitchord.playback.audio.parametric.ResponseCurve
+import com.music.bitchord.playback.audio.parametric.ReverbSettings
 import com.music.bitchord.playback.audio.parametric.VolumeCurveSettings
 import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.LiquidGlassClarity
@@ -515,6 +518,9 @@ object AppSettings {
     val playbackPreservePitch = MutableStateFlow(true)
     val playbackPitchSemitones = MutableStateFlow(0f)
     val volumeCurve = MutableStateFlow(VolumeCurveSettings())
+    val eightDAudio = MutableStateFlow(EightDAudioSettings())
+    val reverbSettings = MutableStateFlow(ReverbSettings())
+    val loudnessFx = MutableStateFlow(LoudnessFxSettings())
 
     private val parametricJson = Json {
         ignoreUnknownKeys = true
@@ -1280,6 +1286,15 @@ object AppSettings {
             exponent = prefs.getFloat(KEY_VOLUME_CURVE_EXPONENT, 2f).coerceIn(1f, 4f),
             limit = prefs.getFloat(KEY_VOLUME_CURVE_LIMIT, 1f).coerceIn(0.2f, 1f),
         )
+        eightDAudio.value = prefs.getString(KEY_EIGHT_D_SETTINGS, null)?.let { raw ->
+            runCatching { parametricJson.decodeFromString(EightDAudioSettings.serializer(), raw) }.getOrNull()
+        }?.normalized() ?: EightDAudioSettings()
+        reverbSettings.value = prefs.getString(KEY_REVERB_SETTINGS, null)?.let { raw ->
+            runCatching { parametricJson.decodeFromString(ReverbSettings.serializer(), raw) }.getOrNull()
+        } ?: ReverbSettings()
+        loudnessFx.value = prefs.getString(KEY_LOUDNESS_FX_SETTINGS, null)?.let { raw ->
+            runCatching { parametricJson.decodeFromString(LoudnessFxSettings.serializer(), raw) }.getOrNull()
+        } ?: LoudnessFxSettings()
         playbackSpeed.value = prefs.getFloat(KEY_SPEED, 1.0f)
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
@@ -1717,6 +1732,38 @@ object AppSettings {
             .putFloat(KEY_VOLUME_CURVE_EXPONENT, next.exponent)
             .putFloat(KEY_VOLUME_CURVE_LIMIT, next.limit)
             .apply()
+    }
+
+    fun updateEightD(transform: (EightDAudioSettings) -> EightDAudioSettings) {
+        val next = transform(eightDAudio.value).normalized()
+        eightDAudio.value = next
+        prefs.edit().putString(
+            KEY_EIGHT_D_SETTINGS,
+            parametricJson.encodeToString(EightDAudioSettings.serializer(), next),
+        ).apply()
+    }
+
+    fun updateReverb(transform: (ReverbSettings) -> ReverbSettings) {
+        val next = transform(reverbSettings.value)
+        reverbSettings.value = next
+        prefs.edit().putString(
+            KEY_REVERB_SETTINGS,
+            parametricJson.encodeToString(ReverbSettings.serializer(), next),
+        ).apply()
+    }
+
+    fun updateLoudnessFx(transform: (LoudnessFxSettings) -> LoudnessFxSettings) {
+        val next = transform(loudnessFx.value).let {
+            it.copy(
+                boostDb = it.boostDb.coerceIn(0f, 12f),
+                compression = it.compression.coerceIn(0f, 1f),
+            )
+        }
+        loudnessFx.value = next
+        prefs.edit().putString(
+            KEY_LOUDNESS_FX_SETTINGS,
+            parametricJson.encodeToString(LoudnessFxSettings.serializer(), next),
+        ).apply()
     }
 
     fun saveParametricEqPreset(name: String) {
@@ -2924,6 +2971,9 @@ object AppSettings {
     private const val KEY_VOLUME_CURVE_ENABLED = "volume_curve_enabled"
     private const val KEY_VOLUME_CURVE_EXPONENT = "volume_curve_exponent"
     private const val KEY_VOLUME_CURVE_LIMIT = "volume_curve_limit"
+    private const val KEY_EIGHT_D_SETTINGS = "eight_d_settings"
+    private const val KEY_REVERB_SETTINGS = "reverb_settings"
+    private const val KEY_LOUDNESS_FX_SETTINGS = "loudness_fx_settings"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_APP_FONT = "app_font"
