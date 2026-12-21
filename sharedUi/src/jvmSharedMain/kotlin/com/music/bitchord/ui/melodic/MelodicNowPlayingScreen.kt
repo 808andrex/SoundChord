@@ -172,6 +172,7 @@ import com.music.bitchord.sharedui.resources.now_playing
 import com.music.bitchord.sharedui.resources.open_lyrics
 import com.music.bitchord.sharedui.resources.pause
 import com.music.bitchord.sharedui.resources.play
+import com.music.bitchord.sharedui.resources.previously_played
 import com.music.bitchord.sharedui.resources.queue
 import com.music.bitchord.sharedui.resources.repeat_all
 import com.music.bitchord.sharedui.resources.repeat_off
@@ -191,6 +192,7 @@ import com.music.bitchord.ui.player.ART_PX
 import com.music.bitchord.ui.player.ArtistCreditsMarquee
 import com.music.bitchord.ui.player.LyricPlayhead
 import com.music.bitchord.ui.player.MusicVideoSurface
+import com.music.bitchord.ui.player.NerdStatsLines
 import com.music.bitchord.ui.player.PlaybackOriginCaption
 import com.music.bitchord.ui.player.lyricsShareAvailable
 import com.music.bitchord.ui.player.rememberLyricsPicker
@@ -332,6 +334,8 @@ internal fun MelodicNowPlayingScreen(
 ) {
     val palette = rememberArtworkPalette(artworkUrl, dark = true, artPx = ART_PX)
     val fullScreenArtwork by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val showShuffleRepeat by PlayerSettings.showPlayerShuffleRepeatButtons.collectAsStateWithLifecycle()
+    val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
     val tintedDark by animateColorAsState(
         targetValue = lerp(Color(0xFF120E0E), palette.background, 0.56f),
         animationSpec = tween(420, easing = FastOutSlowInEasing),
@@ -671,9 +675,35 @@ internal fun MelodicNowPlayingScreen(
                                             squareArtworkTopPx = coordinates.positionInParent().y +
                                                 (coordinates.size.height - coverStartHeightPx) / 2f
                                         },
-                                )
+                                ) {
+                                    if (showNerdStats) {
+                                        Column(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            NerdStatsLines(song = song)
+                                        }
+                                    }
+                                }
                             } else {
-                                Spacer(Modifier.weight(1f))
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                ) {
+                                    if (showNerdStats) {
+                                        Column(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            NerdStatsLines(song = song)
+                                        }
+                                    }
+                                }
                             }
 
                             Text(
@@ -744,21 +774,27 @@ internal fun MelodicNowPlayingScreen(
 
                             Row(
                                 Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = if (showShuffleRepeat) {
+                                    Arrangement.SpaceBetween
+                                } else {
+                                    Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)
+                                },
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                MelodicModeButton(
-                                    icon = MelodicNowPlayingIcons.Shuffle,
-                                    description = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
-                                    active = shuffleEnabled,
-                                    onClick = {
-                                        if (controlsLocked) onBlockedControl()
-                                        else {
-                                            haptics.play(if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn)
-                                            onToggleShuffle()
-                                        }
-                                    },
-                                )
+                                if (showShuffleRepeat) {
+                                    MelodicModeButton(
+                                        icon = MelodicNowPlayingIcons.Shuffle,
+                                        description = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
+                                        active = shuffleEnabled,
+                                        onClick = {
+                                            if (controlsLocked) onBlockedControl()
+                                            else {
+                                                haptics.play(if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn)
+                                                onToggleShuffle()
+                                            }
+                                        },
+                                    )
+                                }
                                 MelodicTransportButton(
                                     icon = MelodicNowPlayingIcons.SkipPrevious,
                                     description = stringResource(Res.string.widget_previous),
@@ -790,22 +826,24 @@ internal fun MelodicNowPlayingScreen(
                                     onBlockedControl = onBlockedControl,
                                     onClick = { haptics.play(Haptic.SkipNext); onNext() },
                                 )
-                                MelodicModeButton(
-                                    icon = when (repeatMode) {
-                                        RepeatModes.ONE -> MelodicNowPlayingIcons.RepeatOne
-                                        RepeatModes.ALL -> MelodicNowPlayingIcons.RepeatAll
-                                        else -> MelodicNowPlayingIcons.RepeatOff
-                                    },
-                                    description = repeatDescription,
-                                    active = repeatMode != RepeatModes.OFF,
-                                    onClick = {
-                                        if (controlsLocked) onBlockedControl()
-                                        else {
-                                            haptics.play(Haptic.Select)
-                                            onCycleRepeat()
-                                        }
-                                    },
-                                )
+                                if (showShuffleRepeat) {
+                                    MelodicModeButton(
+                                        icon = when (repeatMode) {
+                                            RepeatModes.ONE -> MelodicNowPlayingIcons.RepeatOne
+                                            RepeatModes.ALL -> MelodicNowPlayingIcons.RepeatAll
+                                            else -> MelodicNowPlayingIcons.RepeatOff
+                                        },
+                                        description = repeatDescription,
+                                        active = repeatMode != RepeatModes.OFF,
+                                        onClick = {
+                                            if (controlsLocked) onBlockedControl()
+                                            else {
+                                                haptics.play(Haptic.Select)
+                                                onCycleRepeat()
+                                            }
+                                        },
+                                    )
+                                }
                             }
 
                             volume?.let {
@@ -1705,11 +1743,25 @@ private fun MelodicQueueBody(
     onScrollingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tracks = remember(queue, queueIndex) { splitQueue(queue, queueIndex, showHistory = false) }
-    val listState = rememberLazyListState()
+    val showHistory by PlayerSettings.showQueueHistory.collectAsStateWithLifecycle()
+    val tracks = remember(queue, queueIndex, showHistory) { splitQueue(queue, queueIndex, showHistory = showHistory) }
+    val nowPlayingIndex = if (tracks.history.isNotEmpty()) tracks.history.size + 1 else 0
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = nowPlayingIndex)
     val keepScroll = remember(listState) { keepScrollInList(listState) }
     val drag = rememberQueueDrag(listState, tracks, onMoveInQueue, onDragActiveChange)
     val haptics = rememberHaptics()
+    var hasScrolledOnce by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tracks.nowPlaying?.key, showHistory, tracks.history.size) {
+        if (tracks.nowPlaying != null) {
+            if (hasScrolledOnce) {
+                listState.animateScrollToItem(nowPlayingIndex)
+            } else {
+                listState.scrollToItem(nowPlayingIndex)
+            }
+            hasScrolledOnce = true
+        }
+    }
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
@@ -1723,6 +1775,31 @@ private fun MelodicQueueBody(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (tracks.history.isNotEmpty()) {
+                item(key = "header-history") {
+                    Text(
+                        text = stringResource(Res.string.previously_played),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+                    )
+                }
+                items(tracks.history, key = { it.key }) { track ->
+                    MelodicQueueRow(
+                        song = track.song,
+                        isCurrent = false,
+                        isDownloaded = track.song.localUri != null || track.song.videoId in downloadedVideoIds,
+                        onClick = {
+                            if (controlsLocked) onBlockedControl()
+                            else {
+                                haptics.play(Haptic.Tap)
+                                onJumpTo(track.timelineIndex)
+                            }
+                        },
+                        onOpenMenu = { onSongMenu(track.timelineIndex, track.song) },
+                    )
+                }
+            }
             tracks.nowPlaying?.let { np ->
                 item(key = np.key) {
                     MelodicQueueRow(

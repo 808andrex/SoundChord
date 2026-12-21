@@ -258,6 +258,9 @@
     <string name="melodic_personalization_blur_strength">Blur strength</string>
     <string name="melodic_personalization_element_blur">Element blur</string>
     <string name="melodic_personalization_element_blur_subtitle">Applies subtle blur to secondary Liquid Glass surfaces and overlays.</string>
+    <string name="melodic_personalization_player_top_bar">Top bar in player</string>
+    <string name="melodic_personalization_player_top_bar_desc">Clock and icons above the open player. If off, it extends to the top.</string>
+    <string name="melodic_personalization_player_theme_desc">Changes the visual background style of the player.</string>
     <string name="melodic_personalization_gestures">Gestures</string>
     <string name="melodic_gestures_title">Gesture</string>
     <string name="melodic_gestures_swipe_right">Swipe right</string>
@@ -2330,4 +2333,15 @@
     <string name="melodic_playback_save_state_subtitle">Remember your last track and playback position when reopening the app.</string>
     <string name="melodic_playback_keep_shuffle">Keep shuffle enabled</string>
     <string name="melodic_playback_keep_shuffle_subtitle">Do not turn off shuffle when starting a new album or playlist.</string>
+    <string name="melodic_storage_general">General</string>
+    <string name="melodic_storage_free">%1$s free</string>
+    <string name="melodic_storage_legend_soundchord">SoundChord</string>
+    <string name="melodic_storage_legend_other">Other</string>
+    <string name="melodic_storage_app_usage">SoundChord app data usage</string>
+    <string name="melodic_storage_measuring">Measuring…</string>
+    <string name="melodic_storage_headline">SoundChord uses %1$s (%2$s) of storage</string>
+    <string name="melodic_storage_legend_cache">Cache</string>
+    <string name="melodic_storage_legend_downloads_local">Downloaded and local music</string>
+    <string name="melodic_storage_legend_database_data">Database / App data</string>
+    <string name="melodic_storage_free_up_space">Free up space</string>
 </resources>

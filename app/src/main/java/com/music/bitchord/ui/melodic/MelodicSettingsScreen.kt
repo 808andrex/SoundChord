@@ -94,6 +94,7 @@ fun MelodicSettingsScreen(
     onOpenSoundEngine: () -> Unit,
     onOpenPlayback: () -> Unit,
     onOpenPersonalization: () -> Unit,
+    onOpenStorage: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -171,6 +172,25 @@ fun MelodicSettingsScreen(
             stringResource(R.string.melodic_personalization_player_styles),
             stringResource(R.string.melodic_personalization_style_flow),
             stringResource(R.string.melodic_personalization_style_classic),
+            stringResource(R.string.melodic_personalization_player_top_bar),
+            stringResource(R.string.melodic_personalization_player_top_bar_desc),
+            stringResource(R.string.hide_status_bar_in_player),
+            stringResource(R.string.player_theme),
+            stringResource(R.string.player_theme_default),
+            stringResource(R.string.player_theme_legacy),
+            stringResource(R.string.player_theme_simple),
+            stringResource(R.string.hide_volume_bar),
+            stringResource(R.string.hide_volume_bar_subtitle),
+            stringResource(R.string.show_player_shuffle_repeat_buttons),
+            stringResource(R.string.show_player_shuffle_repeat_buttons_subtitle),
+            stringResource(R.string.show_listen_together_button),
+            stringResource(R.string.show_best_part),
+            stringResource(R.string.show_queue_history),
+            stringResource(R.string.hide_song_status),
+            stringResource(R.string.show_total_duration),
+            stringResource(R.string.show_nerd_stats),
+            stringResource(R.string.settings_apple_music_library_layout),
+            stringResource(R.string.settings_apple_music_library_layout_subtitle),
             stringResource(R.string.melodic_personalization_blur),
             stringResource(R.string.melodic_personalization_progressive_blur),
             stringResource(R.string.melodic_personalization_blur_quality),
@@ -182,6 +202,43 @@ fun MelodicSettingsScreen(
             stringResource(R.string.melodic_gestures_swipe_left),
             stringResource(R.string.melodic_gestures_swipe_down_anywhere),
             stringResource(R.string.melodic_gestures_drag_to_open),
+        ).any { it.contains(needle, ignoreCase = true) }
+        val storageTitle = stringResource(R.string.storage)
+        val storageMatches = needle.isEmpty() || listOf(
+            storageTitle,
+            stringResource(R.string.melodic_storage_general),
+            stringResource(R.string.melodic_storage_app_usage),
+            stringResource(R.string.melodic_storage_legend_cache),
+            stringResource(R.string.melodic_storage_legend_downloads_local),
+            stringResource(R.string.melodic_storage_legend_database_data),
+            stringResource(R.string.melodic_storage_free_up_space),
+            stringResource(R.string.song_cache_limit),
+            stringResource(R.string.show_cache_folder),
+            stringResource(R.string.clear_song_cache),
+            stringResource(R.string.clear_image_cache),
+            stringResource(R.string.settings_group_downloads),
+            stringResource(R.string.download_quality),
+            stringResource(R.string.download_wifi_only),
+            stringResource(R.string.export_compatible_downloads),
+            stringResource(R.string.sync_downloaded_playlists),
+            stringResource(R.string.download_liked_songs),
+            stringResource(R.string.settings_group_local_music),
+            stringResource(R.string.local_music_folder),
+            stringResource(R.string.use_all_audio_folders),
+            stringResource(R.string.filter_non_music_audio),
+            "cache",
+            "caché",
+            "space",
+            "espacio",
+            "descargas",
+            "downloads",
+            "offline",
+            "lossless",
+            "wi-fi",
+            "música local",
+            "local music",
+            "carpeta",
+            "folder",
         ).any { it.contains(needle, ignoreCase = true) }
 
         Column(
@@ -219,6 +276,15 @@ fun MelodicSettingsScreen(
                     icon = Icons.Rounded.Palette,
                     title = personalizationTitle,
                     onClick = onOpenPersonalization,
+                )
+                hasPreviousCard = true
+            }
+            if (storageMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = SfIcons.Storage,
+                    title = storageTitle,
+                    onClick = onOpenStorage,
                 )
             }
             Spacer(

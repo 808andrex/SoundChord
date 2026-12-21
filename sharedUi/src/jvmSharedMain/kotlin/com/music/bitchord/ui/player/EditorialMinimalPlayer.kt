@@ -179,6 +179,7 @@ internal fun EditorialMinimalPlayerLayout(
     val visualConfig = LocalSoundChordVisualConfig.current
     val haptics = rememberHaptics()
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
+    val hideSongStatus by PlayerSettings.hideSongStatus.collectAsStateWithLifecycle()
     val artworkPalette = rememberArtworkPalette(
         imageUrl = remoteArtUrl,
         dark = visualConfig.darkTheme,
@@ -213,7 +214,7 @@ internal fun EditorialMinimalPlayerLayout(
     ) {
         // 1. Minimalist Top Header (⌄ minimize · subtle origin · ⋮ menu)
         EditorialPlayerTopHeader(
-            originLabel = originLabel,
+            originLabel = if (hideSongStatus) null else originLabel,
             isRadio = radioPlaying,
             paneOpen = paneOpen,
             onDismiss = if (paneOpen) onClosePanes else onDismiss,
@@ -365,7 +366,7 @@ internal fun EditorialMinimalPlayerLayout(
 
 @Composable
 private fun EditorialPlayerTopHeader(
-    originLabel: String,
+    originLabel: String?,
     isRadio: Boolean,
     paneOpen: Boolean,
     onDismiss: () -> Unit,
@@ -393,33 +394,37 @@ private fun EditorialPlayerTopHeader(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(CircleShape)
-                .clickable(onClick = onOriginClick)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = if (isRadio) Icons.Rounded.Radio else Icons.Rounded.GraphicEq,
-                contentDescription = null,
-                tint = visualConfig.editorialSecondaryText,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = originLabel,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.1.sp,
-                ),
-                color = visualConfig.editorialSecondaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (!originLabel.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOriginClick)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (isRadio) Icons.Rounded.Radio else Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = visualConfig.editorialSecondaryText,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = originLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.1.sp,
+                    ),
+                    color = visualConfig.editorialSecondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
 
         IconButton(
@@ -664,6 +669,19 @@ private fun EditorialMainPlayerBody(
                 onScrubFinished = onScrubFinished,
             )
 
+            val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
+            if (showNerdStats) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    NerdStatsLines(
+                        song = song,
+                        textColor = visualConfig.editorialSecondaryText,
+                    )
+                }
+            }
+
             // 4b. 5 Central High-Contrast Transport Controls
             EditorialTransportRow(
                 isPlaying = isPlaying,
@@ -693,6 +711,7 @@ private fun EditorialPlayerScrubber(
     onScrubFinished: () -> Unit,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
+    val showShuffleRepeat by PlayerSettings.showPlayerShuffleRepeatButtons.collectAsStateWithLifecycle()
     val accent = MaterialTheme.colorScheme.primary
     val trackColor = visualConfig.editorialDivider
     var dragging by remember { mutableStateOf(false) }
@@ -809,8 +828,13 @@ private fun EditorialPlayerScrubber(
                     ),
                     color = visualConfig.editorialSecondaryText,
                 )
+                val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
                 Text(
-                    text = if (safeDuration > 0L) formatEditorialTime(safeDuration) else "--:--",
+                    text = when {
+                        safeDuration <= 0L -> "--:--"
+                        showTotalDuration -> formatEditorialTime(safeDuration)
+                        else -> "-${formatEditorialTime((safeDuration - displayElapsedMs).coerceAtLeast(0L))}"
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal,
@@ -846,6 +870,7 @@ private fun EditorialTransportRow(
     onCycleRepeat: () -> Unit,
 ) {
     val visualConfig = LocalSoundChordVisualConfig.current
+    val showShuffleRepeat by PlayerSettings.showPlayerShuffleRepeatButtons.collectAsStateWithLifecycle()
     val accent = MaterialTheme.colorScheme.primary
     val fg = visualConfig.editorialOnBackground
     val bg = visualConfig.editorialBackground
@@ -874,21 +899,27 @@ private fun EditorialTransportRow(
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = if (showShuffleRepeat) {
+            Arrangement.SpaceBetween
+        } else {
+            Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)
+        },
     ) {
-        // 1. Shuffle (linear)
-        IconButton(
-            onClick = onToggleShuffle,
-            modifier = Modifier.size(44.dp),
-        ) {
-            Icon(
-                imageVector = BitChordIcons.Shuffle,
-                contentDescription = stringResource(
-                    if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
-                ),
-                tint = if (shuffleEnabled) accent.copy(alpha = mutedAlpha) else fg.copy(alpha = 0.65f * mutedAlpha),
-                modifier = Modifier.size(21.dp),
-            )
+        if (showShuffleRepeat) {
+            // 1. Shuffle (linear)
+            IconButton(
+                onClick = onToggleShuffle,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = BitChordIcons.Shuffle,
+                    contentDescription = stringResource(
+                        if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
+                    ),
+                    tint = if (shuffleEnabled) accent.copy(alpha = mutedAlpha) else fg.copy(alpha = 0.65f * mutedAlpha),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
 
         // 2. Previous (compact solid)
@@ -950,17 +981,19 @@ private fun EditorialTransportRow(
             )
         }
 
-        // 5. Repeat (linear)
-        IconButton(
-            onClick = onCycleRepeat,
-            modifier = Modifier.size(44.dp),
-        ) {
-            Icon(
-                imageVector = repeatIcon,
-                contentDescription = repeatDesc,
-                tint = if (repeatActive) accent.copy(alpha = mutedAlpha) else fg.copy(alpha = 0.65f * mutedAlpha),
-                modifier = Modifier.size(21.dp),
-            )
+        if (showShuffleRepeat) {
+            // 5. Repeat (linear)
+            IconButton(
+                onClick = onCycleRepeat,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = repeatIcon,
+                    contentDescription = repeatDesc,
+                    tint = if (repeatActive) accent.copy(alpha = mutedAlpha) else fg.copy(alpha = 0.65f * mutedAlpha),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
     }
 }

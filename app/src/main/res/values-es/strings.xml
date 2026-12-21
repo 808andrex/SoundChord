@@ -1348,6 +1348,9 @@
     <string name="melodic_personalization_blur_strength">Intensidad del desenfoque</string>
     <string name="melodic_personalization_element_blur">Desenfoque de elementos</string>
     <string name="melodic_personalization_element_blur_subtitle">Aplica desenfoque en superficies y elementos secundarios de Liquid Glass.</string>
+    <string name="melodic_personalization_player_top_bar">Barra superior en el reproductor</string>
+    <string name="melodic_personalization_player_top_bar_desc">Reloj e iconos sobre el reproductor abierto. Si está apagado, se extiende hasta arriba.</string>
+    <string name="melodic_personalization_player_theme_desc">Cambia el estilo visual de fondo del reproductor.</string>
     <string name="melodic_personalization_gestures">Gestos</string>
     <string name="melodic_gestures_title">Gesto</string>
     <string name="melodic_gestures_swipe_right">Deslizar a la derecha</string>
@@ -2454,4 +2457,15 @@
     <string name="melodic_playback_save_state_subtitle">Recuerda la última pista y posición al volver a abrir la aplicación.</string>
     <string name="melodic_playback_keep_shuffle">Mantener aleatorio activado</string>
     <string name="melodic_playback_keep_shuffle_subtitle">Evita que el modo aleatorio se desactive al iniciar un nuevo álbum o lista.</string>
+    <string name="melodic_storage_general">General</string>
+    <string name="melodic_storage_free">%1$s libre</string>
+    <string name="melodic_storage_legend_soundchord">SoundChord</string>
+    <string name="melodic_storage_legend_other">Otros</string>
+    <string name="melodic_storage_app_usage">Uso de datos de la app SoundChord</string>
+    <string name="melodic_storage_measuring">Midiendo…</string>
+    <string name="melodic_storage_headline">SoundChord usa %1$s (%2$s) de almacenamiento</string>
+    <string name="melodic_storage_legend_cache">Caché</string>
+    <string name="melodic_storage_legend_downloads_local">Música descargada y local</string>
+    <string name="melodic_storage_legend_database_data">Base de datos / Datos de la app</string>
+    <string name="melodic_storage_free_up_space">Liberar espacio</string>
 </resources>

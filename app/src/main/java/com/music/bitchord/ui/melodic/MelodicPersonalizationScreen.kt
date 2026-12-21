@@ -2,6 +2,7 @@ package com.music.bitchord.ui.melodic
 
 import android.widget.ImageView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -45,7 +46,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -66,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -88,6 +93,7 @@ import com.music.bitchord.data.settings.AccentColor
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.BlurQuality
+import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.ThemeMode
 import kotlin.math.roundToInt
 import com.music.bitchord.ui.components.IosSwitch
@@ -238,6 +244,55 @@ fun MelodicPersonalizationScreen(
         Spacer(Modifier.height(18.dp))
 
         MelodicPlayerStylesPager()
+
+        Spacer(Modifier.height(14.dp))
+
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            MelodicPlayerTopBarCard()
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            MelodicShuffleRepeatCard()
+        }
+
+        AnimatedVisibility(
+            visible = visualTheme == AppVisualTheme.LIQUID_GLASS,
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(150)),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(14.dp))
+                MelodicPlayerThemeCard()
+                Spacer(Modifier.height(14.dp))
+                MelodicHideVolumeBarCard()
+                Spacer(Modifier.height(14.dp))
+                MelodicLiquidPlayerTogglesCard()
+                Spacer(Modifier.height(14.dp))
+                MelodicAppleMusicLibraryCard()
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            MelodicSharedPlayerTogglesCard()
+        }
 
         AnimatedVisibility(
             visible = visualTheme == AppVisualTheme.LIQUID_GLASS,
@@ -2109,6 +2164,1128 @@ private fun MelodicThemeModeCard() {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     AppSettings.setThemeMode(next)
                 }
+            },
+        )
+    }
+}
+
+@Composable
+private fun MelodicPlayerTopBarCard() {
+    val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
+    val showTopBar = !hideStatusBarInPlayer
+    val haptic = LocalHapticFeedback.current
+    val palette = rememberMelodicSettingsPalette()
+    val cardShape = RoundedCornerShape(24.dp)
+
+    val topBarProgress by animateFloatAsState(
+        targetValue = if (showTopBar) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "playerTopBarMockup",
+    )
+
+    fun toggle(show: Boolean) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        AppSettings.setHideStatusBarInPlayer(!show)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .clickable { toggle(!showTopBar) }
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.melodic_personalization_player_top_bar),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.melodic_personalization_player_top_bar_desc),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = palette.textSecondary,
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+        ) {
+            IosSwitch(
+                checked = showTopBar,
+                onCheckedChange = ::toggle,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            val mockupShape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .width(86.dp)
+                    .height(114.dp)
+                    .clip(mockupShape)
+                    .background(Color(0xFF0E0E10))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.1f), mockupShape)
+                    .padding(8.dp),
+            ) {
+                if (topBarProgress > 0.01f) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((10f * topBarProgress).dp)
+                            .alpha(topBarProgress),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.48f)),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            repeat(3) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(3.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.48f)),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height((6f * topBarProgress).dp))
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF34343B),
+                                    Color(0xFF202026),
+                                ),
+                            ),
+                        ),
+                )
+
+                Spacer(Modifier.height(7.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.78f)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.72f)),
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.5f)
+                        .height(3.5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.34f)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicPlayerThemeCard() {
+    val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val palette = rememberMelodicSettingsPalette()
+    val cardShape = RoundedCornerShape(24.dp)
+    val options = listOf(
+        stringResource(R.string.player_theme_default),
+        stringResource(R.string.player_theme_legacy),
+        stringResource(R.string.player_theme_simple),
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 14.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.player_theme),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.melodic_personalization_player_theme_desc),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = palette.textSecondary,
+                )
+            }
+
+            // Interactive player background mockup
+            val mockupShape = RoundedCornerShape(14.dp)
+            Box(
+                modifier = Modifier
+                    .width(86.dp)
+                    .height(114.dp)
+                    .clip(mockupShape)
+                    .background(
+                        when (playerTheme) {
+                            PlayerTheme.DEFAULT -> Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF2B303B),
+                                    Color(0xFF1D2028),
+                                    Color(0xFF13151A),
+                                ),
+                            )
+                            PlayerTheme.LEGACY -> Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF14131B),
+                                    Color(0xFF0E0E13),
+                                ),
+                            )
+                            PlayerTheme.SIMPLE -> Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF121214),
+                                    Color(0xFF121214),
+                                ),
+                            )
+                        },
+                    )
+                    .border(0.75.dp, Color.White.copy(alpha = 0.1f), mockupShape),
+            ) {
+                if (playerTheme == PlayerTheme.LEGACY) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFB33E62).copy(alpha = 0.72f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(24f, 34f),
+                                    radius = 155f,
+                                ),
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF4A62E0).copy(alpha = 0.68f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(185f, 225f),
+                                    radius = 165f,
+                                ),
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF7B4EC2).copy(alpha = 0.44f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(160f, 80f),
+                                    radius = 120f,
+                                ),
+                            ),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.22f),
+                                        Color.White.copy(alpha = 0.08f),
+                                    ),
+                                ),
+                            ),
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.75f)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.78f)),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.48f)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.38f)),
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.45f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.85f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.45f)),
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        MelodicMiniSegmented(
+            options = options,
+            selectedIndex = PlayerTheme.entries.indexOf(playerTheme).coerceAtLeast(0),
+            onSelect = { index ->
+                val next = PlayerTheme.entries[index]
+                if (next != playerTheme) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    AppSettings.setPlayerTheme(next)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun MelodicHideVolumeBarCard() {
+    val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val palette = rememberMelodicSettingsPalette()
+    val cardShape = RoundedCornerShape(24.dp)
+
+    val volumeBarProgress by animateFloatAsState(
+        targetValue = if (!hideVolumeBar) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "hideVolumeBarMockup",
+    )
+
+    fun toggle(hide: Boolean) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        AppSettings.setHideVolumeBar(hide)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .clickable { toggle(!hideVolumeBar) }
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.hide_volume_bar),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.hide_volume_bar_subtitle),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = palette.textSecondary,
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+        ) {
+            IosSwitch(
+                checked = hideVolumeBar,
+                onCheckedChange = ::toggle,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            val mockupShape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .width(86.dp)
+                    .height(114.dp)
+                    .clip(mockupShape)
+                    .background(Color(0xFF0E0E10))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.1f), mockupShape)
+                    .padding(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF34343B),
+                                    Color(0xFF202026),
+                                ),
+                            ),
+                        ),
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Progress bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.2f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.78f)),
+                    )
+                }
+
+                Spacer(Modifier.height(6.dp))
+
+                // Transport controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.45f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.85f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.45f)),
+                    )
+                }
+
+                if (volumeBarProgress > 0.01f) {
+                    Spacer(Modifier.height((6f * volumeBarProgress).dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((6f * volumeBarProgress).dp)
+                            .alpha(volumeBarProgress),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(3.5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.5f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.68f)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.8f)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicShuffleRepeatCard() {
+    val showButtons by AppSettings.showPlayerShuffleRepeatButtons.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val palette = rememberMelodicSettingsPalette()
+    val accent = MaterialTheme.colorScheme.primary
+    val cardShape = RoundedCornerShape(24.dp)
+
+    val sideProgress by animateFloatAsState(
+        targetValue = if (showButtons) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "shuffleRepeatMockup",
+    )
+
+    fun toggle(show: Boolean) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        AppSettings.setShowPlayerShuffleRepeatButtons(show)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .clickable { toggle(!showButtons) }
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.show_player_shuffle_repeat_buttons),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.show_player_shuffle_repeat_buttons_subtitle),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = palette.textSecondary,
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+        ) {
+            IosSwitch(
+                checked = showButtons,
+                onCheckedChange = ::toggle,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            val mockupShape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .width(86.dp)
+                    .height(114.dp)
+                    .clip(mockupShape)
+                    .background(Color(0xFF0E0E10))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.1f), mockupShape)
+                    .padding(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF34343B),
+                                    Color(0xFF202026),
+                                ),
+                            ),
+                        ),
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Progress bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.2f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.78f)),
+                    )
+                }
+
+                Spacer(Modifier.height(7.dp))
+
+                // Transport controls row reacting to showButtons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (sideProgress > 0.01f) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = null,
+                            tint = accent.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .size((10f * sideProgress).dp)
+                                .alpha(sideProgress),
+                        )
+                        Spacer(Modifier.width((5f * sideProgress).dp))
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.48f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.88f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.48f)),
+                        )
+                    }
+                    if (sideProgress > 0.01f) {
+                        Spacer(Modifier.width((5f * sideProgress).dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Repeat,
+                            contentDescription = null,
+                            tint = accent.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .size((10f * sideProgress).dp)
+                                .alpha(sideProgress),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicLiquidPlayerTogglesCard() {
+    val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
+    val bestPart by AppSettings.showBestPart.collectAsStateWithLifecycle()
+    val palette = rememberMelodicSettingsPalette()
+    val cardShape = RoundedCornerShape(24.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape),
+    ) {
+        MelodicPlayerSwitchRow(
+            title = stringResource(R.string.show_listen_together_button),
+            subtitle = stringResource(R.string.show_listen_together_button_subtitle),
+            checked = listenTogetherButton,
+            onCheckedChange = AppSettings::setShowListenTogetherButton,
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            thickness = 0.5.dp,
+            color = palette.border,
+        )
+        MelodicPlayerSwitchRow(
+            title = stringResource(R.string.show_best_part),
+            subtitle = stringResource(R.string.show_best_part_subtitle),
+            checked = bestPart,
+            onCheckedChange = { checked ->
+                AppSettings.markFeatureSeen(AppSettings.FEATURE_BEST_PART)
+                AppSettings.setShowBestPart(checked)
+            },
+        )
+    }
+}
+
+@Composable
+private fun MelodicAppleMusicLibraryCard() {
+    val appleMusicLibraryLayout by AppSettings.appleMusicLibraryLayout.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val palette = rememberMelodicSettingsPalette()
+    val accent = MaterialTheme.colorScheme.primary
+    val cardShape = RoundedCornerShape(24.dp)
+
+    fun toggle(enabled: Boolean) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        AppSettings.markFeatureSeen(AppSettings.FEATURE_APPLE_MUSIC_LIBRARY_LAYOUT)
+        AppSettings.setAppleMusicLibraryLayout(enabled)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .clickable { toggle(!appleMusicLibraryLayout) }
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 14.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_apple_music_library_layout),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.settings_apple_music_library_layout_subtitle),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = palette.textSecondary,
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.End,
+        ) {
+            IosSwitch(
+                checked = appleMusicLibraryLayout,
+                onCheckedChange = ::toggle,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            val mockupShape = RoundedCornerShape(14.dp)
+            Box(
+                modifier = Modifier
+                    .width(86.dp)
+                    .height(114.dp)
+                    .clip(mockupShape)
+                    .background(Color(0xFF0E0E10))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.1f), mockupShape)
+                    .padding(8.dp),
+            ) {
+                Crossfade(
+                    targetState = appleMusicLibraryLayout,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "appleMusicLibraryMockup",
+                ) { isAppleMusic ->
+                    if (isAppleMusic) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Compact header: title bar + 2 circles + avatar circle
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(24.dp)
+                                        .height(5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.85f)),
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    repeat(2) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.2f)),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.55f)),
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+
+                            // 5 thin horizontal category rows
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val widths = listOf(0.55f, 0.48f, 0.6f, 0.52f, 0.64f)
+                                widths.forEach { w ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(3.5.dp)
+                                                .clip(CircleShape)
+                                                .background(accent.copy(alpha = 0.9f)),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(w)
+                                                    .height(2.5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.68f)),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(2.5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.3f)),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.weight(1f))
+
+                            // Recently Added header + 2 artwork squares
+                            Box(
+                                modifier = Modifier
+                                    .width(34.dp)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.72f)),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(24.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    Color(0xFFE0486D).copy(alpha = 0.8f),
+                                                    Color(0xFF7B3B6E).copy(alpha = 0.7f),
+                                                ),
+                                            ),
+                                        ),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(24.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    Color(0xFF3E68C7).copy(alpha = 0.8f),
+                                                    Color(0xFF233258).copy(alpha = 0.85f),
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Standard layout: large horizontal banner at top
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color(0xFF2B3B59),
+                                                Color(0xFF33203A),
+                                            ),
+                                        ),
+                                    )
+                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(18.dp)
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.85f)),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(28.dp)
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.45f)),
+                                )
+                            }
+
+                            Spacer(Modifier.height(6.dp))
+
+                            // 3 short rows
+                            Column(verticalArrangement = Arrangement.spacedBy(4.5.dp)) {
+                                listOf(0.55f, 0.72f, 0.6f).forEach { w ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(3.5.dp)
+                                                .clip(CircleShape)
+                                                .background(accent.copy(alpha = 0.88f)),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(w)
+                                                    .height(2.5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.68f)),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(2.5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.3f)),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.weight(1f))
+
+                            // Section title + 2 large square cards (New playlist / Import)
+                            Box(
+                                modifier = Modifier
+                                    .width(28.dp)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.72f)),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1F1F25)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.copy(alpha = 0.85f)),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1F1F25)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.75f)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MelodicSharedPlayerTogglesCard() {
+    val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
+    val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
+    val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
+    val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
+    val palette = rememberMelodicSettingsPalette()
+    val cardShape = RoundedCornerShape(24.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape),
+    ) {
+        MelodicPlayerSwitchRow(
+            title = stringResource(R.string.show_queue_history),
+            subtitle = stringResource(R.string.show_queue_history_subtitle),
+            checked = showQueueHistory,
+            onCheckedChange = AppSettings::setShowQueueHistory,
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            thickness = 0.5.dp,
+            color = palette.border,
+        )
+        MelodicPlayerSwitchRow(
+            title = stringResource(R.string.hide_song_status),
+            subtitle = stringResource(R.string.hide_song_status_subtitle),
+            checked = hideSongStatus,
+            onCheckedChange = AppSettings::setHideSongStatus,
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            thickness = 0.5.dp,
+            color = palette.border,
+        )
+        MelodicPlayerSwitchRow(
+            title = stringResource(R.string.show_total_duration),
+            subtitle = stringResource(R.string.show_total_duration_subtitle),
+            checked = showTotalDuration,
+            onCheckedChange = { checked ->
+                AppSettings.markFeatureSeen(AppSettings.FEATURE_SHOW_TOTAL_DURATION)
+                AppSettings.setShowTotalDuration(checked)
+            },
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            thickness = 0.5.dp,
+            color = palette.border,
+        )
+        MelodicPlayerSwitchRow(
+            title = stringResource(R.string.show_nerd_stats),
+            subtitle = stringResource(R.string.show_nerd_stats_subtitle),
+            checked = nerdStats,
+            onCheckedChange = AppSettings::setShowNerdStats,
+        )
+    }
+}
+
+@Composable
+private fun MelodicPlayerSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val palette = rememberMelodicSettingsPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 14.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = palette.textSecondary,
+            )
+        }
+        IosSwitch(
+            checked = checked,
+            onCheckedChange = { next ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(next)
             },
         )
     }

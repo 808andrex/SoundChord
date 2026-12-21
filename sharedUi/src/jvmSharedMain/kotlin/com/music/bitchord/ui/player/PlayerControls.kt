@@ -451,7 +451,10 @@ internal fun SleeveNerdStats(
 }
 
 @Composable
-private fun NerdStatsLines(song: Song) {
+internal fun NerdStatsLines(
+    song: Song,
+    textColor: Color = Color.White.copy(alpha = 0.65f),
+) {
     val nerdStats by NerdStats.current.collectAsStateWithLifecycle()
     val smartFadeOn by PlayerSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val smartAnalysis by PlayerSettings.smartAnalysis.collectAsStateWithLifecycle()
@@ -482,7 +485,7 @@ private fun NerdStatsLines(song: Song) {
         Text(
             text = stats,
             style = nerdStyle,
-            color = Color.White.copy(alpha = 0.65f),
+            color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

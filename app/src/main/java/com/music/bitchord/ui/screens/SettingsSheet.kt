@@ -520,6 +520,7 @@ fun SettingsScreen(
             onOpenSoundEngine = { onOpenSection(SettingsCategory.AUDIO_REPRODUCTION) },
             onOpenPlayback = { onOpenSection(SettingsCategory.MELODIC_PLAYBACK) },
             onOpenPersonalization = { onOpenSection(SettingsCategory.MELODIC_PERSONALIZATION) },
+            onOpenStorage = { onOpenSection(SettingsCategory.MELODIC_STORAGE) },
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -609,6 +610,15 @@ fun SettingsScreen(
 
     if (section == SettingsCategory.MELODIC_GESTURES) {
         com.music.bitchord.ui.melodic.MelodicGesturesScreen(
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_STORAGE) {
+        com.music.bitchord.ui.melodic.MelodicStorageScreen(
             onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
@@ -4071,6 +4081,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MELODIC_PLAYBACK(R.string.playback),
     MELODIC_PERSONALIZATION(R.string.melodic_settings_personalization),
     MELODIC_GESTURES(R.string.melodic_gestures_title),
+    MELODIC_STORAGE(R.string.storage),
     ;
 
     val icon: ImageVector
@@ -4101,6 +4112,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MELODIC_PLAYBACK -> SfIcons.PlayCircle
             MELODIC_PERSONALIZATION -> SfIcons.Appearance
             MELODIC_GESTURES -> SfIcons.Appearance
+            MELODIC_STORAGE -> SfIcons.Storage
         }
 }
 
