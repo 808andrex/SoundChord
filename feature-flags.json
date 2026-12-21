@@ -5,7 +5,7 @@
     "year": 2026
   },
   "monochrome": {
-    "enabled": true,
+    "enabled": false,
     "baseUrl": "https://conductor.monochrome.st",
     "kind": "conductor"
   }
