@@ -374,7 +374,8 @@ fun MelodicAlbumScreen(
         }
     }
 
-    val canShare = page.browseId.isNotBlank() && !page.browseId.startsWith("local:")
+    val isSubsonicRelease = page.browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PREFIX)
+    val canShare = page.browseId.isNotBlank() && !page.browseId.startsWith("local:") && !isSubsonicRelease
     val albumShareUrl = "https://music.youtube.com/browse/${page.browseId}"
     val onShare: () -> Unit = { showShareSheet = true }
 
@@ -583,7 +584,7 @@ fun MelodicAlbumScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (onToggleReleaseLibrary != null && !isDeviceReleasePage) {
+                                if (onToggleReleaseLibrary != null && !isDeviceReleasePage && !isSubsonicRelease) {
                                     Box(
                                         modifier = Modifier.size(MelodicScale.actionTouchTarget)
                                             .clickable { onToggleReleaseLibrary(page.browseId) },

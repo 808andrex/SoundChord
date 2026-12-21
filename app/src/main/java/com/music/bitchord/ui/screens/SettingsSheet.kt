@@ -257,6 +257,11 @@ fun SettingsScreen(
     onLoadChannels: () -> Unit = {},
     onSelectProfile: (String, String) -> Unit = { _, _ -> },
     onRemoveAccount: (String) -> Unit = {},
+    onSignInWithSpotify: () -> Unit = {},
+    onPlayServerSongs: (List<com.music.bitchord.data.model.Song>, Int, String) -> Unit = { _, _, _ -> },
+    onOpenServerAlbum: ((com.music.bitchord.data.subsonic.Subsonic.Album) -> Unit)? = null,
+    onOpenServerPlaylist: ((com.music.bitchord.data.subsonic.Subsonic.Playlist) -> Unit)? = null,
+    onOpenServerArtist: ((com.music.bitchord.data.subsonic.Subsonic.Artist) -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -654,9 +659,10 @@ fun SettingsScreen(
             account = account,
             channelName = channelName,
             onOpenYouTubeMusic = { onOpenSection(SettingsCategory.MELODIC_YOUTUBE_MUSIC) },
-            onOpenSpotify = onOpenSpotify,
+            onOpenSpotify = { onOpenSection(SettingsCategory.MELODIC_SPOTIFY) },
             onOpenDiscord = onOpenDiscord,
             onOpenListenBrainz = { onOpenSection(SettingsCategory.MELODIC_LISTENBRAINZ) },
+            onOpenServer = { onOpenSection(SettingsCategory.MELODIC_SERVER) },
             onOpenBackupReplay = { onOpenSection(SettingsCategory.MELODIC_BACKUP_REPLAY) },
             onBack = onBack,
             contentPadding = contentPadding,
@@ -688,9 +694,45 @@ fun SettingsScreen(
         return
     }
 
+    if (section == SettingsCategory.MELODIC_SPOTIFY) {
+        com.music.bitchord.ui.melodic.MelodicSpotifyScreen(
+            onSignInWithSpotify = onSignInWithSpotify,
+            onOpenPlaylists = onOpenSpotify,
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
     if (section == SettingsCategory.MELODIC_LISTENBRAINZ) {
         com.music.bitchord.ui.melodic.MelodicListenBrainzScreen(
             onOpenListenBrainzLogin = onOpenListenBrainzLogin,
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_SERVER) {
+        com.music.bitchord.ui.melodic.MelodicServerScreen(
+            onOpenLibrary = { onOpenSection(SettingsCategory.MELODIC_SERVER_LIBRARY) },
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_SERVER_LIBRARY) {
+        com.music.bitchord.ui.melodic.MelodicServerLibraryScreen(
+            onPlaySongs = onPlayServerSongs,
+            onOpenNativeAlbum = onOpenServerAlbum,
+            onOpenNativePlaylist = onOpenServerPlaylist,
+            onOpenNativeArtist = onOpenServerArtist,
+            onOpenServerSettings = { onOpenSection(SettingsCategory.MELODIC_SERVER) },
+            accountAvatarUrl = account?.thumbnailUrl,
             onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
@@ -4167,7 +4209,10 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MELODIC_STORAGE(R.string.storage),
     MELODIC_INTEGRATIONS(R.string.melodic_integrations_title),
     MELODIC_YOUTUBE_MUSIC(R.string.youtube_music_account),
+    MELODIC_SPOTIFY(R.string.spotify),
     MELODIC_LISTENBRAINZ(R.string.scrobbling),
+    MELODIC_SERVER(R.string.melodic_server_title),
+    MELODIC_SERVER_LIBRARY(R.string.melodic_server_browse_library),
     MELODIC_BACKUP_REPLAY(R.string.melodic_integrations_backup_replay),
     ;
 
@@ -4202,7 +4247,10 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MELODIC_STORAGE -> SfIcons.Storage
             MELODIC_INTEGRATIONS -> SfIcons.Person
             MELODIC_YOUTUBE_MUSIC -> SfIcons.PlayCircle
+            MELODIC_SPOTIFY -> SfIcons.LibraryMusic
             MELODIC_LISTENBRAINZ -> SfIcons.Cloud
+            MELODIC_SERVER -> SfIcons.Storage
+            MELODIC_SERVER_LIBRARY -> SfIcons.LibraryMusic
             MELODIC_BACKUP_REPLAY -> SfIcons.BarChart
         }
 }

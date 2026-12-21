@@ -79,6 +79,7 @@ fun MelodicActionBottomSheet(
     subtitle: String,
     artworkUrl: String?,
     liked: Boolean,
+    showLikeButton: Boolean = true,
     onToggleLike: () -> Unit,
     featuredActions: List<MelodicFeaturedAction>,
     onDismiss: () -> Unit,
@@ -290,13 +291,15 @@ fun MelodicActionBottomSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        androidx.compose.material3.IconButton(onClick = onToggleLike) {
-                            Icon(
-                                imageVector = if (liked) MelodicMenuIcons.HeartFilled else MelodicMenuIcons.HeartOutline,
-                                contentDescription = null,
-                                tint = if (liked) androidx.compose.material3.MaterialTheme.colorScheme.primary else Color.White,
-                                modifier = Modifier.size(22.dp),
-                            )
+                        if (showLikeButton) {
+                            androidx.compose.material3.IconButton(onClick = onToggleLike) {
+                                Icon(
+                                    imageVector = if (liked) MelodicMenuIcons.HeartFilled else MelodicMenuIcons.HeartOutline,
+                                    contentDescription = null,
+                                    tint = if (liked) androidx.compose.material3.MaterialTheme.colorScheme.primary else Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
                     if (featuredActions.isNotEmpty()) {

@@ -1215,8 +1215,18 @@ internal fun AppNavigationHost(
         }
         val onLibraryShelfClick: (ShelfItem) -> Unit = remember(navigator, actions) {
             { item: ShelfItem ->
-                if (item.browseId == RADIO_FAVORITES_BROWSE_ID) navigator.push(AppRoute.RadioFavorites)
-                else actions.onLibraryItemClick(item)
+                when (item.browseId) {
+                    RADIO_FAVORITES_BROWSE_ID -> navigator.push(AppRoute.RadioFavorites)
+                    com.music.bitchord.ui.screens.SUBSONIC_BROWSE_ID -> {
+                        val target = if (com.music.bitchord.data.subsonic.Subsonic.server.value != null) {
+                            SettingsCategory.MELODIC_SERVER_LIBRARY
+                        } else {
+                            SettingsCategory.MELODIC_SERVER
+                        }
+                        navigator.push(AppRoute.SettingsSection(target))
+                    }
+                    else -> actions.onLibraryItemClick(item)
+                }
             }
         }
         val exploreShelves = remember(states.homeState) {
@@ -1646,7 +1656,9 @@ internal fun AppNavigationHost(
                             onItemClick = { item ->
                                 val vid = item.videoId
                                 val browseId = item.browseId
-                                if (it.title == YtMusicRepository.ARTISTS_SHELF) {
+                                if (it.title == YtMusicRepository.ARTISTS_SHELF ||
+                                    (isMelodicLocalFilesShelf && browseId != null && com.music.bitchord.data.LocalGroups.isArtist(browseId))
+                                ) {
                                     navigator.push(AppRoute.LibraryArtistAlbums(item))
                                 } else if (browseId != null && browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
                                     viewModel.openDetail(
@@ -2016,6 +2028,7 @@ internal fun AppNavigationHost(
                     onOpenLogin = actions.onShowSpotifyLogin,
                     onOpenTokenSetup = actions.onShowSpotifyCanvasAuth,
                     contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
                 )
             } else if (pageRoute == AppRoute.Discord) {
                 DiscordScreen(
@@ -2025,6 +2038,7 @@ internal fun AppNavigationHost(
                     onOpenLogin = actions.onShowDiscordLogin,
                     onOpenDialog = actions.onDiscordDialog,
                     contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
                 )
             } else if (pageRoute == AppRoute.AccountScrobbling) {
                 AccountAndScrobblingScreen(
@@ -2070,12 +2084,14 @@ internal fun AppNavigationHost(
                     onConfirmDisconnect = actions.onConfirmDriveDisconnect,
                     onConfirmRemove = actions.onConfirmDriveRemove,
                     onRename = actions.onConfirmDriveRename,
+                    onBack = { navigator.pop() },
                 )
             } else if (pageRoute == AppRoute.DriveDevices) {
                 DriveDevicesScreen(
                     contentPadding = states.listPadding,
                     onConfirmRestore = actions.onConfirmDriveRestore,
                     onDone = { navigator.pop() },
+                    onBack = { navigator.pop() },
                 )
             } else if (pageRoute == AppRoute.ListenTogether) {
                 ListenTogetherScreen(
@@ -2167,6 +2183,45 @@ internal fun AppNavigationHost(
                     onLoadChannels = { viewModel.loadChannels() },
                     onSelectProfile = { accId, profId -> viewModel.selectProfile(accId, profId) },
                     onRemoveAccount = { accId -> viewModel.removeAccount(accId) },
+                    onSignInWithSpotify = actions.onShowSpotifyLogin,
+                    onPlayServerSongs = { songs, index, queueTitle ->
+                        actions.onPlayFrom(
+                            songs,
+                            index,
+                            QueueSource(queueTitle, PlaybackSourceType.BROWSE),
+                            false,
+                            null,
+                        )
+                    },
+                    onOpenServerAlbum = { album ->
+                        viewModel.openDetail(
+                            browseId = com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX + album.id,
+                            title = album.name,
+                            subtitle = album.artist,
+                            thumbnailUrl = album.cover,
+                            type = BrowseType.ALBUM,
+                        )
+                    },
+                    onOpenServerPlaylist = { playlist ->
+                        viewModel.openDetail(
+                            browseId = com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX + playlist.id,
+                            title = playlist.name,
+                            subtitle = "",
+                            thumbnailUrl = playlist.cover,
+                            type = BrowseType.PLAYLIST,
+                        )
+                    },
+                    onOpenServerArtist = if (visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS) {
+                        { artist ->
+                            viewModel.openDetail(
+                                browseId = com.music.bitchord.data.subsonic.Subsonic.ARTIST_PAGE_PREFIX + artist.id,
+                                title = artist.name,
+                                subtitle = "",
+                                thumbnailUrl = artist.cover,
+                                type = BrowseType.ARTIST,
+                            )
+                        }
+                    } else null,
                 )
             } else if (page != null) {
                 val folder = if (page.browseId.isDeviceFolder()) {
@@ -3333,6 +3388,14 @@ internal fun AppNavigationHost(
                                 ),
                             )
                         },
+                        onOpenMusicServer = {
+                            val target = if (com.music.bitchord.data.subsonic.Subsonic.server.value != null) {
+                                SettingsCategory.MELODIC_SERVER_LIBRARY
+                            } else {
+                                SettingsCategory.MELODIC_SERVER
+                            }
+                            navigator.push(AppRoute.SettingsSection(target))
+                        },
                         replayCards = states.replayCards,
                         replayHolder = states.account?.name.orEmpty(),
                         replayMemberSince = states.replay.memberSince,
@@ -3428,6 +3491,14 @@ internal fun AppNavigationHost(
                                         )
                                     AppleMusicLibraryCategory.FAVORITE_STATIONS ->
                                         navigator.push(AppRoute.RadioFavorites)
+                                    AppleMusicLibraryCategory.SUBSONIC -> {
+                                        val target = if (com.music.bitchord.data.subsonic.Subsonic.server.value != null) {
+                                            SettingsCategory.MELODIC_SERVER_LIBRARY
+                                        } else {
+                                            SettingsCategory.MELODIC_SERVER
+                                        }
+                                        navigator.push(AppRoute.SettingsSection(target))
+                                    }
                                     AppleMusicLibraryCategory.WEBDAV ->
                                         onLibraryShelfClick(
                                             ShelfItem(

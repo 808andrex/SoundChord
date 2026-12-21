@@ -1008,6 +1008,9 @@ object AppSettings {
     val scrobbleDelaySeconds = MutableStateFlow(180)
     val listenBrainzEnabled = MutableStateFlow(false)
     val listenBrainzToken = MutableStateFlow("")
+    val listenBrainzUsername = MutableStateFlow("")
+    val listenBrainzNowPlaying = MutableStateFlow(true)
+    val listenBrainzSendLikes = MutableStateFlow(false)
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val spotifySpdcToken = MutableStateFlow("")
 
@@ -1555,6 +1558,9 @@ object AppSettings {
         scrobbleDelaySeconds.value = prefs.getInt(KEY_SCROBBLE_DELAY_SECONDS, 180)
         listenBrainzEnabled.value = prefs.getBoolean(KEY_LISTENBRAINZ_ENABLED, false)
         listenBrainzToken.value = secret(KEY_LISTENBRAINZ_TOKEN)
+        listenBrainzUsername.value = prefs.getString(KEY_LISTENBRAINZ_USERNAME, "").orEmpty()
+        listenBrainzNowPlaying.value = prefs.getBoolean(KEY_LISTENBRAINZ_NOW_PLAYING, true)
+        listenBrainzSendLikes.value = prefs.getBoolean(KEY_LISTENBRAINZ_SEND_LIKES, false)
         listenBrainzPrimaryArtistOnly.value = prefs.getBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, false)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
         com.music.bitchord.data.spotify.SpotifyLibrary.cacheStore =
@@ -2750,6 +2756,21 @@ object AppSettings {
         putSecret(KEY_LISTENBRAINZ_TOKEN, value)
     }
 
+    fun setListenBrainzUsername(value: String) {
+        listenBrainzUsername.value = value
+        prefs.edit().putString(KEY_LISTENBRAINZ_USERNAME, value).apply()
+    }
+
+    fun setListenBrainzNowPlaying(value: Boolean) {
+        listenBrainzNowPlaying.value = value
+        prefs.edit().putBoolean(KEY_LISTENBRAINZ_NOW_PLAYING, value).apply()
+    }
+
+    fun setListenBrainzSendLikes(value: Boolean) {
+        listenBrainzSendLikes.value = value
+        prefs.edit().putBoolean(KEY_LISTENBRAINZ_SEND_LIKES, value).apply()
+    }
+
     fun setListenBrainzPrimaryArtistOnly(value: Boolean) {
         listenBrainzPrimaryArtistOnly.value = value
         prefs.edit().putBoolean(KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY, value).apply()
@@ -3396,6 +3417,9 @@ object AppSettings {
     private const val KEY_SCROBBLE_DELAY_SECONDS = "scrobble_delay_seconds"
     private const val KEY_LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
+    private const val KEY_LISTENBRAINZ_USERNAME = "listenbrainz_username"
+    private const val KEY_LISTENBRAINZ_NOW_PLAYING = "listenbrainz_now_playing"
+    private const val KEY_LISTENBRAINZ_SEND_LIKES = "listenbrainz_send_likes"
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
 

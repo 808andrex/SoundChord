@@ -1,6 +1,7 @@
 package com.music.bitchord
 
 import android.app.Application
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -10,7 +11,9 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
+import coil3.intercept.Interceptor
 import coil3.memory.MemoryCache
+import coil3.request.ImageResult
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
@@ -25,6 +28,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.ui.player.AndroidPlayerHost
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.data.smb.SmbCoverFetcher
+import com.music.bitchord.data.subsonic.Subsonic
 import com.music.bitchord.data.webdav.WebDavCoilAuth
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.spotify.SpotifyLibrary
@@ -147,6 +151,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CoroutineScope(Dispatchers.IO).launch { Innertube.ensureSessionScope() }
         }
         AppSettings.init(this, authStore)
+        com.music.bitchord.data.subsonic.Subsonic.init(this)
         // The durable scrobble queue: it has to be open before the first listen
         // can be accepted, and delivery starts from the flush below.
         ScrobbleRetry.install(this)
@@ -285,6 +290,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // Coil's own transport never sees Http.client's interceptor, so
             // the header is attached per request instead. See WebDavCoilAuth.
             .components {
+                add(SubsonicCoilCoverInterceptor())
                 add(WebDavCoilAuth())
                 // Covers filed on the SMB share; anything else falls
                 // through to Coil's own fetchers. See SmbCoverFetcher.
@@ -311,6 +317,21 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             .crossfade(200)
             .allowHardware(!emulatedGpu)
             .build()
+
+    private class SubsonicCoilCoverInterceptor : Interceptor {
+        override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+            val raw = (chain.request.data as? String) ?: (chain.request.data as? Uri)?.toString()
+            if (raw != null && Subsonic.isCoverRef(raw)) {
+                val resolved = Subsonic.resolveCover(raw)
+                if (resolved != null) {
+                    return chain.withRequest(
+                        chain.request.newBuilder().data(resolved).build(),
+                    ).proceed()
+                }
+            }
+            return chain.proceed()
+        }
+    }
 
     /**
      * Whether graphics here go through an emulator's GL translator rather than

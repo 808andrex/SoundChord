@@ -16,6 +16,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -98,8 +100,23 @@ import com.music.bitchord.playback.AudioCache
 import com.music.bitchord.playback.QualityUpgrade
 import com.music.bitchord.playback.QueueShuffle
 import com.music.bitchord.playback.QueueSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.music.bitchord.sharedui.resources.Res as SharedRes
 import com.music.bitchord.sharedui.resources.share_link_copied
+import com.music.bitchord.sharedui.resources.spotify_logo
+import com.music.bitchord.ui.melodic.MelodicWebAuthSheet
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
+import org.jetbrains.compose.resources.painterResource as composePainterResource
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.data.backup.BackupFrequency
 import com.music.bitchord.data.backup.DriveBackup
@@ -1879,6 +1896,7 @@ internal fun GlobalSheetsHost(
             }.takeIf { downloadable },
             onShare = when {
                 isReplayAnnual -> null
+                target.browseId?.startsWith(com.music.bitchord.data.subsonic.Subsonic.PREFIX) == true -> null
                 appleShareUrl != null -> {
                     {
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -2121,6 +2139,7 @@ internal fun GlobalSheetsHost(
                 target.browseId in viewModel.melodicSavedPlaylistKeys.value ||
                     state.playlists.any { it.playlistId == target.browseId || it.browseId == target.browseId }
                 ),
+            showLikeButton = target.browseId?.startsWith(com.music.bitchord.data.subsonic.Subsonic.PREFIX) != true,
             onToggleLike = {
                 target.browseId?.let { id ->
                     viewModel.toggleFeaturedPlaylistLibrary(
@@ -2282,15 +2301,17 @@ internal fun GlobalSheetsHost(
                 target.browseId?.let { id ->
                     (state.detail?.takeIf { it.browseId == id }?.library?.saved == true)
                 } == true
+            val isSubsonic = target.browseId?.startsWith(com.music.bitchord.data.subsonic.Subsonic.PREFIX) == true
             MelodicAlbumActionsBottomSheet(
                 title = target.title,
                 artist = artist,
                 artworkUrl = target.thumbnailUrl,
                 saved = saved,
+                showSavedButton = !isSubsonic,
                 onToggleSaved = {
                     target.browseId?.let(viewModel::toggleReleaseLibrary)
                 },
-                actions = listOf(
+                actions = listOfNotNull(
                     MelodicFeaturedAction(SfIcons.Radio, context.getString(R.string.start_radio)) {
                         val song = target.songs.firstOrNull()
                         actions.onDismissBrowseActions()
@@ -2315,12 +2336,14 @@ internal fun GlobalSheetsHost(
                             )
                         }
                     },
-                    MelodicFeaturedAction(MelodicMenuIcons.Share, context.getString(R.string.share)) {
-                        val id = target.browseId ?: return@MelodicFeaturedAction
-                        melodicShareLink = context.getString(R.string.share_album_title) to
-                            "https://music.youtube.com/browse/$id"
-                        actions.onDismissBrowseActions()
-                    },
+                    if (!isSubsonic) {
+                        MelodicFeaturedAction(MelodicMenuIcons.Share, context.getString(R.string.share)) {
+                            val id = target.browseId ?: return@MelodicFeaturedAction
+                            melodicShareLink = context.getString(R.string.share_album_title) to
+                                "https://music.youtube.com/browse/$id"
+                            actions.onDismissBrowseActions()
+                        }
+                    } else null,
                 ),
                 onDismiss = actions.onDismissBrowseActions,
             ) {
@@ -2411,89 +2434,96 @@ internal fun GlobalSheetsHost(
     }
 
     state.webSession?.let { mode ->
-        BackHandler { actions.onDismissWebSession() }
         var captureRequest by remember(mode) { mutableIntStateOf(0) }
         var captureFailed by remember(mode) { mutableStateOf(false) }
         var pageReady by remember(mode) { mutableStateOf(false) }
         var confirmingProfile by remember(mode) { mutableStateOf(false) }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = actions.onDismissWebSession) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
+        val palette = rememberMelodicSettingsPalette()
+        MelodicWebAuthSheet(
+            title = when (mode) {
+                WebSessionMode.SIGN_IN -> stringResource(R.string.sign_in_youtube_music)
+                WebSessionMode.SWITCH_CHANNEL -> stringResource(R.string.choose_profile)
+            },
+            subtitle = "music.youtube.com",
+            tileColor = Color(0xFFFF0000),
+            icon = ImageVector.vectorResource(R.drawable.ic_melodic_youtube_music),
+            iconTint = Color.White,
+            onDismiss = actions.onDismissWebSession,
+            headerExtra = if (pageReady) {
+                {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = when (mode) {
-                                WebSessionMode.SIGN_IN -> stringResource(R.string.sign_in_youtube_music)
-                                WebSessionMode.SWITCH_CHANNEL -> stringResource(R.string.choose_profile)
+                            text = if (captureFailed) {
+                                stringResource(R.string.profile_unavailable)
+                            } else {
+                                stringResource(R.string.switch_profile_hint)
                             },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
+                            color = if (captureFailed) Color(0xFFF07A70) else palette.textSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
                         )
-                        if (pageReady) {
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(palette.textPrimary)
+                                .clickable(enabled = !confirmingProfile) {
+                                    captureFailed = false
+                                    confirmingProfile = true
+                                    captureRequest++
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
                             Text(
-                                text = if (captureFailed) {
-                                    stringResource(R.string.profile_unavailable)
+                                text = if (confirmingProfile) {
+                                    stringResource(R.string.checking)
                                 } else {
-                                    stringResource(R.string.switch_profile_hint)
+                                    stringResource(R.string.use_this_profile)
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                            )
-                        }
-                    }
-                    if (pageReady) {
-                        TextButton(onClick = {
-                            captureFailed = false
-                            confirmingProfile = true
-                            captureRequest++
-                        }, enabled = !confirmingProfile) {
-                            Text(
-                                if (confirmingProfile) stringResource(R.string.checking)
-                                else stringResource(R.string.use_this_profile),
+                                color = palette.background,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                             )
                         }
                     }
                 }
-                YtMusicLoginScreen(
-                    mode = mode,
-                    initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
-                        state.googleAccounts.firstOrNull { it.accountId == state.activeAccountId }?.cookie
-                    } else null,
-                    captureRequest = captureRequest,
-                    onPageReady = { pageReady = it },
-                    onCaptureUnavailable = {
+            } else null,
+        ) {
+            YtMusicLoginScreen(
+                mode = mode,
+                initialCookie = if (mode == WebSessionMode.SWITCH_CHANNEL) {
+                    state.googleAccounts.firstOrNull { it.accountId == state.activeAccountId }?.cookie
+                } else null,
+                captureRequest = captureRequest,
+                onPageReady = { pageReady = it },
+                onCaptureUnavailable = {
+                    confirmingProfile = false
+                    captureFailed = true
+                },
+                onCaptured = { session ->
+                    viewModel.onWebSession(session, mode) { accepted ->
                         confirmingProfile = false
-                        captureFailed = true
-                    },
-                    onCaptured = { session ->
-                        viewModel.onWebSession(session, mode) { accepted ->
-                            confirmingProfile = false
-                            if (accepted) {
-                                actions.onDismissWebSession()
-                                if (mode == WebSessionMode.SIGN_IN) {
-                                    navigator.clear()
-                                    actions.onSelectTab(TAB_LIBRARY)
-                                }
-                            } else {
-                                captureFailed = true
+                        if (accepted) {
+                            actions.onDismissWebSession()
+                            if (mode == WebSessionMode.SIGN_IN) {
+                                navigator.clear()
+                                actions.onSelectTab(TAB_LIBRARY)
                             }
+                        } else {
+                            captureFailed = true
                         }
-                    },
-                )
-            }
+                    }
+                },
+            )
         }
     }
 
@@ -2839,71 +2869,38 @@ internal fun GlobalSheetsHost(
     }
 
     if (state.showDiscordLogin) {
-        BackHandler { actions.onDismissDiscordLogin() }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = actions.onDismissDiscordLogin) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Text(
-                        "Sign in to Discord",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                DiscordLoginScreen(
-                    onTokenCaptured = { token ->
-                        AppSettings.setDiscordToken(token)
-                        actions.onDismissDiscordLogin()
-                    },
-                )
-            }
+        MelodicWebAuthSheet(
+            title = "Sign in to Discord",
+            subtitle = "discord.com/login",
+            tileColor = Color(0xFF5865F2),
+            icon = ImageVector.vectorResource(R.drawable.ic_discord),
+            iconTint = Color.White,
+            onDismiss = actions.onDismissDiscordLogin,
+        ) {
+            DiscordLoginScreen(
+                onTokenCaptured = { token ->
+                    AppSettings.setDiscordToken(token)
+                    actions.onDismissDiscordLogin()
+                },
+            )
         }
     }
 
     if (state.showSpotifyLogin) {
-        BackHandler { actions.onDismissSpotifyLogin() }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = actions.onDismissSpotifyLogin) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Text(
-                        stringResource(R.string.spotify_sign_in),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                SpotifyLoginScreen(
-                    modifier = Modifier.navigationBarsPadding(),
-                    onConnected = { token ->
-                        AppSettings.setSpotifySpdcToken(token)
-                        actions.onDismissSpotifyLogin()
-                    },
-                )
-            }
+        MelodicWebAuthSheet(
+            title = stringResource(R.string.spotify_sign_in),
+            subtitle = "accounts.spotify.com",
+            tileColor = Color.Black,
+            icon = ImageVector.vectorResource(R.drawable.ic_melodic_spotify),
+            iconTint = Color(0xFF1ED760),
+            onDismiss = actions.onDismissSpotifyLogin,
+        ) {
+            SpotifyLoginScreen(
+                onConnected = { token ->
+                    AppSettings.setSpotifySpdcToken(token)
+                    actions.onDismissSpotifyLogin()
+                },
+            )
         }
     }
 

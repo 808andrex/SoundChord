@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
@@ -122,6 +123,7 @@ fun MelodicLibraryScreen(
     onShowAll: (HomeShelf) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLocalFiles: () -> Unit,
+    onOpenMusicServer: () -> Unit = {},
     replayCards: List<ReplayHeroCard> = emptyList(),
     replayHolder: String = "",
     replayMemberSince: String? = null,
@@ -138,6 +140,7 @@ fun MelodicLibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val subsonicServer by com.music.bitchord.data.subsonic.Subsonic.server.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
     val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -315,6 +318,8 @@ fun MelodicLibraryScreen(
                                 onLikedMusicClick = { onShelfItemClick(uiState.likedMusicCard) },
                                 onPodcastsClick = { onShowAll(uiState.podcastsShelf) },
                                 onLocalFilesClick = onOpenLocalFiles,
+                                showMusicServer = subsonicServer != null,
+                                onMusicServerClick = onOpenMusicServer,
                             )
                         }
 
@@ -575,6 +580,8 @@ private fun MelodicLibraryCollectionSection(
     onLikedMusicClick: () -> Unit,
     onPodcastsClick: () -> Unit,
     onLocalFilesClick: () -> Unit,
+    showMusicServer: Boolean,
+    onMusicServerClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -726,6 +733,22 @@ private fun MelodicLibraryCollectionSection(
                 },
             )
         }
+
+        // 6. Servidor de música (Subsonic / OpenSubsonic)
+        if (showMusicServer) {
+            MelodicCollectionRow(
+                title = stringResource(R.string.melodic_server_title),
+                count = null,
+                onClick = onMusicServerClick,
+                leading = {
+                    MelodicCollectionThumb(
+                        imageUrl = null,
+                        fallbackIcon = Icons.Rounded.Dns,
+                        isCircle = false,
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -765,7 +788,7 @@ private fun MelodicCollectionThumb(
 @Composable
 private fun MelodicCollectionRow(
     title: String,
-    count: Int,
+    count: Int?,
     onClick: () -> Unit,
     leading: @Composable () -> Unit,
 ) {
@@ -788,13 +811,15 @@ private fun MelodicCollectionRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            text = count.toString(),
-            color = MelodicLibrarySecondary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Normal,
-        )
-        Spacer(Modifier.width(6.dp))
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                color = MelodicLibrarySecondary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Normal,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Radio
@@ -42,6 +43,7 @@ enum class AppleMusicLibraryCategory {
     SPOTIFY,
     CACHED,
     FAVORITE_STATIONS,
+    SUBSONIC,
     WEBDAV,
     SMB,
 }
@@ -147,6 +149,7 @@ fun buildAppleMusicLibraryUiState(
     pinnedPlaylists: List<String>,
     webdavConfigured: Boolean,
     smbConfigured: Boolean,
+    subsonicConnected: Boolean = false,
     recentTimestamps: Map<String, Long> = emptyMap(),
     playlistCovers: Map<String, Uri> = emptyMap(),
     likedMusicTitle: String,
@@ -170,6 +173,9 @@ fun buildAppleMusicLibraryUiState(
         }
         if (hasRadioFavorites) {
             add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.FAVORITE_STATIONS, R.string.library_category_favorite_stations, icon = Icons.Rounded.Radio))
+        }
+        if (subsonicConnected) {
+            add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.SUBSONIC, R.string.melodic_server_title, icon = Icons.Rounded.Dns))
         }
         if (webdavConfigured) {
             add(AppleMusicLibraryCategoryItem(AppleMusicLibraryCategory.WEBDAV, R.string.webdav, icon = Icons.Rounded.Cloud))

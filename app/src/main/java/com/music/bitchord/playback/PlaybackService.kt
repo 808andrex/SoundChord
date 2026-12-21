@@ -1730,8 +1730,31 @@ class PlaybackService : MediaLibraryService() {
                     )
                     .build()
             }
+            if (dataSpec.uri.scheme == "subsonic") {
+                val subsonicId = dataSpec.uri.toString()
+                val resolvedUrl = com.music.bitchord.data.subsonic.Subsonic.streamUrl(subsonicId)
+                    ?: throw java.io.IOException("No Subsonic server connected for $subsonicId")
+                NerdStats.recordSource(
+                    subsonicId,
+                    com.music.bitchord.data.subsonic.Subsonic.server.value?.serverType ?: "Subsonic",
+                )
+                return@Resolver dataSpec.buildUpon()
+                    .setUri(Uri.parse(resolvedUrl))
+                    .build()
+            }
             val videoId = dataSpec.uri.getQueryParameter("v")
                 ?: return@Resolver dataSpec
+            if (com.music.bitchord.data.subsonic.Subsonic.isSubsonic(videoId)) {
+                val resolvedUrl = com.music.bitchord.data.subsonic.Subsonic.streamUrl(videoId)
+                    ?: throw java.io.IOException("No Subsonic server connected for $videoId")
+                NerdStats.recordSource(
+                    videoId,
+                    com.music.bitchord.data.subsonic.Subsonic.server.value?.serverType ?: "Subsonic",
+                )
+                return@Resolver dataSpec.buildUpon()
+                    .setUri(Uri.parse(resolvedUrl))
+                    .build()
+            }
             // Direct Source Stream holds every playback open of a track that
             // is neither playing nor next inside the window: read-ahead and
             // ExoPlayer's own early preparation of the next item alike. Not
@@ -9103,7 +9126,9 @@ class PlaybackService : MediaLibraryService() {
 
     /** Sends a ListenBrainz "now playing" update for the current track. */
     private fun submitListenBrainzPlayingNow(song: Song, positionMs: Long, durationMs: Long?) {
-        val lbEnabled = AppSettings.scrobblingAvailable && AppSettings.listenBrainzEnabled.value
+        val lbEnabled = AppSettings.scrobblingAvailable &&
+            AppSettings.listenBrainzEnabled.value &&
+            AppSettings.listenBrainzNowPlaying.value
         val lbToken = AppSettings.listenBrainzToken.value
         if (!lbEnabled || lbToken.isBlank()) return
         scope.launch {

@@ -969,12 +969,19 @@ fun DetailScreen(
                         ownerName = if (isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:")) {
                             playlistOwnerName?.takeIf(String::isNotBlank)
                                 ?: stringResource(R.string.default_youtube_profile)
+                        } else if (page.browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX)) {
+                            com.music.bitchord.data.subsonic.Subsonic.server.value?.let { s ->
+                                val host = s.url.removePrefix("https://").removePrefix("http://")
+                                "Subsonic · $host"
+                            } ?: stringResource(R.string.melodic_server_title)
                         } else {
                             page.creatorName?.takeIf(String::isNotBlank)
                                 ?: page.subtitle.substringBefore(" • ").takeIf(String::isNotBlank)
                                 ?: stringResource(R.string.default_youtube_profile)
                         },
-                        ownerAvatarUrl = if (isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:")) {
+                        ownerAvatarUrl = if (page.browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX)) {
+                            null
+                        } else if (isEditableUserPlaylist || page.isEditableUserPlaylist || page.browseId.startsWith("local:")) {
                             playlistOwnerAvatarUrl
                         } else {
                             resolvedPlaylistCreatorAvatar
@@ -2616,6 +2623,7 @@ private fun MelodicPlaylistHeader(
         )
     val creatorPlatformIcon = when {
         isUserCreated -> null
+        page.browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX) -> null
         page.browseId.contains("apple", ignoreCase = true) ||
             ownerName.contains("Apple Music", ignoreCase = true) ||
             page.subtitle.contains("Apple Music", ignoreCase = true) ->
@@ -2773,8 +2781,9 @@ private fun MelodicPlaylistHeader(
             )
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val isSubsonicPage = page.browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PREFIX)
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!isUserCreated && !page.browseId.startsWith("local:")) {
+                if (!isUserCreated && !page.browseId.startsWith("local:") && !isSubsonicPage) {
                     Box(
                         modifier = Modifier.size(MelodicScale.actionTouchTarget).clickable { onToggleLibrary?.invoke() },
                         contentAlignment = Alignment.Center,
@@ -2800,7 +2809,7 @@ private fun MelodicPlaylistHeader(
                     onClick = { if (!isDownloaded) onDownload() },
                     modifier = Modifier.size(MelodicScale.actionTouchTarget),
                 )
-                if (!page.browseId.startsWith("local:")) MelodicPlaylistVectorAction(com.music.bitchord.ui.melodic.MelodicMenuIcons.Share, stringResource(R.string.share)) { showShareSheet = true }
+                if (!page.browseId.startsWith("local:") && !isSubsonicPage) MelodicPlaylistVectorAction(com.music.bitchord.ui.melodic.MelodicMenuIcons.Share, stringResource(R.string.share)) { showShareSheet = true }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(MelodicScale.actionTouchTarget).clickable(onClick = onShuffle), contentAlignment = Alignment.Center) {

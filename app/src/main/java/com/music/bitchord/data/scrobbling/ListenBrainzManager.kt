@@ -8,6 +8,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.music.bitchord.data.Http
+import org.json.JSONObject
+import java.net.URLEncoder
 
 /**
  * ListenBrainz's submit endpoint.
@@ -22,6 +24,9 @@ import com.music.bitchord.data.Http
 object ListenBrainzManager {
     private const val TAG = "ListenBrainzManager"
     private const val API_URL = "https://api.listenbrainz.org/1/submit-listens"
+    private const val VALIDATE_TOKEN_URL = "https://api.listenbrainz.org/1/validate-token"
+    private const val LOOKUP_URL = "https://api.listenbrainz.org/1/metadata/lookup/"
+    private const val FEEDBACK_URL = "https://api.listenbrainz.org/1/feedback/recording-feedback"
 
     /** No HTTP answer at all: connection refused, timeout, DNS failure. */
     const val HTTP_TRANSPORT_FAILURE = -1
@@ -152,6 +157,64 @@ object ListenBrainzManager {
                 HTTP_TRANSPORT_FAILURE
             }
         }
+
+    suspend fun validateToken(token: String): String? = withContext(Dispatchers.IO) {
+        val cleaned = token.trim()
+        if (cleaned.isBlank()) return@withContext null
+        runCatching {
+            val request = Request.Builder()
+                .url(VALIDATE_TOKEN_URL)
+                .get()
+                .addHeader("Authorization", "Token $cleaned")
+                .addHeader("Accept", "application/json")
+                .build()
+            Http.client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val json = JSONObject(resp.body?.string().orEmpty())
+                if (!json.optBoolean("valid", false)) return@use null
+                json.optString("user_name").takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    }
+
+    suspend fun submitFeedback(
+        token: String,
+        artist: String,
+        track: String,
+        love: Boolean,
+        primaryArtistOnly: Boolean = false,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleaned = token.trim()
+        if (cleaned.isBlank() || artist.isBlank() || track.isBlank()) return@withContext false
+        val effectiveArtist = if (primaryArtistOnly) artist.primaryArtist() else artist
+        val mbid = lookupRecordingMbid(effectiveArtist, track) ?: return@withContext false
+        runCatching {
+            val payload = "{\"recording_mbid\":\"${escapeJson(mbid)}\",\"score\":${if (love) 1 else 0}}"
+            val body = payload.toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url(FEEDBACK_URL)
+                .post(body)
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Authorization", "Token $cleaned")
+                .build()
+            Http.client.newCall(request).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+    }
+
+    private fun lookupRecordingMbid(artist: String, track: String): String? = runCatching {
+        val encodedArtist = URLEncoder.encode(artist, "UTF-8")
+        val encodedTrack = URLEncoder.encode(track, "UTF-8")
+        val request = Request.Builder()
+            .url("$LOOKUP_URL?artist_name=$encodedArtist&recording_name=$encodedTrack")
+            .get()
+            .addHeader("Accept", "application/json")
+            .build()
+        Http.client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val json = JSONObject(resp.body?.string().orEmpty())
+            json.optString("recording_mbid").takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
 
     private fun parseDurationMs(text: String?): Long {
         if (text == null) return 0L

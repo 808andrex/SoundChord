@@ -7,16 +7,37 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,12 +48,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -44,6 +73,8 @@ import com.music.bitchord.data.backup.RemoteDevice
 import com.music.bitchord.data.backup.ReplaySync
 import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.melodic.MelodicSettingsPalette
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -96,6 +127,7 @@ fun DriveBackupScreen(
     onConfirmRemove: (RemoteDevice) -> Unit,
     onRename: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -175,25 +207,66 @@ fun DriveBackupScreen(
     val running = progress != DriveBackup.Progress.Idle
     val connected = settings.account != null
     val ready = connected && !settings.needsDevice
+    val palette = rememberMelodicSettingsPalette()
 
     Column(
         modifier = modifier
-            .fillMaxWidth()
+            .fillMaxSize()
+            .background(palette.background)
+            .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
+            .padding(
+                start = 20.dp,
+                end = 20.dp,
+                top = 12.dp,
+                bottom = contentPadding.calculateBottomPadding() + 32.dp,
+            ),
     ) {
-        SettingsPageTitle(stringResource(R.string.drive_backup_title))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.cardBg)
+                .border(1.dp, palette.border, CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = stringResource(R.string.back),
+                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            text = stringResource(R.string.drive_backup_title),
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+            ),
+            color = palette.textPrimary,
+        )
+
+        Spacer(Modifier.height(18.dp))
 
         if (!available) {
-            SettingsGroup(topSpacing = 0.dp) {
-                SettingsRow(icon = SfIcons.CloudOff, title = stringResource(R.string.drive_backup_unavailable))
+            DriveCardColumn(palette = palette) {
+                DriveRow(
+                    icon = SfIcons.CloudOff,
+                    title = stringResource(R.string.drive_backup_unavailable),
+                    palette = palette,
+                )
             }
             return@Column
         }
 
         // ---- Last sync, and the bar while one runs --------------------------
-        SettingsGroup(topSpacing = 0.dp) {
-            SettingsRow(
+        DriveCardColumn(palette = palette) {
+            DriveRow(
                 icon = if (settings.lastSyncAt > 0 && settings.lastError == null) SfIcons.CloudDone else SfIcons.Cloud,
                 title = stringResource(R.string.drive_sync_last),
                 value = if (settings.lastSyncAt > 0) {
@@ -214,80 +287,114 @@ fun DriveBackupScreen(
                     is DriveBackup.Result.Synced -> stringResource(R.string.drive_sync_done)
                     null -> settings.lastError?.let { stringResource(R.string.drive_sync_failed, it) }
                 },
+                palette = palette,
             )
             if (running) {
-                RowDivider()
+                DriveDivider(palette)
                 ProgressBlock(progress)
             }
         }
 
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
-            PrimaryButton(
+        Spacer(Modifier.height(14.dp))
+
+        // White pill Sync Now button (matching MelodicYouTubeMusicScreen)
+        val syncInteraction = remember { MutableInteractionSource() }
+        val syncEnabled = ready && !running
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .graphicsLayer { alpha = if (syncEnabled) 1f else 0.45f }
+                .clip(CircleShape)
+                .background(palette.textPrimary)
+                .clickable(
+                    interactionSource = syncInteraction,
+                    indication = null,
+                    enabled = syncEnabled,
+                    onClick = {
+                        DriveBackup.clearResult()
+                        if (settings.needsSignIn) {
+                            signIn { DriveBackup.syncNow(context) }
+                        } else {
+                            DriveBackup.syncNow(context)
+                        }
+                    },
+                )
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            Text(
                 text = stringResource(R.string.drive_sync_now),
-                enabled = ready && !running,
-                onClick = {
-                    DriveBackup.clearResult()
-                    if (settings.needsSignIn) {
-                        signIn { DriveBackup.syncNow(context) }
-                    } else {
-                        DriveBackup.syncNow(context)
-                    }
-                },
+                color = palette.background,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
             )
         }
 
+        Spacer(Modifier.height(24.dp))
+
         // ---- Account --------------------------------------------------------
-        SettingsGroup(
-            header = stringResource(R.string.drive_account_header),
-            footer = connectError?.let { stringResource(R.string.drive_connect_failed, it) },
-        ) {
+        DriveSectionTitle(stringResource(R.string.drive_account_header), palette)
+        Spacer(Modifier.height(10.dp))
+        DriveCardColumn(palette = palette) {
             val account = settings.account
             when {
-                account == null -> SettingsRow(
+                account == null -> DriveRow(
                     icon = SfIcons.Person,
                     title = stringResource(R.string.drive_connect),
                     subtitle = stringResource(R.string.drive_connect_subtitle),
+                    showChevron = true,
+                    palette = palette,
                     onClick = { signIn(afterConnect) },
                 )
-                settings.needsSignIn -> SettingsRow(
+                settings.needsSignIn -> DriveRow(
                     icon = SfIcons.Warning,
                     title = account,
                     subtitle = stringResource(R.string.drive_sign_in_again_subtitle),
                     value = stringResource(R.string.drive_sign_in_again),
+                    palette = palette,
                     onClick = { signIn {} },
                 )
-                else -> SettingsRow(
+                else -> DriveRow(
                     icon = SfIcons.Person,
                     title = settings.accountName ?: account,
                     subtitle = account.takeIf { settings.accountName != null },
                     value = stringResource(R.string.disconnect),
                     enabled = !running,
+                    palette = palette,
                     onClick = onConfirmDisconnect,
                 )
             }
         }
+        connectError?.let { err ->
+            Spacer(Modifier.height(8.dp))
+            DriveFooterText(stringResource(R.string.drive_connect_failed, err), palette)
+        }
 
         // ---- This phone -----------------------------------------------------
         if (connected) {
-            SettingsGroup(
-                header = stringResource(R.string.drive_this_phone_header),
-                footer = settings.forkedTo?.let { stringResource(R.string.drive_forked_notice, it) },
-            ) {
+            Spacer(Modifier.height(24.dp))
+            DriveSectionTitle(stringResource(R.string.drive_this_phone_header), palette)
+            Spacer(Modifier.height(10.dp))
+            DriveCardColumn(palette = palette) {
                 if (settings.needsDevice) {
-                    SettingsRow(
+                    DriveRow(
                         icon = SfIcons.Warning,
                         title = stringResource(R.string.drive_choose_device),
                         subtitle = stringResource(R.string.drive_choose_device_subtitle),
+                        showChevron = true,
                         enabled = !running,
+                        palette = palette,
                         onClick = onOpenDevices,
                     )
                 } else {
-                    SettingsRow(
+                    DriveRow(
                         icon = SfIcons.Phone,
                         title = settings.identity.deviceName,
                         subtitle = stringResource(R.string.drive_this_phone_subtitle),
                         value = stringResource(R.string.drive_rename),
                         enabled = !running,
+                        palette = palette,
                         onClick = {
                             DriveBackup.dismissForkNotice()
                             onRename(settings.identity.deviceName)
@@ -295,88 +402,320 @@ fun DriveBackupScreen(
                     )
                 }
             }
+            settings.forkedTo?.let { forked ->
+                Spacer(Modifier.height(8.dp))
+                DriveFooterText(stringResource(R.string.drive_forked_notice, forked), palette)
+            }
         }
 
         // ---- Schedule -------------------------------------------------------
-        ChoiceGroup(
-            header = stringResource(R.string.drive_auto_sync_header),
-            options = BackupFrequency.entries,
-            selected = settings.frequency,
-            label = { it.label() },
-            footer = stringResource(R.string.drive_auto_sync_footer),
-            enabled = { ready },
-            onSelect = DriveBackup::setFrequency,
-        )
-        SettingsGroup {
-            SettingsRow(
-                icon = SfIcons.SignalCellularAlt,
-                title = stringResource(R.string.drive_over_cellular),
-                subtitle = stringResource(R.string.drive_over_cellular_subtitle),
-                enabled = ready,
-                trailing = {
-                    IosSwitch(
-                        checked = settings.overCellular,
-                        onCheckedChange = DriveBackup::setOverCellular,
-                        enabled = ready,
+        Spacer(Modifier.height(24.dp))
+        DriveSectionTitle(stringResource(R.string.drive_auto_sync_header), palette)
+        Spacer(Modifier.height(10.dp))
+        DriveCardColumn(palette = palette) {
+            BackupFrequency.entries.forEachIndexed { index, frequency ->
+                if (index > 0) DriveDivider(palette)
+                val isSelected = frequency == settings.frequency
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = if (ready) 1f else 0.45f }
+                        .clickable(enabled = ready) { DriveBackup.setFrequency(frequency) }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = frequency.label(),
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
                     )
-                },
-                onClick = { DriveBackup.setOverCellular(!settings.overCellular) },
-            )
+                    if (isSelected) {
+                        Spacer(Modifier.width(10.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        DriveFooterText(stringResource(R.string.drive_auto_sync_footer), palette)
+
+        Spacer(Modifier.height(12.dp))
+        DriveCardColumn(palette = palette) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = if (ready) 1f else 0.45f }
+                    .clickable(enabled = ready) { DriveBackup.setOverCellular(!settings.overCellular) }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(palette.iconCircleBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = SfIcons.SignalCellularAlt,
+                        contentDescription = null,
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.drive_over_cellular),
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.drive_over_cellular_subtitle),
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                IosSwitch(
+                    checked = settings.overCellular,
+                    onCheckedChange = DriveBackup::setOverCellular,
+                    enabled = ready,
+                )
+            }
         }
 
         // ---- Devices --------------------------------------------------------
         if (connected && !settings.needsSignIn) {
-            SettingsGroup(
-                header = stringResource(R.string.drive_devices_header),
-                footer = stringResource(R.string.drive_devices_footer),
-            ) {
+            Spacer(Modifier.height(24.dp))
+            DriveSectionTitle(stringResource(R.string.drive_devices_header), palette)
+            Spacer(Modifier.height(10.dp))
+            DriveCardColumn(palette = palette) {
                 when (val d = devices) {
-                    DriveBackup.Devices.Unknown, DriveBackup.Devices.Checking -> SettingsRow(
-                        icon = SfIcons.Cloud,
-                        title = stringResource(R.string.drive_devices_checking),
-                        trailing = { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) },
-                    )
-                    is DriveBackup.Devices.Failed -> SettingsRow(
+                    DriveBackup.Devices.Unknown, DriveBackup.Devices.Checking -> Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(palette.iconCircleBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = SfIcons.Cloud,
+                                contentDescription = null,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = stringResource(R.string.drive_devices_checking),
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.textPrimary,
+                        )
+                    }
+                    is DriveBackup.Devices.Failed -> DriveRow(
                         icon = SfIcons.ErrorOutline,
                         title = stringResource(R.string.drive_devices_failed, d.message),
+                        palette = palette,
                         onClick = { scope.launch { DriveBackup.refreshDevices(context) } },
                     )
                     is DriveBackup.Devices.Loaded -> if (d.list.isEmpty()) {
-                        SettingsRow(icon = SfIcons.Cloud, title = stringResource(R.string.drive_devices_none))
+                        DriveRow(
+                            icon = SfIcons.Cloud,
+                            title = stringResource(R.string.drive_devices_none),
+                            palette = palette,
+                        )
                     } else {
                         d.list.forEachIndexed { index, device ->
-                            if (index > 0) RowDivider()
+                            if (index > 0) DriveDivider(palette)
                             val mine = device.deviceId == settings.identity.deviceId
-                            SettingsRow(
+                            DriveRow(
                                 icon = SfIcons.Phone,
                                 title = device.name,
                                 subtitle = describe(device),
                                 value = if (mine) stringResource(R.string.drive_this_phone) else null,
                                 enabled = !running,
+                                palette = palette,
                                 onClick = { onConfirmRemove(device) },
                             )
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            DriveFooterText(stringResource(R.string.drive_devices_footer), palette)
         }
 
         // ---- Restore --------------------------------------------------------
-        SettingsGroup(
-            header = stringResource(R.string.drive_restore_header),
-            footer = stringResource(R.string.drive_backup_footer),
-        ) {
-            SettingsRow(
+        Spacer(Modifier.height(24.dp))
+        DriveSectionTitle(stringResource(R.string.drive_restore_header), palette)
+        Spacer(Modifier.height(10.dp))
+        DriveCardColumn(palette = palette) {
+            DriveRow(
                 icon = SfIcons.FileDownload,
                 title = stringResource(R.string.drive_restore_as_title),
                 subtitle = stringResource(
                     if (connected) R.string.drive_restore_as_subtitle else R.string.drive_restore_connect_first,
                 ),
+                showChevron = true,
                 enabled = connected && !settings.needsSignIn && !running,
+                palette = palette,
                 onClick = onOpenDevices,
             )
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(8.dp))
+        DriveFooterText(stringResource(R.string.drive_backup_footer), palette)
+    }
+}
+
+@Composable
+private fun DriveSectionTitle(text: String, palette: MelodicSettingsPalette) {
+    Text(
+        text = text,
+        color = palette.textPrimary,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 2.dp),
+    )
+}
+
+@Composable
+private fun DriveFooterText(text: String, palette: MelodicSettingsPalette) {
+    Text(
+        text = text,
+        color = palette.textSecondary,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
+}
+
+@Composable
+private fun DriveCardColumn(
+    palette: MelodicSettingsPalette,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun DriveDivider(palette: MelodicSettingsPalette) {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 2.dp),
+        thickness = 0.75.dp,
+        color = palette.border,
+    )
+}
+
+@Composable
+private fun DriveRow(
+    icon: ImageVector,
+    title: String,
+    palette: MelodicSettingsPalette,
+    subtitle: String? = null,
+    value: String? = null,
+    showChevron: Boolean = false,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .then(
+                if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier,
+            )
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!value.isNullOrBlank()) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = value,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

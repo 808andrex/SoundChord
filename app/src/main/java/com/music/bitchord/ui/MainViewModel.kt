@@ -777,6 +777,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val hasRadioFavorites: Boolean,
         val webdavConfigured: Boolean,
         val smbConfigured: Boolean,
+        val subsonicConnected: Boolean,
         val pinnedPlaylists: List<String>,
     )
 
@@ -798,17 +799,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppSettings.webdavUrl.map { it.isNotBlank() }.distinctUntilChanged(),
             AppSettings.smbHost,
             AppSettings.smbShare,
-        ) { webdavConfigured, smbHost, smbShare ->
-            webdavConfigured to (smbHost.isNotBlank() && smbShare.isNotBlank())
+            com.music.bitchord.data.subsonic.Subsonic.server.map { it != null }.distinctUntilChanged(),
+        ) { webdavConfigured, smbHost, smbShare, subsonicConnected ->
+            Triple(webdavConfigured, smbHost.isNotBlank() && smbShare.isNotBlank(), subsonicConnected)
         }.distinctUntilChanged(),
         AppSettings.pinnedPlaylists,
-    ) { spotifyConnected, showCacheFolder, hasRadioFavorites, (webdavConfigured, smbConfigured), pinnedPlaylists ->
+    ) { spotifyConnected, showCacheFolder, hasRadioFavorites, (webdavConfigured, smbConfigured, subsonicConnected), pinnedPlaylists ->
         AppleMusicCategoryConfig(
             spotifyConnected = spotifyConnected,
             showCacheFolder = showCacheFolder,
             hasRadioFavorites = hasRadioFavorites,
             webdavConfigured = webdavConfigured,
             smbConfigured = smbConfigured,
+            subsonicConnected = subsonicConnected,
             pinnedPlaylists = pinnedPlaylists,
         )
     }.distinctUntilChanged()
@@ -902,6 +905,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             pinnedPlaylists = config.pinnedPlaylists,
             webdavConfigured = config.webdavConfigured,
             smbConfigured = config.smbConfigured,
+            subsonicConnected = config.subsonicConnected,
             recentTimestamps = recentTimestamps,
             playlistCovers = playlistCovers,
             likedMusicTitle = text(R.string.library_liked_music),
@@ -1086,6 +1090,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val unliked = previous == LikeStatus.LIKE &&
                         status == LikeStatus.INDIFFERENT
                     if (unliked) forgetFromLibrary(videoId)
+                    if (status == LikeStatus.LIKE || unliked) {
+                        syncListenBrainzFeedback(videoId, love = status == LikeStatus.LIKE)
+                    }
                 },
                 onFailure = {
                     LikeState.set(videoId, previous)
@@ -1109,6 +1116,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * cached to take. One extra request, on an action nobody performs in bulk.
      * A song that was never saved has no removal token and this is a no-op.
      */
+    private fun syncListenBrainzFeedback(
+        videoId: String,
+        love: Boolean,
+        fallbackSong: Song? = null,
+    ) {
+        if (!AppSettings.scrobblingAvailable ||
+            !AppSettings.listenBrainzEnabled.value ||
+            !AppSettings.listenBrainzSendLikes.value
+        ) return
+        val token = AppSettings.listenBrainzToken.value
+        if (token.isBlank()) return
+        val song = fallbackSong ?: findKnownSong(videoId) ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            com.music.bitchord.data.scrobbling.ListenBrainzManager.submitFeedback(
+                token = token,
+                artist = song.artist,
+                track = song.title,
+                love = love,
+                primaryArtistOnly = AppSettings.listenBrainzPrimaryArtistOnly.value,
+            )
+        }
+    }
+
+    private fun findKnownSong(videoId: String): Song? {
+        _detailStack.value.asReversed().forEach { page ->
+            val songs = (page.songs as? UiState.Success)?.data
+            songs?.firstOrNull { it.videoId == videoId }?.let { return it }
+        }
+        (_library.value as? UiState.Success)?.data?.likedSongs?.firstOrNull { it.videoId == videoId }?.let { return it }
+        return null
+    }
+
     private suspend fun forgetFromLibrary(videoId: String): Boolean {
         val menu = YtMusicRepository.songMenu(videoId).getOrNull() ?: return false
         val token = menu.removeFromLibraryToken?.takeIf { menu.inLibrary } ?: return false
@@ -1179,6 +1218,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             YtMusicRepository.rate(song.videoId, LikeStatus.LIKE).fold(
                 onSuccess = {
                     libraryStale = true
+                    syncListenBrainzFeedback(song.videoId, love = true, fallbackSong = song)
                     onResult(true)
                 },
                 onFailure = {
@@ -2910,7 +2950,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         subtitle: String? = null,
     ): Boolean {
         if (browseId == null) return false
-        if (browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) || browseId.startsWith(SPOTIFY_PAGE_PREFIX)) return true
+        if (browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) ||
+            browseId.startsWith(SPOTIFY_PAGE_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ARTIST_PAGE_PREFIX)
+        ) return true
         if (com.music.bitchord.data.CuratedPlaylistClassifier.isCuratedNonEditable(
                 browseId = browseId,
                 title = title,
@@ -6876,6 +6921,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             browseId.startsWith(OfflinePlaylists.PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith("local:playlist:") -> BrowseType.PLAYLIST
             browseId.startsWith(SPOTIFY_PAGE_PREFIX) -> BrowseType.PLAYLIST
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX) -> BrowseType.PLAYLIST
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX) -> BrowseType.ALBUM
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ARTIST_PAGE_PREFIX) -> BrowseType.ARTIST
             browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith(APPLE_MUSIC_ALBUM_PREFIX) -> BrowseType.ALBUM
             browseId.startsWith("UC") -> BrowseType.ARTIST
@@ -6948,11 +6996,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!forceRefresh) {
             libraryArtistAlbumsCache[rawId]?.let { return it }
         }
-        val queryId = if (rawId.startsWith("UC")) "MPLA$rawId" else rawId
-        val artistPage = YtMusicRepository.artistPage(queryId).getOrNull()
-            ?: if (queryId != rawId) YtMusicRepository.artistPage(rawId).getOrNull() else null
-        val artistSongs = artistPage?.songs.orEmpty()
         val app = getApplication<Application>()
+        val artistSongs: List<Song> = if (LocalGroups.isArtist(rawId)) {
+            val allLocal = withContext(Dispatchers.IO) { LocalMediaRepository.getLocalMusic(app) }
+            LocalGroups.songsOf(rawId, allLocal)
+        } else {
+            val queryId = if (rawId.startsWith("UC")) "MPLA$rawId" else rawId
+            val artistPage = YtMusicRepository.artistPage(queryId).getOrNull()
+                ?: if (queryId != rawId) YtMusicRepository.artistPage(rawId).getOrNull() else null
+            artistPage?.songs.orEmpty()
+        }
 
         val albumBuckets = linkedMapOf<String, MutableList<Song>>()
         val looseSingles = mutableListOf<Song>()
@@ -7116,6 +7169,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ) return
         if (browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
             openSpotifyPage(browseId, title, subtitle, thumbnailUrl)
+            return
+        }
+        if (browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ARTIST_PAGE_PREFIX)
+        ) {
+            openSubsonicPage(browseId, title, subtitle, thumbnailUrl)
             return
         }
         if (browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX)) {
@@ -7411,6 +7471,112 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * then arrive in order and swap the rows in place, so the page is usable
      * before the last song has been found.
      */
+    private fun openSubsonicPage(browseId: String, title: String, subtitle: String, thumbnailUrl: String?) {
+        val isAlbum = browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX)
+        val isArtist = browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ARTIST_PAGE_PREFIX)
+        val itemId = when {
+            isAlbum -> browseId.removePrefix(com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX)
+            isArtist -> browseId.removePrefix(com.music.bitchord.data.subsonic.Subsonic.ARTIST_PAGE_PREFIX)
+            else -> browseId.removePrefix(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX)
+        }
+        _detailStack.value += DetailPage(
+            browseId = browseId,
+            title = title,
+            subtitle = subtitle,
+            thumbnailUrl = thumbnailUrl,
+            songs = UiState.Loading,
+            type = when {
+                isAlbum -> BrowseType.ALBUM
+                isArtist -> BrowseType.ARTIST
+                else -> BrowseType.PLAYLIST
+            },
+        )
+        viewModelScope.launch {
+            runCatching {
+                when {
+                    isAlbum -> {
+                        val (album, songs) = com.music.bitchord.data.subsonic.Subsonic.album(itemId)
+                        Triple(
+                            album.cover ?: thumbnailUrl,
+                            album.artist.ifBlank { subtitle },
+                            album.year?.takeIf { it > 0 }?.toString(),
+                        ) to (songs to emptyList<HomeShelf>())
+                    }
+                    isArtist -> {
+                        val (artist, albums) = com.music.bitchord.data.subsonic.Subsonic.artist(itemId)
+                        val top = runCatching {
+                            com.music.bitchord.data.subsonic.Subsonic.topSongs(artist.name)
+                        }.getOrDefault(emptyList())
+                        val songs = if (top.isNotEmpty()) {
+                            top
+                        } else {
+                            albums.take(3).flatMap { alb ->
+                                runCatching {
+                                    com.music.bitchord.data.subsonic.Subsonic.album(alb.id).second
+                                }.getOrDefault(emptyList())
+                            }
+                        }
+                        val sections = if (albums.isNotEmpty()) {
+                            listOf(
+                                HomeShelf(
+                                    title = text(R.string.albums),
+                                    items = albums.map { alb ->
+                                        ShelfItem(
+                                            title = alb.name,
+                                            subtitle = alb.artist.ifBlank { artist.name },
+                                            thumbnailUrl = alb.cover,
+                                            videoId = null,
+                                            browseId = com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX + alb.id,
+                                        )
+                                    },
+                                ),
+                            )
+                        } else {
+                            emptyList()
+                        }
+                        Triple(
+                            artist.cover ?: albums.firstOrNull()?.cover ?: thumbnailUrl,
+                            subtitle,
+                            null as String?,
+                        ) to (songs to sections)
+                    }
+                    else -> {
+                        val (playlist, songs) = com.music.bitchord.data.subsonic.Subsonic.playlist(itemId)
+                        Triple(
+                            playlist.cover ?: thumbnailUrl,
+                            subtitle,
+                            null as String?,
+                        ) to (songs to emptyList<HomeShelf>())
+                    }
+                }
+            }.onSuccess { (meta, payload) ->
+                val (cover, resolvedSubtitle, year) = meta
+                val (songs, sections) = payload
+                _detailStack.value = _detailStack.value.map { page ->
+                    if (page.browseId == browseId) {
+                        val displaySubtitle = if (!year.isNullOrBlank() && resolvedSubtitle.isNotBlank()) {
+                            "$resolvedSubtitle · $year"
+                        } else {
+                            resolvedSubtitle.ifBlank { year.orEmpty() }
+                        }
+                        page.copy(
+                            subtitle = displaySubtitle,
+                            thumbnailUrl = cover,
+                            songs = UiState.Success(songs),
+                            sections = sections,
+                        )
+                    } else page
+                }
+            }.onFailure { err ->
+                _detailStack.value = _detailStack.value.map { page ->
+                    if (page.browseId == browseId) {
+                        page.copy(songs = UiState.Error(err.message ?: text(R.string.failed)))
+                    } else page
+                }
+            }
+        }
+    }
+
     private fun openSpotifyPage(browseId: String, title: String, subtitle: String, thumbnailUrl: String?) {
         val playlistId = browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
         val cachedDescription = SpotifyLibrary.cachedPlaylists.value
@@ -8688,7 +8854,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reloadDetail(browseId: String) {
-        if (browseId.startsWith(SPOTIFY_PAGE_PREFIX) || browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) || browseId.startsWith(APPLE_MUSIC_ALBUM_PREFIX)) return
+        if (browseId.startsWith(SPOTIFY_PAGE_PREFIX) ||
+            browseId.startsWith(APPLE_MUSIC_PAGE_PREFIX) ||
+            browseId.startsWith(APPLE_MUSIC_ALBUM_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ALBUM_PAGE_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.PLAYLIST_PAGE_PREFIX) ||
+            browseId.startsWith(com.music.bitchord.data.subsonic.Subsonic.ARTIST_PAGE_PREFIX)
+        ) return
         val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
         if (localPlaylist != null || browseId.startsWith("local:") || remoteLibrary(browseId) != null) {
             reloadLocalDetail(browseId)

@@ -9,22 +9,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -33,6 +40,7 @@ import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.SmartButton
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -40,6 +48,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.melodic.MelodicSettingsPalette
 import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -174,6 +184,7 @@ fun DiscordScreen(
     onOpenDialog: (DiscordDialog) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
 ) {
     val token by AppSettings.discordToken.collectAsStateWithLifecycle()
     val username by AppSettings.discordUsername.collectAsStateWithLifecycle()
@@ -216,13 +227,48 @@ fun DiscordScreen(
         }
     }
 
+    val palette = rememberMelodicSettingsPalette()
+
     Column(
         modifier = modifier
-            .fillMaxWidth()
+            .fillMaxSize()
+            .background(palette.background)
+            .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
+            .padding(
+                start = 20.dp,
+                end = 20.dp,
+                top = 12.dp,
+                bottom = contentPadding.calculateBottomPadding() + 28.dp,
+            ),
     ) {
-        SettingsPageTitle(stringResource(R.string.discord))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.cardBg)
+                .border(1.dp, palette.border, CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = stringResource(R.string.back),
+                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.discord),
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+            ),
+            color = palette.textPrimary,
+        )
+        Spacer(Modifier.height(20.dp))
 
         DiscordAccountCard(
             connected = connected,
@@ -231,156 +277,152 @@ fun DiscordScreen(
             avatar = avatar,
             status = statusOf(status),
             icon = discordIcon,
+            palette = palette,
             onConnect = onOpenLogin,
         )
 
         if (!connected) {
-            SettingsGroup(
-                footer = stringResource(R.string.discord_sign_in_footer),
-            ) {
-                SettingsRow(
+            Spacer(Modifier.height(16.dp))
+            DiscordCardColumn(palette = palette) {
+                DiscordActionRow(
                     icon = SfIcons.Key,
                     title = stringResource(R.string.enter_token_instead),
                     subtitle = stringResource(R.string.enter_token_instead_subtitle),
+                    palette = palette,
                     onClick = { onOpenDialog(DiscordDialog.TOKEN) },
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            DiscordFooterText(stringResource(R.string.discord_sign_in_footer), palette)
         }
 
         AnimatedVisibility(visible = !infoDismissed) {
             NoticeCard(
                 text = stringResource(R.string.discord_token_warning),
+                palette = palette,
                 onDismiss = { AppSettings.setDiscordInfoDismissed(true) },
             )
         }
 
-        SettingsGroup(
-            header = stringResource(R.string.rich_presence),
-            footer = stringResource(R.string.discord_presence_footer),
-        ) {
-            SettingsRow(
+        Spacer(Modifier.height(24.dp))
+        DiscordSectionTitle(stringResource(R.string.rich_presence), palette)
+        Spacer(Modifier.height(10.dp))
+        DiscordCardColumn(palette = palette) {
+            DiscordSwitchRow(
                 icon = discordIcon,
                 title = stringResource(R.string.show_what_playing),
                 subtitle = if (connected) null else stringResource(R.string.connect_account_first),
+                checked = rpcEnabled && connected,
                 enabled = connected,
-                trailing = {
-                    IosSwitch(
-                        checked = rpcEnabled && connected,
-                        onCheckedChange = AppSettings::setDiscordRpcEnabled,
-                        enabled = connected,
-                    )
-                },
-                onClick = { AppSettings.setDiscordRpcEnabled(!rpcEnabled) },
+                palette = palette,
+                onCheckedChange = AppSettings::setDiscordRpcEnabled,
             )
-            RowDivider()
-            SettingsRow(
+            DiscordDivider(palette)
+            DiscordSwitchRow(
                 icon = SfIcons.Label,
                 title = stringResource(R.string.lead_with_song),
                 subtitle = stringResource(R.string.lead_with_song_subtitle),
+                checked = useDetails,
                 enabled = connected && rpcEnabled,
-                trailing = {
-                    IosSwitch(
-                        checked = useDetails,
-                        onCheckedChange = AppSettings::setDiscordUseDetails,
-                        enabled = connected && rpcEnabled,
-                    )
-                },
-                onClick = { AppSettings.setDiscordUseDetails(!useDetails) },
+                palette = palette,
+                onCheckedChange = AppSettings::setDiscordUseDetails,
             )
-            RowDivider()
-            SettingsRow(
+            DiscordDivider(palette)
+            DiscordSwitchRow(
                 icon = SfIcons.GraphicEq,
                 title = stringResource(R.string.discord_show_audio_quality),
                 subtitle = stringResource(R.string.discord_show_audio_quality_subtitle),
+                checked = showAudioQuality,
                 enabled = connected && rpcEnabled,
-                trailing = {
-                    IosSwitch(
-                        checked = showAudioQuality,
-                        onCheckedChange = AppSettings::setDiscordShowAudioQuality,
-                        enabled = connected && rpcEnabled,
-                    )
-                },
-                onClick = { AppSettings.setDiscordShowAudioQuality(!showAudioQuality) },
+                palette = palette,
+                onCheckedChange = AppSettings::setDiscordShowAudioQuality,
             )
-            RowDivider()
-            SettingsRow(
+            DiscordDivider(palette)
+            DiscordSwitchRow(
                 icon = SfIcons.Tune,
                 title = stringResource(R.string.customize_card),
                 subtitle = stringResource(R.string.customize_card_subtitle),
+                checked = advancedMode,
                 enabled = connected && rpcEnabled,
-                trailing = {
-                    IosSwitch(
-                        checked = advancedMode,
-                        onCheckedChange = AppSettings::setDiscordAdvancedMode,
-                        enabled = connected && rpcEnabled,
-                    )
-                },
-                onClick = { AppSettings.setDiscordAdvancedMode(!advancedMode) },
+                palette = palette,
+                onCheckedChange = AppSettings::setDiscordAdvancedMode,
             )
         }
+        Spacer(Modifier.height(8.dp))
+        DiscordFooterText(stringResource(R.string.discord_presence_footer), palette)
 
         AnimatedVisibility(visible = connected && rpcEnabled && advancedMode) {
             Column(Modifier.fillMaxWidth()) {
-                SettingsGroup(header = stringResource(R.string.presence)) {
-                    SettingsRow(
+                Spacer(Modifier.height(24.dp))
+                DiscordSectionTitle(stringResource(R.string.presence), palette)
+                Spacer(Modifier.height(10.dp))
+                DiscordCardColumn(palette = palette) {
+                    DiscordActionRow(
                         icon = SfIcons.RadioButtonChecked,
                         title = stringResource(R.string.status),
                         value = statusOf(status).localizedLabel(),
+                        palette = palette,
                         onClick = { onOpenDialog(DiscordDialog.STATUS) },
                     )
-                    RowDivider()
-                    SettingsRow(
+                    DiscordDivider(palette)
+                    DiscordActionRow(
                         icon = SfIcons.Tune,
                         title = stringResource(R.string.activity),
                         value = kindOf(activityType).localizedLabel(),
+                        palette = palette,
                         onClick = { onOpenDialog(DiscordDialog.ACTIVITY_TYPE) },
                     )
-                    RowDivider()
-                    SettingsRow(
+                    DiscordDivider(palette)
+                    DiscordActionRow(
                         icon = SfIcons.Label,
                         title = stringResource(R.string.name),
                         subtitle = activityName.ifEmpty { appName() },
+                        palette = palette,
                         onClick = { onOpenDialog(DiscordDialog.ACTIVITY_NAME) },
                     )
                 }
 
-                SettingsGroup(
-                    header = stringResource(R.string.buttons),
-                    footer = stringResource(R.string.discord_buttons_footer),
-                ) {
-                    SettingsRow(
+                Spacer(Modifier.height(24.dp))
+                DiscordSectionTitle(stringResource(R.string.buttons), palette)
+                Spacer(Modifier.height(10.dp))
+                DiscordCardColumn(palette = palette) {
+                    DiscordActionRow(
                         icon = SfIcons.SmartButton,
                         title = stringResource(R.string.first_button),
                         subtitle = button1Text.ifEmpty { DiscordRPC.DEFAULT_BUTTON_1 },
+                        palette = palette,
+                        onClick = { onOpenDialog(DiscordDialog.BUTTON_1) },
                         trailing = {
                             IosSwitch(
                                 checked = button1Visible,
                                 onCheckedChange = AppSettings::setDiscordButton1Visible,
                             )
                         },
-                        onClick = { onOpenDialog(DiscordDialog.BUTTON_1) },
                     )
-                    RowDivider()
-                    SettingsRow(
+                    DiscordDivider(palette)
+                    DiscordActionRow(
                         icon = SfIcons.SmartButton,
                         title = stringResource(R.string.second_button),
                         subtitle = button2Text.ifEmpty { DiscordRPC.DEFAULT_BUTTON_2 },
+                        palette = palette,
+                        onClick = { onOpenDialog(DiscordDialog.BUTTON_2) },
                         trailing = {
                             IosSwitch(
                                 checked = button2Visible,
                                 onCheckedChange = AppSettings::setDiscordButton2Visible,
                             )
                         },
-                        onClick = { onOpenDialog(DiscordDialog.BUTTON_2) },
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                DiscordFooterText(stringResource(R.string.discord_buttons_footer), palette)
             }
         }
 
-        SettingsGroup(
-            header = stringResource(R.string.preview),
-            footer = if (song == null) stringResource(R.string.play_to_preview) else null,
-        ) {
+        Spacer(Modifier.height(24.dp))
+        DiscordSectionTitle(stringResource(R.string.preview), palette)
+        Spacer(Modifier.height(10.dp))
+        DiscordCardColumn(palette = palette) {
             RichPresencePreview(
                 song = song,
                 positionMs = positionMs,
@@ -395,17 +437,32 @@ fun DiscordScreen(
                 button2Visible = button2Visible,
             )
         }
+        if (song == null) {
+            Spacer(Modifier.height(8.dp))
+            DiscordFooterText(stringResource(R.string.play_to_preview), palette)
+        }
 
         if (connected) {
-            SettingsGroup {
-                DestructiveRow(
-                    label = stringResource(R.string.disconnect),
-                    onClick = { AppSettings.clearDiscordAccount() },
+            Spacer(Modifier.height(22.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .clip(CircleShape)
+                    .background(palette.cardBg)
+                    .border(0.75.dp, palette.border, CircleShape)
+                    .clickable { AppSettings.clearDiscordAccount() }
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.disconnect),
+                    color = Color(0xFFF07A70),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
-
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -418,17 +475,19 @@ private fun DiscordAccountCard(
     avatar: String,
     status: DiscordPresenceStatus,
     icon: ImageVector,
+    palette: MelodicSettingsPalette,
     onConnect: () -> Unit,
 ) {
-    val cardColor = MaterialTheme.colorScheme.surfaceVariant
+    val cardColor = palette.cardBg
+    val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = GROUP_INSET)
-            .clip(GroupShape)
+            .clip(shape)
             .background(cardColor)
+            .border(0.75.dp, palette.border, shape)
             .then(if (connected) Modifier else Modifier.clickable(onClick = onConnect))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(52.dp)) {
@@ -443,15 +502,15 @@ private fun DiscordAccountCard(
                 Box(
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.outline),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF5865F2)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp),
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }
@@ -460,16 +519,14 @@ private fun DiscordAccountCard(
                     modifier = Modifier
                         .size(15.dp)
                         .align(Alignment.BottomEnd)
-                        // Discord rings the dot in the card's own colour so it
-                        // reads as punched out of the avatar rather than on it.
                         .border(2.5.dp, cardColor, CircleShape)
                         .padding(2.5.dp)
                         .clip(CircleShape)
                         .background(
                             when (status) {
-                                DiscordPresenceStatus.IDLE -> MaterialTheme.colorScheme.tertiary
-                                DiscordPresenceStatus.DND -> MaterialTheme.colorScheme.error
-                                DiscordPresenceStatus.ONLINE -> MaterialTheme.colorScheme.primary
+                                DiscordPresenceStatus.IDLE -> Color(0xFFFFB340)
+                                DiscordPresenceStatus.DND -> Color(0xFFF07A70)
+                                DiscordPresenceStatus.ONLINE -> Color(0xFF34C759)
                             },
                         ),
                 )
@@ -480,8 +537,9 @@ private fun DiscordAccountCard(
             Text(
                 text = if (connected) name.ifEmpty { stringResource(R.string.connected) }
                 else stringResource(R.string.not_connected),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = palette.textPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -492,52 +550,238 @@ private fun DiscordAccountCard(
                     connected -> stringResource(R.string.discord_account)
                     else -> stringResource(R.string.tap_to_sign_in_discord)
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (!connected) {
             Spacer(Modifier.width(8.dp))
-            Chevron()
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
 
-/** A one-off explanation with its own dismiss, shaped like a settings group. */
+/** A one-off explanation with its own dismiss, shaped like a Melodic card. */
 @Composable
-private fun NoticeCard(text: String, onDismiss: () -> Unit) {
+private fun NoticeCard(text: String, palette: MelodicSettingsPalette, onDismiss: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            // Same 26dp gap SettingsGroup leaves above itself, so this sits in
-            // the rhythm of the groups either side of it.
-            .padding(start = GROUP_INSET, end = GROUP_INSET, top = 26.dp),
+            .padding(top = 16.dp)
+            .clip(shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
     ) {
-        Column(
+        Text(
+            text = text,
+            color = palette.textSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.got_it),
+            color = palette.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(GroupShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                .align(Alignment.End)
+                .clip(CircleShape)
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun DiscordSectionTitle(text: String, palette: MelodicSettingsPalette) {
+    Text(
+        text = text,
+        color = palette.textPrimary,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 2.dp),
+    )
+}
+
+@Composable
+private fun DiscordFooterText(text: String, palette: MelodicSettingsPalette) {
+    Text(
+        text = text,
+        color = palette.textSecondary,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
+}
+
+@Composable
+private fun DiscordCardColumn(
+    palette: MelodicSettingsPalette,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, shape)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun DiscordDivider(palette: MelodicSettingsPalette) {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 2.dp),
+        thickness = 0.75.dp,
+        color = palette.border,
+    )
+}
+
+@Composable
+private fun DiscordActionRow(
+    icon: ImageVector,
+    title: String,
+    palette: MelodicSettingsPalette,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+    value: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.got_it),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(19.dp),
             )
         }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+        if (!value.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = value,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
+        } else {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscordSwitchRow(
+    icon: ImageVector,
+    title: String,
+    checked: Boolean,
+    enabled: Boolean,
+    palette: MelodicSettingsPalette,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (enabled) Modifier.clickable { onCheckedChange(!checked) } else Modifier)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary.copy(alpha = if (enabled) 1f else 0.45f),
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary.copy(alpha = if (enabled) 1f else 0.45f),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = palette.textSecondary.copy(alpha = if (enabled) 1f else 0.45f),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        IosSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+        )
     }
 }
 

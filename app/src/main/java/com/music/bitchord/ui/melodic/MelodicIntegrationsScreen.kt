@@ -2,6 +2,7 @@ package com.music.bitchord.ui.melodic
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +24,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,15 +56,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource as androidPainterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,9 +77,11 @@ import com.music.bitchord.R
 import com.music.bitchord.data.backup.BackupFrequency
 import com.music.bitchord.data.backup.DriveBackup
 import com.music.bitchord.data.model.Account
+import com.music.bitchord.data.scrobbling.ListenBrainzManager
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.RemoteFeatureFlags
 import com.music.bitchord.data.stats.Backup
+import com.music.bitchord.data.subsonic.Subsonic
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.ui.components.CleanConfirmationAlert
@@ -76,8 +94,8 @@ import org.jetbrains.compose.resources.painterResource
 private val YouTubeMusicRed = Color(0xFFFF0000)
 private val SpotifyGreen = Color(0xFF1DB954)
 private val DiscordBlurple = Color(0xFF5865F2)
-private val ListenBrainzOrange = Color(0xFFEB743B)
-private val BackupBlue = Color(0xFF2F7CF6)
+private val ServerSlateBlue = Color(0xFF334155)
+private val BackupBlue = Color(0xFF2563EB)
 
 /**
  * Hub screen for Integrations in Melodic Dark, matching Mochy Music's IntegrationsScreen
@@ -92,6 +110,7 @@ fun MelodicIntegrationsScreen(
     onOpenSpotify: () -> Unit,
     onOpenDiscord: () -> Unit,
     onOpenListenBrainz: () -> Unit,
+    onOpenServer: () -> Unit,
     onOpenBackupReplay: () -> Unit,
     onBack: () -> Unit,
     contentPadding: PaddingValues,
@@ -104,6 +123,7 @@ fun MelodicIntegrationsScreen(
     val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsStateWithLifecycle()
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
+    val subsonicServer by Subsonic.server.collectAsStateWithLifecycle()
 
     val ytName = channelName?.takeIf { it.isNotBlank() } ?: account?.name?.takeIf { it.isNotBlank() }
     val ytSubtitle = if (signedIn) {
@@ -132,6 +152,11 @@ fun MelodicIntegrationsScreen(
         listenBrainzEnabled && listenBrainzToken.isNotBlank() -> stringResource(R.string.connected)
         else -> stringResource(R.string.enter_token_to_enable)
     }
+
+    val serverSubtitle = subsonicServer?.let { s ->
+        val host = s.url.removePrefix("https://").removePrefix("http://")
+        "${stringResource(R.string.connected)} · ${s.user} ($host)"
+    } ?: stringResource(R.string.melodic_server_hub_subtitle)
 
     Column(
         modifier = modifier
@@ -174,17 +199,19 @@ fun MelodicIntegrationsScreen(
                 name = "YouTube Music",
                 description = ytSubtitle,
                 tileColor = YouTubeMusicRed,
-                icon = Icons.Rounded.PlayArrow,
+                icon = ImageVector.vectorResource(R.drawable.ic_melodic_youtube_music),
                 iconTint = Color.White,
+                iconSize = 28.dp,
                 palette = palette,
                 onClick = onOpenYouTubeMusic,
             )
             IntegrationHubCard(
                 name = stringResource(R.string.spotify),
                 description = spotifySubtitle,
-                tileColor = SpotifyGreen.copy(alpha = 0.16f),
-                iconPainter = painterResource(Res.drawable.spotify_logo),
-                iconTint = Color.Unspecified,
+                tileColor = Color.Black,
+                icon = ImageVector.vectorResource(R.drawable.ic_melodic_spotify),
+                iconTint = Color(0xFF1ED760),
+                iconSize = 28.dp,
                 palette = palette,
                 onClick = onOpenSpotify,
             )
@@ -200,17 +227,26 @@ fun MelodicIntegrationsScreen(
             IntegrationHubCard(
                 name = "ListenBrainz",
                 description = listenBrainzSubtitle,
-                tileColor = ListenBrainzOrange,
-                icon = SfIcons.Cloud,
-                iconTint = Color.White,
+                tileColor = Color.White,
+                iconPainter = androidPainterResource(R.drawable.ic_melodic_listenbrainz),
+                iconTint = Color.Unspecified,
                 palette = palette,
                 onClick = onOpenListenBrainz,
+            )
+            IntegrationHubCard(
+                name = stringResource(R.string.melodic_server_title),
+                description = serverSubtitle,
+                tileColor = ServerSlateBlue,
+                icon = Icons.Rounded.Dns,
+                iconTint = Color.White,
+                palette = palette,
+                onClick = onOpenServer,
             )
             IntegrationHubCard(
                 name = stringResource(R.string.melodic_integrations_backup_replay),
                 description = stringResource(R.string.melodic_integrations_backup_replay_desc),
                 tileColor = BackupBlue,
-                icon = SfIcons.BarChart,
+                icon = ImageVector.vectorResource(R.drawable.ic_melodic_backup_cloud),
                 iconTint = Color.White,
                 palette = palette,
                 onClick = onOpenBackupReplay,
@@ -222,15 +258,23 @@ fun MelodicIntegrationsScreen(
 /** ListenBrainz scrobbling subscreen. */
 @Composable
 fun MelodicListenBrainzScreen(
-    onOpenListenBrainzLogin: () -> Unit,
+    onOpenListenBrainzLogin: () -> Unit = {},
     onBack: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberMelodicSettingsPalette()
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsStateWithLifecycle()
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
+    val subsonicServer by Subsonic.server.collectAsStateWithLifecycle()
+    val listenBrainzUsername by AppSettings.listenBrainzUsername.collectAsStateWithLifecycle()
+    val listenBrainzNowPlaying by AppSettings.listenBrainzNowPlaying.collectAsStateWithLifecycle()
+    val listenBrainzSendLikes by AppSettings.listenBrainzSendLikes.collectAsStateWithLifecycle()
     val listenBrainzPrimaryArtistOnly by AppSettings.listenBrainzPrimaryArtistOnly.collectAsStateWithLifecycle()
+
+    var showTokenSheet by remember { mutableStateOf(false) }
 
     MelodicSubPageScaffold(
         title = "ListenBrainz",
@@ -241,30 +285,96 @@ fun MelodicListenBrainzScreen(
         modifier = modifier,
     ) {
         if (AppSettings.scrobblingAvailable) {
+            IntegrationSectionTitle(stringResource(R.string.melodic_listenbrainz_account_section), palette)
+            Spacer(Modifier.height(12.dp))
             IntegrationCardColumn(palette = palette) {
                 IntegrationSwitchRow(
                     icon = SfIcons.Cloud,
-                    title = "ListenBrainz",
-                    subtitle = if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
-                        stringResource(R.string.connected)
-                    } else {
-                        stringResource(R.string.enter_token_to_enable)
+                    title = stringResource(R.string.melodic_listenbrainz_scrobble_toggle),
+                    subtitle = when {
+                        listenBrainzToken.isBlank() -> stringResource(R.string.tap_to_connect)
+                        listenBrainzEnabled && listenBrainzUsername.isNotBlank() ->
+                            "${stringResource(R.string.connected)} · $listenBrainzUsername"
+                        listenBrainzEnabled -> stringResource(R.string.connected)
+                        else -> stringResource(R.string.enter_token_to_enable)
                     },
                     checked = listenBrainzEnabled,
                     onCheckedChange = { checked ->
                         if (checked && listenBrainzToken.isBlank()) {
-                            onOpenListenBrainzLogin()
+                            showTokenSheet = true
                         } else {
                             AppSettings.setListenBrainzEnabled(checked)
                         }
                     },
-                    onRowClick = onOpenListenBrainzLogin,
+                    onRowClick = { showTokenSheet = true },
                     palette = palette,
                 )
-                if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) {
+                if (listenBrainzToken.isNotBlank()) {
+                    IntegrationDivider(palette)
+                    IntegrationActionRow(
+                        icon = Icons.Rounded.OpenInBrowser,
+                        title = stringResource(R.string.melodic_listenbrainz_open_profile),
+                        subtitle = listenBrainzUsername.takeIf { it.isNotBlank() }?.let {
+                            "listenbrainz.org/user/$it"
+                        },
+                        palette = palette,
+                        onClick = {
+                            val existing = listenBrainzUsername.trim()
+                            if (existing.isNotBlank()) {
+                                uriHandler.openUri("https://listenbrainz.org/user/$existing/")
+                            } else {
+                                scope.launch {
+                                    val resolved = ListenBrainzManager.validateToken(listenBrainzToken)
+                                    if (!resolved.isNullOrBlank()) {
+                                        AppSettings.setListenBrainzUsername(resolved)
+                                        uriHandler.openUri("https://listenbrainz.org/user/$resolved/")
+                                    } else {
+                                        uriHandler.openUri("https://listenbrainz.org/settings/")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            if (listenBrainzToken.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                IntegrationPillButton(
+                    label = stringResource(R.string.sign_out),
+                    danger = true,
+                    palette = palette,
+                    onClick = {
+                        AppSettings.setListenBrainzToken("")
+                        AppSettings.setListenBrainzUsername("")
+                        AppSettings.setListenBrainzEnabled(false)
+                    },
+                )
+
+                Spacer(Modifier.height(24.dp))
+                IntegrationSectionTitle(stringResource(R.string.melodic_listenbrainz_while_listening), palette)
+                Spacer(Modifier.height(12.dp))
+                IntegrationCardColumn(palette = palette) {
+                    IntegrationSwitchRow(
+                        icon = Icons.Rounded.PlayArrow,
+                        title = stringResource(R.string.now_playing),
+                        subtitle = stringResource(R.string.melodic_listenbrainz_now_playing_subtitle),
+                        checked = listenBrainzNowPlaying,
+                        onCheckedChange = AppSettings::setListenBrainzNowPlaying,
+                        palette = palette,
+                    )
                     IntegrationDivider(palette)
                     IntegrationSwitchRow(
-                        icon = SfIcons.GraphicEq,
+                        icon = Icons.Rounded.FavoriteBorder,
+                        title = stringResource(R.string.melodic_listenbrainz_send_likes),
+                        subtitle = stringResource(R.string.melodic_listenbrainz_send_likes_subtitle),
+                        checked = listenBrainzSendLikes,
+                        onCheckedChange = AppSettings::setListenBrainzSendLikes,
+                        palette = palette,
+                    )
+                    IntegrationDivider(palette)
+                    IntegrationSwitchRow(
+                        icon = Icons.Rounded.GraphicEq,
                         title = stringResource(R.string.scrobble_primary_artist_only),
                         subtitle = stringResource(R.string.scrobble_primary_artist_only_subtitle),
                         checked = listenBrainzPrimaryArtistOnly,
@@ -273,8 +383,9 @@ fun MelodicListenBrainzScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            IntegrationFooterText(stringResource(R.string.scrobbling_footer), palette)
+
+            Spacer(Modifier.height(12.dp))
+            IntegrationFooterText(stringResource(R.string.melodic_listenbrainz_footer), palette)
         } else {
             IntegrationCardColumn(palette = palette) {
                 IntegrationDisabledRow(
@@ -286,6 +397,157 @@ fun MelodicListenBrainzScreen(
             }
             Spacer(Modifier.height(10.dp))
             IntegrationFooterText(stringResource(R.string.scrobbling_paused_footer), palette)
+        }
+    }
+
+    if (showTokenSheet) {
+        MelodicListenBrainzTokenSheet(
+            initialToken = listenBrainzToken,
+            palette = palette,
+            onSave = { newToken ->
+                val trimmed = newToken.trim()
+                AppSettings.setListenBrainzToken(trimmed)
+                AppSettings.setListenBrainzEnabled(trimmed.isNotBlank())
+                if (trimmed.isNotBlank()) {
+                    scope.launch {
+                        val user = ListenBrainzManager.validateToken(trimmed)
+                        AppSettings.setListenBrainzUsername(user.orEmpty())
+                    }
+                } else {
+                    AppSettings.setListenBrainzUsername("")
+                }
+                showTokenSheet = false
+            },
+            onDismiss = { showTokenSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MelodicListenBrainzTokenSheet(
+    initialToken: String,
+    palette: MelodicSettingsPalette,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var tokenInput by remember { mutableStateOf(initialToken) }
+    val fieldBg = if (palette.isLight) palette.searchBg else Color(0xFF2A2A2A)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardBg,
+        contentColor = palette.textPrimary,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.melodic_listenbrainz_token_title),
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.melodic_listenbrainz_token_subtitle),
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(fieldBg)
+                    .border(0.75.dp, palette.border, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = null,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (tokenInput.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.melodic_listenbrainz_token_hint),
+                            color = palette.textSecondary,
+                            fontSize = 15.sp,
+                        )
+                    }
+                    BasicTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                        ),
+                        cursorBrush = SolidColor(palette.textPrimary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .background(palette.rowBg)
+                        .border(0.75.dp, palette.border, CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        color = palette.textSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .background(palette.textPrimary)
+                        .clickable { onSave(tokenInput) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.save),
+                        color = palette.background,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
     }
 }
@@ -535,6 +797,7 @@ private fun IntegrationHubCard(
     onClick: () -> Unit,
     icon: ImageVector? = null,
     iconPainter: Painter? = null,
+    iconSize: Dp = 22.dp,
 ) {
     val cardShape = RoundedCornerShape(24.dp)
     val tileShape = RoundedCornerShape(10.dp)
@@ -552,23 +815,32 @@ private fun IntegrationHubCard(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(tileShape)
                 .background(tileColor),
         ) {
             if (iconPainter != null) {
-                Icon(
-                    painter = iconPainter,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp),
-                )
+                if (iconTint == Color.Unspecified) {
+                    Image(
+                        painter = iconPainter,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(24.dp),
+                    )
+                } else {
+                    Icon(
+                        painter = iconPainter,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
             } else if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(iconSize),
                 )
             }
         }
@@ -905,7 +1177,7 @@ private fun IntegrationPillButton(
     ) {
         Text(
             text = label,
-            color = palette.textPrimary,
+            color = if (danger) Color(0xFFF07A70) else palette.textPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,

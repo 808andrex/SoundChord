@@ -97,6 +97,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -313,6 +315,87 @@ internal fun FrostedFolderMenu(
                 onClick = { onSort(option) },
             )
         }
+    }
+}
+
+@Composable
+internal fun FrostedServerLibraryMenu(
+    hazeState: HazeState,
+    gridView: Boolean,
+    albumFilter: String,
+    sortOrder: Int,
+    onToggleViewType: () -> Unit,
+    onSelectAlbumFilter: (String) -> Unit,
+    onSelectSortOrder: (Int) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenServerSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss, modifier = modifier) {
+        FrostedMenuRow(
+            label = stringResource(if (gridView) R.string.switch_to_list_view else R.string.switch_to_grid_view),
+            checked = false,
+            onClick = onToggleViewType,
+            icon = if (gridView) BitChordIcons.ListView else BitChordIcons.GridView,
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 4.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.melodic_server_albums_recent),
+            checked = albumFilter == "recent",
+            onClick = { onSelectAlbumFilter("recent") },
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.melodic_server_albums_frequent),
+            checked = albumFilter == "frequent",
+            onClick = { onSelectAlbumFilter("frequent") },
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.melodic_server_albums_newest),
+            checked = albumFilter == "newest",
+            onClick = { onSelectAlbumFilter("newest") },
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 4.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.sort_default),
+            checked = sortOrder == 0,
+            onClick = { onSelectSortOrder(0) },
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.sort_title_ascending),
+            checked = sortOrder == 1,
+            onClick = { onSelectSortOrder(1) },
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.sort_title_descending),
+            checked = sortOrder == 2,
+            onClick = { onSelectSortOrder(2) },
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 4.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.retry),
+            checked = false,
+            onClick = onRefresh,
+            icon = Icons.Rounded.Refresh,
+        )
+        FrostedMenuRow(
+            label = stringResource(R.string.melodic_server_title),
+            checked = false,
+            onClick = onOpenServerSettings,
+            icon = Icons.Rounded.Settings,
+        )
     }
 }
 
@@ -863,6 +946,16 @@ internal fun BitChordChrome(
     val isMelodicGenreDetail = visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (state.route is AppRoute.MoodGenreDetail || state.selectedMoodGenre != null)
     val melodicSection = (state.route as? AppRoute.SettingsSection)?.category
+    val isLiquidGlassServerLibrary = visualConfig.visualTheme == AppVisualTheme.LIQUID_GLASS &&
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_SERVER_LIBRARY
+    var serverMenuOpen by remember { mutableStateOf(false) }
+    val serverSearchOpen by com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.searchOpen.collectAsStateWithLifecycle()
+    val serverGridView by com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.gridView.collectAsStateWithLifecycle()
+    val serverAlbumFilter by com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.albumFilter.collectAsStateWithLifecycle()
+    val serverSortOrder by com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.sortOrder.collectAsStateWithLifecycle()
+    LaunchedEffect(isLiquidGlassServerLibrary) {
+        if (!isLiquidGlassServerLibrary) serverMenuOpen = false
+    }
     val isUnifiedSettingsPage = state.route == AppRoute.Settings ||
         state.route == AppRoute.Equalizer ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.AUDIO_REPRODUCTION ||
@@ -873,7 +966,19 @@ internal fun BitChordChrome(
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_DAC_OUTPUT ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PLAYBACK ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PERSONALIZATION ||
-        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_GESTURES
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_GESTURES ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_STORAGE ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_INTEGRATIONS ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_YOUTUBE_MUSIC ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_SPOTIFY ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_LISTENBRAINZ ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_SERVER ||
+        (melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_SERVER_LIBRARY && !isLiquidGlassServerLibrary) ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_BACKUP_REPLAY ||
+        state.route == AppRoute.DriveBackup ||
+        state.route == AppRoute.DriveDevices ||
+        state.route == AppRoute.Discord ||
+        state.route == AppRoute.Spotify
     val isMelodicStandaloneSubpage = isUnifiedSettingsPage || (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
         (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || isMelodicAlbumPage || isMelodicPlaylistPage))
 
@@ -932,7 +1037,7 @@ internal fun BitChordChrome(
                 AppRoute.Equalizer -> stringResource(R.string.equalizer)
                 AppRoute.Settings -> stringResource(R.string.settings)
                 AppRoute.About -> stringResource(R.string.settings_category_about)
-                is AppRoute.SettingsSection -> stringResource(r.category.title)
+                is AppRoute.SettingsSection -> if (isLiquidGlassServerLibrary) "" else stringResource(r.category.title)
                 is AppRoute.SettingsChoice -> stringResource(r.choice.title)
                 AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
                 AppRoute.Replay -> stringResource(R.string.replay)
@@ -950,7 +1055,7 @@ internal fun BitChordChrome(
                 }
             },
             transparentBackdrop = true,
-            opaqueBackdrop = state.route == AppRoute.Settings || state.route == AppRoute.About || state.route is AppRoute.SettingsSection,
+            opaqueBackdrop = (state.route == AppRoute.Settings || state.route == AppRoute.About || state.route is AppRoute.SettingsSection) && !isLiquidGlassServerLibrary,
             artworkPageChrome = true,
             melodicBackButton = isMelodicSubpage,
             backButtonHazeState = state.hazeState,
@@ -963,6 +1068,7 @@ internal fun BitChordChrome(
             trailingTitle = if (state.detail != null && state.detailActiveShelf != null) state.detail.title else null,
             scrolled = {
                 when {
+                    isLiquidGlassServerLibrary -> false
                     state.recognitionOpen -> true
                     state.route == AppRoute.Replay -> state.replayScrolled
                     state.route != null -> true
@@ -1410,6 +1516,58 @@ internal fun BitChordChrome(
                             Icon(Icons.Rounded.History, contentDescription = stringResource(com.soundchord.features.R.string.radio_history_title), tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
+                    if (isLiquidGlassServerLibrary) {
+                        var serverActionsExpanded by remember { mutableStateOf(false) }
+                        val actionsOpen = serverActionsExpanded || serverSearchOpen
+                        DetailActionReveal(visible = actionsOpen) {
+                            IconButton(
+                                onClick = {
+                                    com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.toggleSearch()
+                                },
+                            ) {
+                                Icon(
+                                    if (serverSearchOpen) Icons.Rounded.Close else BitChordIcons.Search,
+                                    contentDescription = stringResource(R.string.melodic_server_search_hint),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        DetailActionReveal(visible = actionsOpen) {
+                            IconButton(onClick = { serverMenuOpen = true }) {
+                                Icon(
+                                    Icons.Rounded.Sort,
+                                    contentDescription = stringResource(R.string.sort_music),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        DetailActionReveal(visible = !actionsOpen) {
+                            IconButton(onClick = { serverActionsExpanded = true }) {
+                                Icon(
+                                    Icons.Rounded.MoreHoriz,
+                                    contentDescription = stringResource(R.string.more),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        DetailActionReveal(visible = actionsOpen, bounce = true) {
+                            IconButton(
+                                onClick = {
+                                    if (serverSearchOpen) {
+                                        com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.closeSearch()
+                                    }
+                                    serverActionsExpanded = false
+                                    serverMenuOpen = false
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.close),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
                     if (!isMelodicSubpage && state.route != AppRoute.Downloads && !state.recognitionOpen) {
                         TopBarDownloadButton(onClick = { actions.onPushRoute(AppRoute.Downloads) })
                     }
@@ -1525,6 +1683,37 @@ internal fun BitChordChrome(
                 onImportSpotify = actions.onShowSpotifyImport,
                 onImportAppleMusic = { AppleMusicImportController.showDialog = true },
                 onDismiss = { libraryImportMenuOpen = false },
+                modifier = Modifier.zIndex(5f),
+            )
+        }
+
+        if (serverMenuOpen && isLiquidGlassServerLibrary) {
+            FrostedServerLibraryMenu(
+                hazeState = state.hazeState,
+                gridView = serverGridView,
+                albumFilter = serverAlbumFilter,
+                sortOrder = serverSortOrder,
+                onToggleViewType = {
+                    com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.toggleGridView()
+                    serverMenuOpen = false
+                },
+                onSelectAlbumFilter = { filter ->
+                    com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.setAlbumFilter(filter)
+                    serverMenuOpen = false
+                },
+                onSelectSortOrder = { order ->
+                    com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.setSortOrder(order)
+                    serverMenuOpen = false
+                },
+                onRefresh = {
+                    com.music.bitchord.data.subsonic.SubsonicLibraryUiBridge.reload()
+                    serverMenuOpen = false
+                },
+                onOpenServerSettings = {
+                    serverMenuOpen = false
+                    actions.onPushRoute(AppRoute.SettingsSection(com.music.bitchord.ui.screens.SettingsCategory.MELODIC_SERVER))
+                },
+                onDismiss = { serverMenuOpen = false },
                 modifier = Modifier.zIndex(5f),
             )
         }

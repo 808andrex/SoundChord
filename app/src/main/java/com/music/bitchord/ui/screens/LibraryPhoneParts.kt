@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lan
@@ -50,6 +51,7 @@ fun libraryLinks(): List<LibraryLink> {
     val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val subsonicServer by com.music.bitchord.data.subsonic.Subsonic.server.collectAsStateWithLifecycle()
     fun link(title: String, subtitle: String, browseId: String, icon: ImageVector = deviceFolderIcon(browseId) ?: Icons.Rounded.Cloud) = LibraryLink(
         item = ShelfItem(
             title = title,
@@ -77,6 +79,13 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.audio_files_on_device),
             "local:all",
         ),
+        link(
+            stringResource(R.string.melodic_server_title),
+            subsonicServer?.let { "${stringResource(R.string.connected)} · ${it.user}" }
+                ?: stringResource(R.string.melodic_server_hub_subtitle),
+            SUBSONIC_BROWSE_ID,
+            Icons.Rounded.Dns,
+        ).takeIf { subsonicServer != null },
         // Opt-in from Settings → Storage: what the song cache is holding from
         // YouTube and JioSaavn. See [com.music.bitchord.playback.AudioCache.cachedSongs].
         link(
@@ -106,6 +115,7 @@ fun libraryLinks(): List<LibraryLink> {
 }
 
 const val RADIO_FAVORITES_BROWSE_ID = "soundchord:radio-favorites"
+const val SUBSONIC_BROWSE_ID = "soundchord:subsonic-server"
 
 /**
  * The phone's "On device" shelf: the playlists and albums downloaded whole —

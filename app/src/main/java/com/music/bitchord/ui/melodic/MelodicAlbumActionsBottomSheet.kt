@@ -44,6 +44,7 @@ fun MelodicAlbumActionsBottomSheet(
     artist: String,
     artworkUrl: String?,
     saved: Boolean,
+    showSavedButton: Boolean = true,
     onToggleSaved: () -> Unit,
     actions: List<MelodicFeaturedAction>,
     onDismiss: () -> Unit,
@@ -79,12 +80,14 @@ fun MelodicAlbumActionsBottomSheet(
                     Text(artist, color = Color(0xFF9E9EA4), fontSize = 13.5.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = onToggleSaved) {
-                    Icon(
-                        imageVector = if (saved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = null,
-                        tint = if (saved) MaterialTheme.colorScheme.primary else Color.White,
-                    )
+                if (showSavedButton) {
+                    IconButton(onClick = onToggleSaved) {
+                        Icon(
+                            imageVector = if (saved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (saved) MaterialTheme.colorScheme.primary else Color.White,
+                        )
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
