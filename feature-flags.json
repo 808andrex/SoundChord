@@ -4,4 +4,9 @@
     "startDate": "2026-12-15",
     "year": 2026
   }
+  "monochrome": {
+    "enabled": true,
+    "baseUrl": "https://conductor.monochrome.st",
+    "kind": "conductor"
+  }
 }
