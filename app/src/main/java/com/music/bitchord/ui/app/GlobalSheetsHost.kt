@@ -2752,98 +2752,130 @@ internal fun GlobalSheetsHost(
 
     if (state.showWebDavEditor) {
         BackHandler { actions.onDismissWebDavEditor() }
-        ServerEditorHost(
-            hazeState = state.hazeState,
-            title = stringResource(R.string.webdav),
-            description = stringResource(R.string.webdav_description),
-            fields = listOf(
-                FieldConfig(
-                    initial = AppSettings.webdavUrl.value,
-                    placeholder = stringResource(R.string.webdav_server_url_hint),
-                    keyboardType = KeyboardType.Uri,
-                ),
-                FieldConfig(
-                    initial = AppSettings.webdavUsername.value,
-                    placeholder = stringResource(R.string.username),
-                ),
-                FieldConfig(
-                    initial = AppSettings.webdavPassword.value,
-                    placeholder = stringResource(R.string.password),
-                    keyboardType = KeyboardType.Password,
-                    isPassword = true,
-                ),
+        val fields = listOf(
+            FieldConfig(
+                initial = AppSettings.webdavUrl.value,
+                placeholder = stringResource(R.string.webdav_server_url_hint),
+                keyboardType = KeyboardType.Uri,
             ),
-            canSubmit = { it[0].isNotBlank() },
-            testFailedRes = R.string.webdav_test_failed,
-            onTest = { (url, username, password) ->
-                com.music.bitchord.data.webdav.WebDavRepository.testConnection(
-                    url.trim(),
-                    username.trim(),
-                    password,
-                )
-            },
-            onSave = { (url, username, password) ->
-                AppSettings.setWebDavUrl(url.trim())
-                AppSettings.setWebDavUsername(username.trim())
-                AppSettings.setWebDavPassword(password)
-                actions.onDismissWebDavEditor()
-            },
-            onDismiss = actions.onDismissWebDavEditor,
+            FieldConfig(
+                initial = AppSettings.webdavUsername.value,
+                placeholder = stringResource(R.string.username),
+            ),
+            FieldConfig(
+                initial = AppSettings.webdavPassword.value,
+                placeholder = stringResource(R.string.password),
+                keyboardType = KeyboardType.Password,
+                isPassword = true,
+            ),
         )
+        val onTestWebDav: suspend (List<String>) -> Result<Unit> = { (url, username, password) ->
+            com.music.bitchord.data.webdav.WebDavRepository.testConnection(
+                url.trim(),
+                username.trim(),
+                password,
+            )
+        }
+        val onSaveWebDav: (List<String>) -> Unit = { (url, username, password) ->
+            AppSettings.setWebDavUrl(url.trim())
+            AppSettings.setWebDavUsername(username.trim())
+            AppSettings.setWebDavPassword(password)
+            actions.onDismissWebDavEditor()
+        }
+        if (melodicDark) {
+            com.music.bitchord.ui.melodic.MelodicServerEditorDialog(
+                title = stringResource(R.string.webdav),
+                description = stringResource(R.string.webdav_description),
+                fields = fields,
+                canSubmit = { it[0].isNotBlank() },
+                testFailedRes = R.string.webdav_test_failed,
+                onTest = onTestWebDav,
+                onSave = onSaveWebDav,
+                onDismiss = actions.onDismissWebDavEditor,
+            )
+        } else {
+            ServerEditorHost(
+                hazeState = state.hazeState,
+                title = stringResource(R.string.webdav),
+                description = stringResource(R.string.webdav_description),
+                fields = fields,
+                canSubmit = { it[0].isNotBlank() },
+                testFailedRes = R.string.webdav_test_failed,
+                onTest = onTestWebDav,
+                onSave = onSaveWebDav,
+                onDismiss = actions.onDismissWebDavEditor,
+            )
+        }
     }
 
     if (state.showSmbEditor) {
         BackHandler { actions.onDismissSmbEditor() }
-        ServerEditorHost(
-            hazeState = state.hazeState,
-            title = stringResource(R.string.smb),
-            description = stringResource(R.string.smb_description),
-            fields = listOf(
-                FieldConfig(
-                    initial = AppSettings.smbHost.value,
-                    placeholder = stringResource(R.string.smb_server_hint),
-                    keyboardType = KeyboardType.Uri,
-                ),
-                FieldConfig(
-                    initial = AppSettings.smbShare.value,
-                    placeholder = stringResource(R.string.smb_share_hint),
-                ),
-                FieldConfig(
-                    initial = AppSettings.smbBasePath.value,
-                    placeholder = stringResource(R.string.smb_folder_hint),
-                ),
-                FieldConfig(
-                    initial = AppSettings.smbUsername.value,
-                    placeholder = stringResource(R.string.username),
-                ),
-                FieldConfig(
-                    initial = AppSettings.smbPassword.value,
-                    placeholder = stringResource(R.string.password),
-                    keyboardType = KeyboardType.Password,
-                    isPassword = true,
-                ),
+        val fields = listOf(
+            FieldConfig(
+                initial = AppSettings.smbHost.value,
+                placeholder = stringResource(R.string.smb_server_hint),
+                keyboardType = KeyboardType.Uri,
             ),
-            canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
-            testFailedRes = R.string.smb_test_failed,
-            onTest = { (host, share, folder, username, password) ->
-                com.music.bitchord.data.smb.SmbRepository.testConnection(
-                    host.trim(),
-                    share.trim(),
-                    folder.trim(),
-                    username.trim(),
-                    password,
-                )
-            },
-            onSave = { (host, share, folder, username, password) ->
-                AppSettings.setSmbHost(host.trim())
-                AppSettings.setSmbShare(share.trim())
-                AppSettings.setSmbBasePath(folder.trim())
-                AppSettings.setSmbUsername(username.trim())
-                AppSettings.setSmbPassword(password)
-                actions.onDismissSmbEditor()
-            },
-            onDismiss = actions.onDismissSmbEditor,
+            FieldConfig(
+                initial = AppSettings.smbShare.value,
+                placeholder = stringResource(R.string.smb_share_hint),
+            ),
+            FieldConfig(
+                initial = AppSettings.smbBasePath.value,
+                placeholder = stringResource(R.string.smb_folder_hint),
+            ),
+            FieldConfig(
+                initial = AppSettings.smbUsername.value,
+                placeholder = stringResource(R.string.username),
+            ),
+            FieldConfig(
+                initial = AppSettings.smbPassword.value,
+                placeholder = stringResource(R.string.password),
+                keyboardType = KeyboardType.Password,
+                isPassword = true,
+            ),
         )
+        val onTestSmb: suspend (List<String>) -> Result<Unit> = { (host, share, folder, username, password) ->
+            com.music.bitchord.data.smb.SmbRepository.testConnection(
+                host.trim(),
+                share.trim(),
+                folder.trim(),
+                username.trim(),
+                password,
+            )
+        }
+        val onSaveSmb: (List<String>) -> Unit = { (host, share, folder, username, password) ->
+            AppSettings.setSmbHost(host.trim())
+            AppSettings.setSmbShare(share.trim())
+            AppSettings.setSmbBasePath(folder.trim())
+            AppSettings.setSmbUsername(username.trim())
+            AppSettings.setSmbPassword(password)
+            actions.onDismissSmbEditor()
+        }
+        if (melodicDark) {
+            com.music.bitchord.ui.melodic.MelodicServerEditorDialog(
+                title = stringResource(R.string.smb),
+                description = stringResource(R.string.smb_description),
+                fields = fields,
+                canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
+                testFailedRes = R.string.smb_test_failed,
+                onTest = onTestSmb,
+                onSave = onSaveSmb,
+                onDismiss = actions.onDismissSmbEditor,
+            )
+        } else {
+            ServerEditorHost(
+                hazeState = state.hazeState,
+                title = stringResource(R.string.smb),
+                description = stringResource(R.string.smb_description),
+                fields = fields,
+                canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
+                testFailedRes = R.string.smb_test_failed,
+                onTest = onTestSmb,
+                onSave = onSaveSmb,
+                onDismiss = actions.onDismissSmbEditor,
+            )
+        }
     }
 
     val uploadConflict: com.music.bitchord.data.webdav.WebDavUploads.ConflictRequest? by com.music.bitchord.data.webdav.WebDavUploads.conflict.collectAsStateWithLifecycle()
@@ -2934,60 +2966,110 @@ internal fun GlobalSheetsHost(
     }
 
     state.editingSource?.let { config ->
-        SourceEditorAlert(
-            hazeState = state.hazeState,
-            config = config,
-            onDismiss = actions.onDismissEditingSource,
-            onSaved = actions.onDismissEditingSource,
-            onDelete = {
-                SourceRegistry.remove(config.id)
-                actions.onDismissEditingSource()
-            },
-            scope = scope,
-        )
+        if (melodicDark) {
+            com.music.bitchord.ui.melodic.MelodicSourceEditorDialog(
+                config = config,
+                onDismiss = actions.onDismissEditingSource,
+                onSaved = actions.onDismissEditingSource,
+                onDelete = {
+                    SourceRegistry.remove(config.id)
+                    actions.onDismissEditingSource()
+                },
+                scope = scope,
+            )
+        } else {
+            SourceEditorAlert(
+                hazeState = state.hazeState,
+                config = config,
+                onDismiss = actions.onDismissEditingSource,
+                onSaved = actions.onDismissEditingSource,
+                onDelete = {
+                    SourceRegistry.remove(config.id)
+                    actions.onDismissEditingSource()
+                },
+                scope = scope,
+            )
+        }
     }
 
     state.choosingSourceQuality?.let { config ->
-        ChoiceAlert(
-            hazeState = state.hazeState,
-            title = stringResource(R.string.audio_quality),
-            message = null,
-            options = config.qualityOptions,
-            selected = config.activeQuality,
-            label = { it?.label.orEmpty() },
-            onSelect = { option ->
-                SourceRegistry.config(config.id)?.let {
-                    SourceRegistry.update(it.copy(pickedQuality = option?.value))
-                }
-                actions.onDismissChoosingSourceQuality()
-            },
-            onDismiss = actions.onDismissChoosingSourceQuality,
-        )
+        if (melodicDark) {
+            com.music.bitchord.ui.melodic.MelodicAddonQualitySheet(
+                config = config,
+                onSelect = { option ->
+                    SourceRegistry.config(config.id)?.let {
+                        SourceRegistry.update(it.copy(pickedQuality = option.value))
+                    }
+                    actions.onDismissChoosingSourceQuality()
+                },
+                onOpenSettings = null,
+                onDismiss = actions.onDismissChoosingSourceQuality,
+            )
+        } else {
+            ChoiceAlert(
+                hazeState = state.hazeState,
+                title = stringResource(R.string.audio_quality),
+                message = null,
+                options = config.qualityOptions,
+                selected = config.activeQuality,
+                label = { it?.label.orEmpty() },
+                onSelect = { option ->
+                    SourceRegistry.config(config.id)?.let {
+                        SourceRegistry.update(it.copy(pickedQuality = option?.value))
+                    }
+                    actions.onDismissChoosingSourceQuality()
+                },
+                onDismiss = actions.onDismissChoosingSourceQuality,
+            )
+        }
     }
 
     state.explainingOutdatedAddon?.let { config ->
-        InfoAlert(
-            hazeState = state.hazeState,
-            title = config.displayName,
-            description = stringResource(R.string.source_needs_update),
-            onDismiss = actions.onDismissExplainingOutdatedAddon,
-        )
+        if (melodicDark) {
+            com.music.bitchord.ui.melodic.MelodicInfoDialog(
+                title = config.displayName,
+                description = stringResource(R.string.source_needs_update),
+                onDismiss = actions.onDismissExplainingOutdatedAddon,
+            )
+        } else {
+            InfoAlert(
+                hazeState = state.hazeState,
+                title = config.displayName,
+                description = stringResource(R.string.source_needs_update),
+                onDismiss = actions.onDismissExplainingOutdatedAddon,
+            )
+        }
     }
 
     if (state.confirmJioSaavn) {
-        ConfirmationAlert(
-            hazeState = state.hazeState,
-            title = stringResource(R.string.enable_jiosaavn),
-            description = stringResource(R.string.jiosaavn_mismatch_warning),
-            confirmLabel = stringResource(R.string.enable_anyway),
-            onConfirm = {
-                SourceRegistry.configs.value
-                    .firstOrNull { it.kind == SourceKind.JIOSAAVN }
-                    ?.let { SourceRegistry.setEnabled(it.id, true) }
-                actions.onDismissConfirmJioSaavn()
-            },
-            onDismiss = actions.onDismissConfirmJioSaavn,
-        )
+        if (melodicDark) {
+            com.music.bitchord.ui.melodic.MelodicConfirmationDialog(
+                title = stringResource(R.string.enable_jiosaavn),
+                description = stringResource(R.string.jiosaavn_mismatch_warning),
+                confirmLabel = stringResource(R.string.enable_anyway),
+                onConfirm = {
+                    SourceRegistry.configs.value
+                        .firstOrNull { it.kind == SourceKind.JIOSAAVN }
+                        ?.let { SourceRegistry.setEnabled(it.id, true) }
+                    actions.onDismissConfirmJioSaavn()
+                },
+                onDismiss = actions.onDismissConfirmJioSaavn,
+            )
+        } else {
+            ConfirmationAlert(
+                hazeState = state.hazeState,
+                title = stringResource(R.string.enable_jiosaavn),
+                description = stringResource(R.string.jiosaavn_mismatch_warning),
+                confirmLabel = stringResource(R.string.enable_anyway),
+                onConfirm = {
+                    SourceRegistry.configs.value
+                        .firstOrNull { it.kind == SourceKind.JIOSAAVN }
+                        ?.let { SourceRegistry.setEnabled(it.id, true) }
+                    actions.onDismissConfirmJioSaavn()
+                },
+                onDismiss = actions.onDismissConfirmJioSaavn,
+            )
+        }
     }
 
     state.confirmBitPerfect?.let { mode ->

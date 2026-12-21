@@ -227,6 +227,9 @@ class AddonSource(
     suspend fun manifestName(): String? =
         if (shutOut("its name")) null else client.manifest().getOrNull()?.displayName?.ifBlank { null }
 
+    suspend fun manifestIconUrl(): String? =
+        if (shutOut("its icon")) null else client.manifest().getOrNull()?.resolvedIconUrl(config.baseUrl)
+
     // ── Search ────────────────────────────────────────────────────────────
 
     /**

@@ -80,12 +80,26 @@ data class AddonManifest(
      * later. Read through [requiresBitChordAuth].
      */
     @SerialName("bitchordAuth") val bitchordAuth: JsonElement? = null,
+    @SerialName("logo") val logo: String? = null,
+    @SerialName("icon") val icon: String? = null,
 ) {
     val requiresBitChordAuth: Boolean get() = bitchordAuth.asFlag() ?: false
 
     val downloadsAllowed: Boolean get() = allowDownloads.asFlag() ?: true
 
     val requiresLosslessOutput: Boolean get() = checkValidLossless.asFlag() ?: false
+
+    fun resolvedIconUrl(baseUrl: String): String? {
+        val raw = icon?.trim()?.takeIf { it.isNotEmpty() }
+            ?: logo?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+            return raw
+        }
+        val base = baseUrl.trimEnd('/')
+        if (base.isEmpty()) return null
+        return if (raw.startsWith('/')) "$base$raw" else "$base/$raw"
+    }
 
     /**
      * The renditions the listener can choose between, from a declared `quality`

@@ -994,43 +994,56 @@ fun DiscordDialogHost(
     val rejectedToken = stringResource(R.string.discord_token_rejected)
     when (which) {
         DiscordDialog.TOKEN -> {
+            val isMelodicDark = com.music.bitchord.ui.theme.LocalSoundChordVisualConfig.current.isMelodicDark
             val scope = rememberCoroutineScope()
             var input by remember { mutableStateOf("") }
             var error by remember { mutableStateOf<String?>(null) }
             var checking by remember { mutableStateOf(false) }
-            DiscordTokenAlert(
-                hazeState = hazeState,
-                tokenInput = input,
-                onTokenInputChange = { input = it },
-                error = error,
-                loading = checking,
-                // Verified before it is saved, because a token that doesn't work
-                // fails silently later: the presence simply never appears, with
-                // nothing on this screen to say why.
-                onSave = {
-                    checking = true
-                    error = null
-                    scope.launch {
-                        val trimmed = input.trim()
-                        val info = withContext(Dispatchers.IO) {
-                            KizzyRPC.getUserInfo(
-                                trimmed,
-                                SuperProperties.userAgent,
-                                SuperProperties.superPropertiesBase64,
-                            )
-                        }
-                        info.onSuccess {
-                            AppSettings.setDiscordAccount(it.username, it.name, it.avatar)
-                            AppSettings.setDiscordToken(trimmed)
-                            onDismiss()
-                        }.onFailure {
-                            error = rejectedToken
-                            checking = false
-                        }
+            val saveToken: () -> Unit = {
+                checking = true
+                error = null
+                scope.launch {
+                    val trimmed = input.trim()
+                    val info = withContext(Dispatchers.IO) {
+                        KizzyRPC.getUserInfo(
+                            trimmed,
+                            SuperProperties.userAgent,
+                            SuperProperties.superPropertiesBase64,
+                        )
                     }
-                },
-                onDismiss = onDismiss,
-            )
+                    info.onSuccess {
+                        AppSettings.setDiscordAccount(it.username, it.name, it.avatar)
+                        AppSettings.setDiscordToken(trimmed)
+                        onDismiss()
+                    }.onFailure {
+                        error = rejectedToken
+                        checking = false
+                    }
+                }
+            }
+            if (isMelodicDark) {
+                com.music.bitchord.ui.melodic.MelodicDiscordTokenSheet(
+                    tokenInput = input,
+                    onTokenInputChange = { input = it },
+                    error = error,
+                    loading = checking,
+                    onSave = saveToken,
+                    onDismiss = onDismiss,
+                )
+            } else {
+                DiscordTokenAlert(
+                    hazeState = hazeState,
+                    tokenInput = input,
+                    onTokenInputChange = { input = it },
+                    error = error,
+                    loading = checking,
+                    // Verified before it is saved, because a token that doesn't work
+                    // fails silently later: the presence simply never appears, with
+                    // nothing on this screen to say why.
+                    onSave = saveToken,
+                    onDismiss = onDismiss,
+                )
+            }
         }
 
         DiscordDialog.STATUS -> {

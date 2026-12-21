@@ -7,6 +7,7 @@ import android.util.Log
 import com.music.bitchord.auth.EncryptedPrefs
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.RemoteFeatureFlags
 import com.music.bitchord.data.settings.permits
 import com.music.bitchord.data.sources.addon.AddonAuth
 import com.music.bitchord.data.sources.addon.AddonClient
@@ -70,6 +71,8 @@ data class SourceConfig(
      * the manifest is next read.
      */
     val bitchordAuth: Boolean? = null,
+    /** Optional addon icon/logo URL resolved from the manifest's `icon` or `logo`. */
+    val iconUrl: String? = null,
 ) {
     /** The entry of [qualityOptions] in force: the pick while the addon still lists it, else its first. */
     val activeQuality: AddonQualityOption?
@@ -329,7 +332,11 @@ object SourceRegistry {
 
     /** The common eligibility gate used by playback and download source walks. */
     internal fun enabledConfigs(configs: List<SourceConfig>): List<SourceConfig> =
-        configs.filter { it.enabled && it.isComplete }
+        configs.filter {
+            it.enabled &&
+                it.isComplete &&
+                (it.kind != SourceKind.MONOCHROME || RemoteFeatureFlags.monochromeConfig.value.enabled)
+        }
 
     /**
      * [active], minus the sources the ceiling on the connection in hand does
@@ -510,6 +517,7 @@ object SourceRegistry {
                     checkValidLossless = detected.manifest.requiresLosslessOutput,
                     qualityOptions = detected.manifest.qualityOptions,
                     bitchordAuth = detected.manifest.requiresBitChordAuth,
+                    iconUrl = detected.manifest.resolvedIconUrl(detected.baseUrl),
                     // The address may now name a different addon, whose list
                     // this pick was never on.
                     pickedQuality = existing?.pickedQuality?.takeIf { picked ->
@@ -586,6 +594,7 @@ object SourceRegistry {
         // Same protocol, same implementation — the kinds differ only in rank.
         SourceKind.CUSTOM_MODULE -> ModuleSource(config)
         SourceKind.MODULE -> ModuleSource(config)
+        SourceKind.MONOCHROME -> MonochromeSource(config)
         SourceKind.JIOSAAVN -> JioSaavnSource(config)
         SourceKind.YOUTUBE -> YouTubeSource(config)
     }
@@ -631,7 +640,7 @@ object SourceRegistry {
             .build()
             .toString()
 
-    private val BUILT_IN_KINDS = listOf(SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
+    private val BUILT_IN_KINDS = listOf(SourceKind.MONOCHROME, SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
 
     private const val KEY_SOURCES = "sources"
     /** One-shot migration: existing users must explicitly opt in again. */

@@ -229,7 +229,9 @@ fun SourcesScreen(
             // under a second heading would break the one thing this screen is
             // for.
             val addons = configs.filter { it.kind.isUserAdded }
+            val monochromeEnabled = com.music.bitchord.data.settings.RemoteFeatureFlags.monochromeConfig.collectAsStateWithLifecycle().value.enabled
             val fixed = configs.filterNot { it.kind.isUserAdded }
+                .filter { it.kind != SourceKind.MONOCHROME || monochromeEnabled }
                 .sortedBy { it.kind.rank }
 
             val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?) -> Unit =
@@ -817,6 +819,7 @@ private fun SourceRow(
                 SourceKind.ADDON -> SfIcons.Extension
                 SourceKind.CUSTOM_MODULE -> SfIcons.Extension
                 SourceKind.MODULE -> SfIcons.Extension
+                SourceKind.MONOCHROME -> SfIcons.GraphicEq
                 SourceKind.JIOSAAVN -> SfIcons.GraphicEq // or some other icon
                 SourceKind.YOUTUBE -> SfIcons.PlayCircle
             },

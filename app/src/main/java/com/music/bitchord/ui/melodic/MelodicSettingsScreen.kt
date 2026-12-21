@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -93,6 +94,7 @@ fun MelodicSettingsScreen(
     onSearchQueryChange: (String) -> Unit,
     onAvatarClick: () -> Unit,
     onOpenSoundEngine: () -> Unit,
+    onOpenAudioQuality: () -> Unit,
     onOpenPlayback: () -> Unit,
     onOpenPersonalization: () -> Unit,
     onOpenStorage: () -> Unit,
@@ -132,6 +134,26 @@ fun MelodicSettingsScreen(
             stringResource(R.string.automix),
             stringResource(R.string.dolby_atmos),
             stringResource(R.string.bit_perfect_output),
+        ).any { it.contains(needle, ignoreCase = true) }
+        val audioQualityTitle = stringResource(R.string.audio_quality)
+        val audioQualityMatches = needle.isEmpty() || listOf(
+            audioQualityTitle,
+            stringResource(R.string.melodic_audio_quality_streaming_options),
+            stringResource(R.string.on_wifi),
+            stringResource(R.string.on_mobile_data),
+            stringResource(R.string.direct_source_stream),
+            stringResource(R.string.upgrade_length_slack),
+            stringResource(R.string.source),
+            "lossless",
+            "wi-fi",
+            "wifi",
+            "datos móviles",
+            "mobile data",
+            "jiosaavn",
+            "webdav",
+            "smb",
+            "addon",
+            "complemento",
         ).any { it.contains(needle, ignoreCase = true) }
         val playbackTitle = stringResource(R.string.playback)
         val playbackMatches = needle.isEmpty() || listOf(
@@ -288,6 +310,15 @@ fun MelodicSettingsScreen(
                     icon = Icons.Rounded.BarChart,
                     title = soundEngineTitle,
                     onClick = onOpenSoundEngine,
+                )
+                hasPreviousCard = true
+            }
+            if (audioQualityMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = audioQualityTitle,
+                    onClick = onOpenAudioQuality,
                 )
                 hasPreviousCard = true
             }

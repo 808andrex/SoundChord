@@ -2165,6 +2165,12 @@ internal fun AppNavigationHost(
                     onEditSignatureApi = actions.onEditingSignatureApi,
                     onConfirmBitPerfect = actions.onConfirmBitPerfect,
                     onConfirmFixedVolume = actions.onConfirmFixedVolume,
+                    onEditSource = actions.onEditSource,
+                    onChooseSourceQuality = actions.onChooseSourceQuality,
+                    onExplainOutdatedAddon = actions.onExplainOutdatedAddon,
+                    onEditWebDav = actions.onShowWebDavEditor,
+                    onEditSmb = actions.onShowSmbEditor,
+                    onConfirmJioSaavn = actions.onConfirmJioSaavn,
                     contentPadding = states.listPadding,
                     channelName = states.selectedChannelName,
                     onSwitchChannel = {

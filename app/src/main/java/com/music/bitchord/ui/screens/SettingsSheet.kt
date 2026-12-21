@@ -262,6 +262,12 @@ fun SettingsScreen(
     onOpenServerAlbum: ((com.music.bitchord.data.subsonic.Subsonic.Album) -> Unit)? = null,
     onOpenServerPlaylist: ((com.music.bitchord.data.subsonic.Subsonic.Playlist) -> Unit)? = null,
     onOpenServerArtist: ((com.music.bitchord.data.subsonic.Subsonic.Artist) -> Unit)? = null,
+    onEditSource: (com.music.bitchord.data.sources.SourceConfig) -> Unit = {},
+    onChooseSourceQuality: (com.music.bitchord.data.sources.SourceConfig) -> Unit = {},
+    onExplainOutdatedAddon: (com.music.bitchord.data.sources.SourceConfig) -> Unit = {},
+    onEditWebDav: () -> Unit = {},
+    onEditSmb: () -> Unit = {},
+    onConfirmJioSaavn: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -544,6 +550,7 @@ fun SettingsScreen(
                 onAccountScrobbling()
             },
             onOpenSoundEngine = { onOpenSection(SettingsCategory.AUDIO_REPRODUCTION) },
+            onOpenAudioQuality = { onOpenSection(SettingsCategory.MELODIC_AUDIO_QUALITY) },
             onOpenPlayback = { onOpenSection(SettingsCategory.MELODIC_PLAYBACK) },
             onOpenPersonalization = { onOpenSection(SettingsCategory.MELODIC_PERSONALIZATION) },
             onOpenStorage = { onOpenSection(SettingsCategory.MELODIC_STORAGE) },
@@ -616,6 +623,22 @@ fun SettingsScreen(
         return
     }
 
+    if (section == SettingsCategory.MELODIC_AUDIO_QUALITY) {
+        com.music.bitchord.ui.melodic.MelodicAudioQualityScreen(
+            onBack = onBack,
+            onOpenChoice = onOpenChoice,
+            onEditSource = onEditSource,
+            onChooseSourceQuality = onChooseSourceQuality,
+            onExplainOutdatedAddon = onExplainOutdatedAddon,
+            onEditWebDav = onEditWebDav,
+            onEditSmb = onEditSmb,
+            onConfirmJioSaavn = onConfirmJioSaavn,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
     if (section == SettingsCategory.MELODIC_PLAYBACK) {
         com.music.bitchord.ui.melodic.MelodicPlaybackScreen(
             onBack = onBack,
@@ -649,6 +672,9 @@ fun SettingsScreen(
             onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
+            onEditSource = onEditSource,
+            onExplainOutdatedAddon = onExplainOutdatedAddon,
+            onConfirmJioSaavn = onConfirmJioSaavn,
         )
         return
     }
@@ -4203,6 +4229,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MELODIC_MIXER(R.string.mixer_card_title),
     MELODIC_TRANSITION(R.string.melodic_sound_engine_transition),
     MELODIC_DAC_OUTPUT(R.string.melodic_sound_engine_dac),
+    MELODIC_AUDIO_QUALITY(R.string.audio_quality),
     MELODIC_PLAYBACK(R.string.playback),
     MELODIC_PERSONALIZATION(R.string.melodic_settings_personalization),
     MELODIC_GESTURES(R.string.melodic_gestures_title),
@@ -4241,6 +4268,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MELODIC_MIXER -> SfIcons.Tune
             MELODIC_TRANSITION -> SfIcons.Waves
             MELODIC_DAC_OUTPUT -> SfIcons.Usb
+            MELODIC_AUDIO_QUALITY -> SfIcons.GraphicEq
             MELODIC_PLAYBACK -> SfIcons.PlayCircle
             MELODIC_PERSONALIZATION -> SfIcons.Appearance
             MELODIC_GESTURES -> SfIcons.Appearance

@@ -42,6 +42,7 @@ object RemoteFeatureFlags {
     @Serializable
     private data class FlagsPayload(
         val replay26: Replay26Flag? = null,
+        val monochrome: MonochromeFlag? = null,
     )
 
     @Serializable
@@ -51,14 +52,30 @@ object RemoteFeatureFlags {
         val year: Int = DEFAULT_REPLAY26_YEAR,
     )
 
+    @Serializable
+    private data class MonochromeFlag(
+        val enabled: Boolean = false,
+        val baseUrl: String = DEFAULT_MONOCHROME_BASE_URL,
+        val kind: String = DEFAULT_MONOCHROME_KIND,
+    )
+
     data class Replay26Config(
         val enabled: Boolean = false,
         val startDate: String = DEFAULT_REPLAY26_START_DATE,
         val year: Int = DEFAULT_REPLAY26_YEAR,
     )
 
+    data class MonochromeRemoteConfig(
+        val enabled: Boolean = false,
+        val baseUrl: String = DEFAULT_MONOCHROME_BASE_URL,
+        val kind: String = DEFAULT_MONOCHROME_KIND,
+    )
+
     private val _replay26Config = MutableStateFlow(Replay26Config())
     val replay26Config: StateFlow<Replay26Config> = _replay26Config.asStateFlow()
+
+    private val _monochromeConfig = MutableStateFlow(MonochromeRemoteConfig())
+    val monochromeConfig: StateFlow<MonochromeRemoteConfig> = _monochromeConfig.asStateFlow()
 
     private val _isReplay26RemotelyEnabled = MutableStateFlow(false)
 
@@ -92,6 +109,11 @@ object RemoteFeatureFlags {
             year = AppSettings.remoteReplay26Year.value,
         )
         _replay26ActivatedAtMs.value = AppSettings.remoteReplay26ActivatedAtMs.value
+        _monochromeConfig.value = MonochromeRemoteConfig(
+            enabled = AppSettings.remoteMonochromeEnabled.value,
+            baseUrl = AppSettings.remoteMonochromeBaseUrl.value,
+            kind = AppSettings.remoteMonochromeKind.value,
+        )
         recompute()
     }
 
@@ -144,19 +166,36 @@ object RemoteFeatureFlags {
             } ?: return@withContext
 
             val payload = json.decodeFromString(FlagsPayload.serializer(), body)
-            val flag = payload.replay26 ?: return@withContext
-            val cleanDate = flag.startDate.trim()
-            val cleanYear = flag.year.takeIf { it in 2020..2100 } ?: DEFAULT_REPLAY26_YEAR
+            payload.replay26?.let { flag ->
+                val cleanDate = flag.startDate.trim()
+                val cleanYear = flag.year.takeIf { it in 2020..2100 } ?: DEFAULT_REPLAY26_YEAR
 
-            AppSettings.setRemoteReplay26Flags(
-                enabled = flag.enabled,
-                startDate = cleanDate,
-                year = cleanYear,
+                AppSettings.setRemoteReplay26Flags(
+                    enabled = flag.enabled,
+                    startDate = cleanDate,
+                    year = cleanYear,
+                )
+                _replay26Config.value = Replay26Config(
+                    enabled = flag.enabled,
+                    startDate = cleanDate,
+                    year = cleanYear,
+                )
+            }
+            val mono = payload.monochrome
+            val monoEnabled = mono?.enabled ?: false
+            val monoUrl = mono?.baseUrl?.trim()?.trimEnd('/')?.ifBlank { DEFAULT_MONOCHROME_BASE_URL }
+                ?: DEFAULT_MONOCHROME_BASE_URL
+            val monoKind = mono?.kind?.trim()?.lowercase()?.ifBlank { DEFAULT_MONOCHROME_KIND }
+                ?: DEFAULT_MONOCHROME_KIND
+            AppSettings.setRemoteMonochromeFlags(
+                enabled = monoEnabled,
+                baseUrl = monoUrl,
+                kind = monoKind,
             )
-            _replay26Config.value = Replay26Config(
-                enabled = flag.enabled,
-                startDate = cleanDate,
-                year = cleanYear,
+            _monochromeConfig.value = MonochromeRemoteConfig(
+                enabled = monoEnabled,
+                baseUrl = monoUrl,
+                kind = monoKind,
             )
             lastSyncedAt.set(now)
             recompute()
@@ -176,4 +215,6 @@ object RemoteFeatureFlags {
 
     const val DEFAULT_REPLAY26_START_DATE = "2026-12-15"
     const val DEFAULT_REPLAY26_YEAR = 2026
+    const val DEFAULT_MONOCHROME_BASE_URL = "https://conductor.monochrome.st"
+    const val DEFAULT_MONOCHROME_KIND = "conductor"
 }

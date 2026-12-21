@@ -2404,4 +2404,17 @@
     <string name="melodic_server_songs_section">Songs</string>
     <string name="melodic_server_empty">Nothing here yet</string>
     <string name="melodic_server_tracks_count">%1$d tracks</string>
+    <string name="melodic_audio_quality_streaming_options">Streaming options</string>
+    <string name="melodic_audio_quality_streaming_order">Streaming order</string>
+    <string name="melodic_audio_quality_streaming_order_sub">Long-press and drag your add-ons to reorder</string>
+    <string name="melodic_audio_quality_edit">Edit</string>
+    <string name="melodic_audio_quality_connect">Connect</string>
+    <string name="melodic_audio_quality_test_connection">Test connection</string>
+    <string name="melodic_audio_quality_streaming_subtitle">Streaming quality</string>
+    <string name="melodic_audio_quality_addon_settings">%1$s settings</string>
+    <string name="melodic_audio_quality_auto">Automatic</string>
+    <string name="melodic_storage_download_order">Download order</string>
+    <string name="melodic_storage_download_order_sub">Order when unavailable · long-press add-ons to reorder</string>
+    <string name="melodic_monochrome_mirror_description">Optional custom Monochrome server or mirror URL. Leave empty to use the default remote server.</string>
+    <string name="melodic_monochrome_mirror_hint">https://conductor.monochrome.st (optional)</string>
 </resources>

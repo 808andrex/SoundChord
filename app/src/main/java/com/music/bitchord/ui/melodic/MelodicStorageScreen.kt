@@ -95,9 +95,15 @@ import coil3.SingletonImageLoader
 import com.music.bitchord.R
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.DownloadQuality
+import com.music.bitchord.data.settings.RemoteFeatureFlags
+import com.music.bitchord.data.sources.SourceConfig
+import com.music.bitchord.data.sources.SourceKind
+import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.playback.AudioCache
+import com.music.bitchord.playback.audio.LosslessOutput
 import com.music.bitchord.ui.components.CleanConfirmationAlert
 import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.icons.SfIcons
@@ -148,6 +154,9 @@ fun MelodicStorageScreen(
     onBack: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onEditSource: (SourceConfig) -> Unit = {},
+    onExplainOutdatedAddon: (SourceConfig) -> Unit = {},
+    onConfirmJioSaavn: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -168,6 +177,51 @@ fun MelodicStorageScreen(
 
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
+    val configs by SourceRegistry.configs.collectAsStateWithLifecycle()
+    val losslessOutput by LosslessOutput.state.collectAsStateWithLifecycle()
+    val monochromeConfig by RemoteFeatureFlags.monochromeConfig.collectAsStateWithLifecycle()
+    val addons = remember(configs) { configs.filter { it.kind.isUserAdded } }
+    val fixed = remember(configs, monochromeConfig.enabled) {
+        configs.filterNot { it.kind.isUserAdded }
+            .filter { it.kind != SourceKind.MONOCHROME || monochromeConfig.enabled }
+            .sortedBy { it.kind.rank }
+    }
+    var addonQualitySheetConfig by remember { mutableStateOf<SourceConfig?>(null) }
+    var showMonochromeMirrorSheet by remember { mutableStateOf(false) }
+    val monochromeCustomUrl by AppSettings.monochromeCustomUrl.collectAsStateWithLifecycle()
+
+    if (showMonochromeMirrorSheet) {
+        MelodicMonochromeMirrorSheet(
+            initialUrl = monochromeCustomUrl,
+            onSave = { url ->
+                AppSettings.setMonochromeCustomUrl(url)
+                showMonochromeMirrorSheet = false
+            },
+            onDismiss = { showMonochromeMirrorSheet = false },
+        )
+    }
+
+    addonQualitySheetConfig?.let { sheetConfig ->
+        val liveConfig = configs.firstOrNull { it.id == sheetConfig.id } ?: sheetConfig
+        MelodicAddonQualitySheet(
+            config = liveConfig,
+            onSelect = { option ->
+                SourceRegistry.config(liveConfig.id)?.let {
+                    SourceRegistry.update(it.copy(pickedQuality = option.value))
+                }
+                addonQualitySheetConfig = null
+            },
+            onOpenSettings = {
+                addonQualitySheetConfig = null
+                if (liveConfig.kind == SourceKind.MONOCHROME) {
+                    showMonochromeMirrorSheet = true
+                } else {
+                    onEditSource(liveConfig)
+                }
+            },
+            onDismiss = { addonQualitySheetConfig = null },
+        )
+    }
 
     var refreshTick by remember { mutableIntStateOf(0) }
     var busyClearing by remember { mutableStateOf(false) }
@@ -453,6 +507,33 @@ fun MelodicStorageScreen(
                 palette = palette,
             )
         }
+
+        Spacer(Modifier.height(22.dp))
+
+        MelodicSourceOrderSection(
+            addons = addons,
+            fixed = fixed,
+            health = emptyMap(),
+            ceiling = AudioQuality.LOSSLESS,
+            losslessOutput = losslessOutput,
+            palette = palette,
+            title = stringResource(R.string.melodic_storage_download_order),
+            subtitle = stringResource(R.string.melodic_storage_download_order_sub),
+            isDownloadOrder = true,
+            downloadQuality = downloadQuality,
+            onAddAddon = { onEditSource(SourceConfig(kind = SourceKind.ADDON)) },
+            onReorderAddons = { reordered -> SourceRegistry.reorderAddons(reordered.map(SourceConfig::id)) },
+            onEditSource = onEditSource,
+            onChooseSourceQuality = { addonQualitySheetConfig = it },
+            onExplainOutdatedAddon = onExplainOutdatedAddon,
+            onToggleSource = { config, enabled ->
+                if (config.kind == SourceKind.JIOSAAVN && enabled && !config.enabled) {
+                    onConfirmJioSaavn()
+                } else {
+                    SourceRegistry.setEnabled(config.id, enabled)
+                }
+            },
+        )
 
         Spacer(Modifier.height(26.dp))
 

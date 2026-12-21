@@ -922,6 +922,14 @@ object AppSettings {
     /** Epoch millis when Replay '26 first became active (anchors Explore's 5-day Hero rotation). */
     val remoteReplay26ActivatedAtMs = MutableStateFlow(0L)
 
+    /** Cached remote Monochrome config synced from GitHub `feature-flags.json`. */
+    val remoteMonochromeEnabled = MutableStateFlow(false)
+    val remoteMonochromeBaseUrl = MutableStateFlow(RemoteFeatureFlags.DEFAULT_MONOCHROME_BASE_URL)
+    val remoteMonochromeKind = MutableStateFlow(RemoteFeatureFlags.DEFAULT_MONOCHROME_KIND)
+
+    /** Optional user-configured Monochrome server/mirror URL; empty falls back to remote config. */
+    val monochromeCustomUrl = MutableStateFlow("")
+
     // ── Library ─────────────────────────────────────────────────────────────
 
     /** Hides short clips, recorder output and non-music formats from Local Music. */
@@ -1589,6 +1597,16 @@ object AppSettings {
         }
         homeReplayShortcutOverride.value = overrideValue
         showHomeReplayShortcut.value = overrideValue ?: false
+        remoteMonochromeEnabled.value = prefs.getBoolean(KEY_REMOTE_MONOCHROME_ENABLED, false)
+        remoteMonochromeBaseUrl.value = prefs.getString(
+            KEY_REMOTE_MONOCHROME_BASE_URL,
+            RemoteFeatureFlags.DEFAULT_MONOCHROME_BASE_URL,
+        ).orEmpty().ifBlank { RemoteFeatureFlags.DEFAULT_MONOCHROME_BASE_URL }
+        remoteMonochromeKind.value = prefs.getString(
+            KEY_REMOTE_MONOCHROME_KIND,
+            RemoteFeatureFlags.DEFAULT_MONOCHROME_KIND,
+        ).orEmpty().ifBlank { RemoteFeatureFlags.DEFAULT_MONOCHROME_KIND }
+        monochromeCustomUrl.value = prefs.getString(KEY_MONOCHROME_CUSTOM_URL, "").orEmpty()
         RemoteFeatureFlags.init()
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
         localMusicSort.value = readLocalMusicSort(KEY_LOCAL_MUSIC_SORT)
@@ -2891,6 +2909,23 @@ object AppSettings {
             .apply()
     }
 
+    internal fun setRemoteMonochromeFlags(enabled: Boolean, baseUrl: String, kind: String) {
+        remoteMonochromeEnabled.value = enabled
+        remoteMonochromeBaseUrl.value = baseUrl
+        remoteMonochromeKind.value = kind
+        prefs.edit()
+            .putBoolean(KEY_REMOTE_MONOCHROME_ENABLED, enabled)
+            .putString(KEY_REMOTE_MONOCHROME_BASE_URL, baseUrl)
+            .putString(KEY_REMOTE_MONOCHROME_KIND, kind)
+            .apply()
+    }
+
+    fun setMonochromeCustomUrl(url: String) {
+        val normalized = url.trim().trimEnd('/')
+        monochromeCustomUrl.value = normalized
+        prefs.edit().putString(KEY_MONOCHROME_CUSTOM_URL, normalized).apply()
+    }
+
     fun setFilterNonMusicAudio(value: Boolean) {
         filterNonMusicAudio.value = value
         prefs.edit().putBoolean(KEY_FILTER_NON_MUSIC_AUDIO, value).apply()
@@ -3382,6 +3417,10 @@ object AppSettings {
     private const val KEY_REMOTE_REPLAY26_START_DATE = "remote_replay26_start_date"
     private const val KEY_REMOTE_REPLAY26_YEAR = "remote_replay26_year"
     private const val KEY_REMOTE_REPLAY26_ACTIVATED_AT_MS = "remote_replay26_activated_at_ms"
+    private const val KEY_REMOTE_MONOCHROME_ENABLED = "remote_monochrome_enabled"
+    private const val KEY_REMOTE_MONOCHROME_BASE_URL = "remote_monochrome_base_url"
+    private const val KEY_REMOTE_MONOCHROME_KIND = "remote_monochrome_kind"
+    private const val KEY_MONOCHROME_CUSTOM_URL = "monochrome_custom_url"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_SHOW_CACHE_FOLDER = "show_cache_folder"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"

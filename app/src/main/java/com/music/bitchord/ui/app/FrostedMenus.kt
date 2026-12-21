@@ -964,6 +964,7 @@ internal fun BitChordChrome(
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_MIXER ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_TRANSITION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_DAC_OUTPUT ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_AUDIO_QUALITY ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PLAYBACK ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PERSONALIZATION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_GESTURES ||
