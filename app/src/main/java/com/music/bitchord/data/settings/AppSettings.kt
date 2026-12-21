@@ -1619,8 +1619,10 @@ object AppSettings {
         playlistLastPlayed.value = readPlaylistLastPlayed()
         detailSongSorts.value = readDetailSongSorts()
         localMusicFolderUri.value = prefs.getString(KEY_LOCAL_MUSIC_FOLDER_URI, "").orEmpty()
-        webdavUrl.value = prefs.getString(KEY_WEBDAV_URL, "").orEmpty()
-        webdavUsername.value = prefs.getString(KEY_WEBDAV_USERNAME, "").orEmpty()
+        webdavUrl.value = secret(KEY_WEBDAV_URL)
+            .ifBlank { prefs.getString(KEY_WEBDAV_URL, "").orEmpty() }
+        webdavUsername.value = secret(KEY_WEBDAV_USERNAME)
+            .ifBlank { prefs.getString(KEY_WEBDAV_USERNAME, "").orEmpty() }
         webdavPassword.value = authStore.webdavPassword.orEmpty()
         smbHost.value = prefs.getString(KEY_SMB_HOST, "").orEmpty()
         smbShare.value = prefs.getString(KEY_SMB_SHARE, "").orEmpty()
@@ -3021,14 +3023,16 @@ object AppSettings {
     fun setWebDavUrl(value: String) {
         val normalized = value.trim().trimEnd('/')
         webdavUrl.value = normalized
-        prefs.edit().putString(KEY_WEBDAV_URL, normalized).apply()
+        putSecret(KEY_WEBDAV_URL, normalized)
+        prefs.edit().remove(KEY_WEBDAV_URL).commit()
         publishWebDavAuth()
     }
 
     fun setWebDavUsername(value: String) {
         val normalized = value.trim()
         webdavUsername.value = normalized
-        prefs.edit().putString(KEY_WEBDAV_USERNAME, normalized).apply()
+        putSecret(KEY_WEBDAV_USERNAME, normalized)
+        prefs.edit().remove(KEY_WEBDAV_USERNAME).commit()
         publishWebDavAuth()
     }
 

@@ -38,10 +38,12 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -124,6 +126,8 @@ fun MelodicLibraryScreen(
     onOpenDownloads: () -> Unit,
     onOpenLocalFiles: () -> Unit,
     onOpenMusicServer: () -> Unit = {},
+    onOpenSmb: () -> Unit = {},
+    onOpenWebDav: () -> Unit = {},
     replayCards: List<ReplayHeroCard> = emptyList(),
     replayHolder: String = "",
     replayMemberSince: String? = null,
@@ -141,6 +145,15 @@ fun MelodicLibraryScreen(
 ) {
     val context = LocalContext.current
     val subsonicServer by com.music.bitchord.data.subsonic.Subsonic.server.collectAsStateWithLifecycle()
+    val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
+    val smbHost by AppSettings.smbHost.collectAsStateWithLifecycle()
+    val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
+    val showWebDav = com.music.bitchord.data.webdav.WebDavConfig.isConfigured(webdavUrl)
+    val showSmb = com.music.bitchord.data.smb.SmbConfig.isConfigured(smbHost, smbShare)
+    val webdavTitle = stringResource(R.string.webdav)
+    val webdavSubtitle = stringResource(R.string.webdav_subtitle)
+    val smbTitle = stringResource(R.string.smb)
+    val smbSubtitle = stringResource(R.string.smb_subtitle)
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val savedDownloads by Downloads.saved.collectAsStateWithLifecycle()
     val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -320,6 +333,10 @@ fun MelodicLibraryScreen(
                                 onLocalFilesClick = onOpenLocalFiles,
                                 showMusicServer = subsonicServer != null,
                                 onMusicServerClick = onOpenMusicServer,
+                                showSmb = showSmb,
+                                onSmbClick = onOpenSmb,
+                                showWebDav = showWebDav,
+                                onWebDavClick = onOpenWebDav,
                             )
                         }
 
@@ -582,6 +599,10 @@ private fun MelodicLibraryCollectionSection(
     onLocalFilesClick: () -> Unit,
     showMusicServer: Boolean,
     onMusicServerClick: () -> Unit,
+    showSmb: Boolean,
+    onSmbClick: () -> Unit,
+    showWebDav: Boolean,
+    onWebDavClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -744,6 +765,38 @@ private fun MelodicLibraryCollectionSection(
                     MelodicCollectionThumb(
                         imageUrl = null,
                         fallbackIcon = Icons.Rounded.Dns,
+                        isCircle = false,
+                    )
+                },
+            )
+        }
+
+        // 7. SMB (Carpeta compartida en red local)
+        if (showSmb) {
+            MelodicCollectionRow(
+                title = stringResource(R.string.smb),
+                count = null,
+                onClick = onSmbClick,
+                leading = {
+                    MelodicCollectionThumb(
+                        imageUrl = null,
+                        fallbackIcon = Icons.Rounded.Storage,
+                        isCircle = false,
+                    )
+                },
+            )
+        }
+
+        // 8. WebDAV
+        if (showWebDav) {
+            MelodicCollectionRow(
+                title = stringResource(R.string.webdav),
+                count = null,
+                onClick = onWebDavClick,
+                leading = {
+                    MelodicCollectionThumb(
+                        imageUrl = null,
+                        fallbackIcon = Icons.Rounded.Cloud,
                         isCircle = false,
                     )
                 },

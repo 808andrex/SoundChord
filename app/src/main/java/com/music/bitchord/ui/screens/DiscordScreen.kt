@@ -994,7 +994,6 @@ fun DiscordDialogHost(
     val rejectedToken = stringResource(R.string.discord_token_rejected)
     when (which) {
         DiscordDialog.TOKEN -> {
-            val isMelodicDark = com.music.bitchord.ui.theme.LocalSoundChordVisualConfig.current.isMelodicDark
             val scope = rememberCoroutineScope()
             var input by remember { mutableStateOf("") }
             var error by remember { mutableStateOf<String?>(null) }
@@ -1021,29 +1020,14 @@ fun DiscordDialogHost(
                     }
                 }
             }
-            if (isMelodicDark) {
-                com.music.bitchord.ui.melodic.MelodicDiscordTokenSheet(
-                    tokenInput = input,
-                    onTokenInputChange = { input = it },
-                    error = error,
-                    loading = checking,
-                    onSave = saveToken,
-                    onDismiss = onDismiss,
-                )
-            } else {
-                DiscordTokenAlert(
-                    hazeState = hazeState,
-                    tokenInput = input,
-                    onTokenInputChange = { input = it },
-                    error = error,
-                    loading = checking,
-                    // Verified before it is saved, because a token that doesn't work
-                    // fails silently later: the presence simply never appears, with
-                    // nothing on this screen to say why.
-                    onSave = saveToken,
-                    onDismiss = onDismiss,
-                )
-            }
+            com.music.bitchord.ui.melodic.MelodicDiscordTokenSheet(
+                tokenInput = input,
+                onTokenInputChange = { input = it },
+                error = error,
+                loading = checking,
+                onSave = saveToken,
+                onDismiss = onDismiss,
+            )
         }
 
         DiscordDialog.STATUS -> {

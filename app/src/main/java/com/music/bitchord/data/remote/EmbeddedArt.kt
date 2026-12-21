@@ -273,7 +273,7 @@ object EmbeddedArt {
             // To the end of the file — bounded like any other walk.
             size = MAX_WALK_BYTES.toLong()
         }
-        if (size < headerLen || size > MAX_WALK_BYTES * 4) return null
+        if (size < headerLen || (type != "mdat" && size > MAX_WALK_BYTES * 4) || size > 1024L * 1024 * 1024) return null
         return Triple(type, at + headerLen, at + size)
     }
 
@@ -281,10 +281,11 @@ object EmbeddedArt {
         if (depth > 8 || from >= until) return null
         var at = from
         var walked = 0L
-        while (at + 8 <= until && walked < MAX_WALK_BYTES) {
+        var count = 0
+        while (at + 8 <= until && walked < MAX_WALK_BYTES && count++ < 128) {
             val (type, payloadStart, payloadEnd) = boxHeader(cursor, at) ?: return null
             if (type in want) return Box(payloadStart, payloadEnd)
-            walked += payloadEnd - at
+            if (type != "mdat") walked += payloadEnd - at
             at = payloadEnd
         }
         return null

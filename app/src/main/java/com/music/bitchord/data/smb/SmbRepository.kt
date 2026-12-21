@@ -1,7 +1,9 @@
 package com.music.bitchord.data.smb
 
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.remote.RemoteArtReader
 import com.music.bitchord.data.remote.RemoteArtwork
+import com.music.bitchord.data.remote.RemoteTags
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,12 +50,27 @@ object SmbRepository {
         // Entry paths accumulate from the base folder down, so they are
         // already share-rooted.
         val fullPath = entry.path
-        val album = fullPath.substringBeforeLast('/', "").substringAfterLast('/').trim()
+        val folderAlbum = fullPath.substringBeforeLast('/', "").substringAfterLast('/').trim()
             .takeIf { it.isNotBlank() }
+        val url = streamUrl(host, share, fullPath)
+        val tags = readTags(url)
         val coverUrls = siblings.map { streamUrl(host, share, it.path) }
-        return SmbConfig.songFor(host, share, fullPath, albumName = album).copy(
+        val baseSong = SmbConfig.songFor(host, share, fullPath, albumName = tags?.album ?: folderAlbum)
+        return baseSong.copy(
+            title = tags?.title ?: baseSong.title,
+            artist = tags?.artist ?: baseSong.artist,
+            albumName = tags?.album ?: baseSong.albumName,
             thumbnailUrl = RemoteArtwork.pick(coverUrls),
         )
+    }
+
+    private fun readTags(streamUrl: String): RemoteTags.Tags? {
+        val reader = RemoteArtReader.smb(streamUrl)
+        return try {
+            RemoteTags.extract(reader)
+        } finally {
+            runCatching { reader.close() }
+        }
     }
 
     private fun streamUrl(host: String, share: String, path: String): String =

@@ -15,7 +15,7 @@ object WebDavConfig {
     const val BROWSE_ID = "local:webdav"
 
     val audioExtensions = setOf(
-        "mp3", "m4a", "flac", "ogg", "opus", "aac", "wav", "wma", "aif", "aiff", "webm",
+        "mp3", "m4a", "flac", "ogg", "opus", "aac", "wav", "alac", "wma", "aif", "aiff", "webm",
     )
 
     fun normalizeUrl(raw: String): String {

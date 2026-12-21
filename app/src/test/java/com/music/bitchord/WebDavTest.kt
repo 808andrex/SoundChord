@@ -110,6 +110,77 @@ class WebDavTest {
     }
 
     @Test
+    fun parsesApacheBytemarkMultistatusWithUppercasePrefixesAndEncodedSpaces() {
+        val xml = """<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:" xmlns:ns0="DAV:">
+  <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+    <D:href>/</D:href>
+    <D:propstat>
+      <D:prop>
+        <lp1:resourcetype><D:collection/></lp1:resourcetype>
+        <lp1:getcontenttype>httpd/unix-directory</lp1:getcontenttype>
+      </D:prop>
+      <D:status>HTTP/1.1 200 OK</D:status>
+    </D:propstat>
+    <D:propstat>
+      <D:prop><D:displayname/></D:prop>
+      <D:status>HTTP/1.1 404 Not Found</D:status>
+    </D:propstat>
+  </D:response>
+  <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+    <D:href>/04%20we%20all%20try.m4a</D:href>
+    <D:propstat>
+      <D:prop>
+        <lp1:resourcetype/>
+        <lp1:getcontenttype>audio/mp4</lp1:getcontenttype>
+      </D:prop>
+      <D:status>HTTP/1.1 200 OK</D:status>
+    </D:propstat>
+    <D:propstat>
+      <D:prop><D:displayname/></D:prop>
+      <D:status>HTTP/1.1 404 Not Found</D:status>
+    </D:propstat>
+  </D:response>
+  <D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+    <D:href>/4.%20In%20My%20Room.mp3</D:href>
+    <D:propstat>
+      <D:prop>
+        <lp1:resourcetype/>
+        <lp1:getcontentlength>5561420</lp1:getcontentlength>
+        <D:getcontenttype>audio/mpeg</D:getcontenttype>
+      </D:prop>
+      <D:status>HTTP/1.1 200 OK</D:status>
+    </D:propstat>
+  </D:response>
+  <response>
+    <href>/Loser%20-%20Tame%20Impala.flac</href>
+    <propstat>
+      <prop>
+        <resourcetype/>
+        <getcontenttype>audio/flac</getcontenttype>
+      </prop>
+    </propstat>
+  </response>
+</D:multistatus>
+""".trimIndent()
+        val entries = WebDavClient.parseMultistatus(xml, "http://192.168.18.11:8085")
+        assertEquals(3, entries.size)
+        val m4a = entries[0]
+        assertEquals("http://192.168.18.11:8085/04%20we%20all%20try.m4a", m4a.url)
+        assertEquals("04 we all try.m4a", m4a.displayName)
+        assertTrue(WebDavConfig.isAudioFile(m4a.displayName))
+        val mp3 = entries[1]
+        assertEquals("http://192.168.18.11:8085/4.%20In%20My%20Room.mp3", mp3.url)
+        assertEquals("4. In My Room.mp3", mp3.displayName)
+        assertEquals(5561420L, mp3.contentLength)
+        assertTrue(WebDavConfig.isAudioFile(mp3.displayName))
+        val flac = entries[2]
+        assertEquals("http://192.168.18.11:8085/Loser%20-%20Tame%20Impala.flac", flac.url)
+        assertEquals("Loser - Tame Impala.flac", flac.displayName)
+        assertTrue(WebDavConfig.isAudioFile(flac.displayName))
+    }
+
+    @Test
     fun resolvesRelativeHrefs() {
         assertEquals(
             "https://cloud.example.com/remote.php/dav/files/user/Music/a.mp3",

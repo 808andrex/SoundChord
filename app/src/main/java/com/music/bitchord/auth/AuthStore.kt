@@ -129,7 +129,7 @@ class AuthStore(context: Context) {
     fun setSettingSecret(key: String, value: String?) {
         prefs.edit().apply {
             if (value.isNullOrEmpty()) remove(SETTING_PREFIX + key) else putString(SETTING_PREFIX + key, value)
-        }.apply()
+        }.commit()
     }
 
     fun hasSettingSecret(key: String): Boolean = prefs.contains(SETTING_PREFIX + key)
@@ -141,7 +141,9 @@ class AuthStore(context: Context) {
      */
     var webdavPassword: String?
         get() = prefs.getString(KEY_WEBDAV_PASSWORD, null)
-        set(value) = prefs.edit().putString(KEY_WEBDAV_PASSWORD, value).apply()
+        set(value) {
+            prefs.edit().putString(KEY_WEBDAV_PASSWORD, value).commit()
+        }
 
     /**
      * The SMB share password. Encrypted like every other credential here:

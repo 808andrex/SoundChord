@@ -37,6 +37,7 @@ object WebDavClient {
         val displayName: String,
         val isCollection: Boolean,
         val contentType: String? = null,
+        val contentLength: Long? = null,
     )
 
     private val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?>
@@ -90,16 +91,20 @@ object WebDavClient {
             val visited = HashSet<String>()
             while (dirs.isNotEmpty() && foundAudio.size < maxFiles) {
                 val dir = dirs.removeFirst()
-                if (!visited.add(dir.lowercase())) continue
+                if (!visited.add(normalizeUrlKey(dir))) continue
                 val entries = propfind(dir, username, password).getOrThrow()
                 for (entry in entries) {
                     if (entry.isCollection) {
-                        if (!visited.contains(entry.url.lowercase())) dirs.add(entry.url)
+                        if (!visited.contains(normalizeUrlKey(entry.url))) dirs.add(entry.url)
                     } else {
-                        val name = entry.displayName.ifBlank { entry.url }
+                        val urlName = decodedName(entry.url)
+                        val name = entry.displayName.ifBlank { urlName }
+                        val isAudioByMime = entry.contentType?.startsWith("audio/", ignoreCase = true) == true
                         when {
-                            WebDavConfig.isAudioFile(name) -> foundAudio.putIfAbsent(entry.url, entry)
-                            isImageFile(name) -> foundImages.putIfAbsent(entry.url, entry)
+                            WebDavConfig.isAudioFile(urlName) || WebDavConfig.isAudioFile(name) || isAudioByMime ->
+                                foundAudio.putIfAbsent(entry.url, entry)
+                            isImageFile(urlName) || isImageFile(name) ->
+                                foundImages.putIfAbsent(entry.url, entry)
                         }
                     }
                 }
@@ -236,29 +241,68 @@ object WebDavClient {
      * directory itself is dropped.
      */
     fun parseMultistatus(xml: String, dirUrl: String): List<Entry> {
-        if (xml.isBlank()) return emptyList()
+        val cleanedXml = xml.trimStart('\uFEFF').trim()
+        if (cleanedXml.isEmpty()) return emptyList()
+        if (cleanedXml.contains("<!DOCTYPE", ignoreCase = true) ||
+            cleanedXml.contains("<!ENTITY", ignoreCase = true)
+        ) {
+            return emptyList()
+        }
         val doc = runCatching {
-            xmlFactory().newDocumentBuilder().parse(xml.byteInputStream(Charsets.UTF_8))
+            xmlFactory().newDocumentBuilder().parse(cleanedXml.byteInputStream(Charsets.UTF_8))
         }.getOrNull() ?: return emptyList()
-        val responses = doc.getElementsByTagNameNS("*", "response")
-        val out = ArrayList<Entry>(responses.length)
-        for (i in 0 until responses.length) {
-            val node = responses.item(i) as? Element ?: continue
-            val href = node.getElementsByTagNameNS("*", "href").item(0)?.textContent?.trim().orEmpty()
+        val root = doc.documentElement ?: return emptyList()
+        val responses = descendantsByLocalName(root, "response")
+        val out = ArrayList<Entry>(responses.size)
+        for (node in responses) {
+            val href = descendantsByLocalName(node, "href")
+                .firstNotNullOfOrNull { it.textContent?.trim()?.takeIf(String::isNotEmpty) }
+                .orEmpty()
             if (href.isEmpty()) continue
             val url = resolveHref(dirUrl, href)
             if (isSameUrl(url, dirUrl)) continue
-            val displayName = node.getElementsByTagNameNS("*", "displayname")
-                .item(0)?.textContent?.trim().orEmpty()
+            val displayName = descendantsByLocalName(node, "displayname")
+                .firstNotNullOfOrNull { it.textContent?.trim()?.takeIf(String::isNotEmpty) }
+                .orEmpty()
                 .ifBlank { decodedName(url) }
-            val resourceType = node.getElementsByTagNameNS("*", "resourcetype").item(0) as? Element
-            val isCollection = resourceType
-                ?.getElementsByTagNameNS("*", "collection")?.length?.let { it > 0 } == true
-            val contentType = node.getElementsByTagNameNS("*", "getcontenttype")
-                .item(0)?.textContent?.trim()?.takeIf { it.isNotBlank() }
-            out.add(Entry(url = url, displayName = displayName, isCollection = isCollection, contentType = contentType))
+            val isCollection = href.endsWith("/") ||
+                descendantsByLocalName(node, "resourcetype")
+                    .any { rt -> descendantsByLocalName(rt, "collection").isNotEmpty() }
+            val contentType = descendantsByLocalName(node, "getcontenttype")
+                .firstNotNullOfOrNull { it.textContent?.trim()?.takeIf(String::isNotEmpty) }
+            val contentLength = descendantsByLocalName(node, "getcontentlength")
+                .firstNotNullOfOrNull { it.textContent?.trim()?.toLongOrNull() }
+            out.add(
+                Entry(
+                    url = url,
+                    displayName = displayName,
+                    isCollection = isCollection,
+                    contentType = contentType,
+                    contentLength = contentLength,
+                ),
+            )
         }
         return out
+    }
+
+    private fun elementLocalName(element: Element): String =
+        element.localName?.takeIf { it.isNotBlank() }
+            ?: element.tagName.substringAfter(':')
+
+    private fun descendantsByLocalName(root: Element, targetLocalName: String): List<Element> {
+        val matches = ArrayList<Element>()
+        fun walk(parent: Element) {
+            val children = parent.childNodes
+            for (i in 0 until children.length) {
+                val child = children.item(i) as? Element ?: continue
+                if (elementLocalName(child).equals(targetLocalName, ignoreCase = true)) {
+                    matches.add(child)
+                }
+                walk(child)
+            }
+        }
+        walk(root)
+        return matches
     }
 
     /**
@@ -284,8 +328,8 @@ object WebDavClient {
      */
     private fun xmlFactory(): DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
-        isXIncludeAware = false
-        isExpandEntityReferences = false
+        runCatching { isXIncludeAware = false }
+        runCatching { isExpandEntityReferences = false }
         harden(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         harden("http://apache.org/xml/features/disallow-doctype-decl", true)
         harden("http://xml.org/sax/features/external-general-entities", false)
@@ -298,31 +342,38 @@ object WebDavClient {
     }
 
     fun resolveHref(baseUrl: String, href: String): String {
-        val trimmed = href.trim()
+        val trimmed = href.trim().replace(" ", "%20")
         if (trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true)
         ) {
             return trimmed
         }
         val base = WebDavConfig.normalizeUrl(baseUrl)
-        val schemeHost = base.substringBefore('/', "").let {
-            // Keep "https://host" (and port) only.
-            val schemeEnd = base.indexOf("://")
-            if (schemeEnd < 0) return trimmed
-            val pathStart = base.indexOf('/', schemeEnd + 3)
-            if (pathStart < 0) base else base.substring(0, pathStart)
+        val schemeEnd = base.indexOf("://")
+        if (schemeEnd < 0) return trimmed
+        val pathStart = base.indexOf('/', schemeEnd + 3)
+        val schemeHost = if (pathStart < 0) base else base.substring(0, pathStart)
+        return when {
+            trimmed.startsWith("/") -> "$schemeHost$trimmed"
+            trimmed.isEmpty() -> base
+            else -> "${base.trimEnd('/')}/$trimmed"
         }
-        return if (trimmed.startsWith("/")) "$schemeHost$trimmed" else "$base/$trimmed"
     }
 
-    private fun isSameUrl(a: String, b: String): Boolean {
-        fun norm(u: String) = u.trim().trimEnd('/').lowercase()
-        return norm(a) == norm(b)
+    private fun normalizeUrlKey(url: String): String {
+        val cleaned = url.trim().substringBefore('?').substringBefore('#').trimEnd('/')
+        return runCatching { URLDecoder.decode(cleaned, "UTF-8") }
+            .getOrDefault(cleaned)
+            .lowercase(Locale.ROOT)
     }
 
-    private fun decodedName(url: String): String = runCatching {
-        URLDecoder.decode(url.trimEnd('/').substringAfterLast('/'), "UTF-8")
-    }.getOrDefault(url.trimEnd('/').substringAfterLast('/'))
+    private fun isSameUrl(a: String, b: String): Boolean =
+        normalizeUrlKey(a) == normalizeUrlKey(b)
+
+    private fun decodedName(url: String): String {
+        val raw = url.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
+        return runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    }
 
     /**
      * `root/<segment>`, with the segment percent-encoded. `URLEncoder` is a

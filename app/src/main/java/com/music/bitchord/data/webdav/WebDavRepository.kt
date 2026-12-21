@@ -1,10 +1,18 @@
 package com.music.bitchord.data.webdav
 
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.remote.RemoteArtReader
+import com.music.bitchord.data.remote.RemoteTags
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLDecoder
+import java.util.Locale
 
 /**
  * WebDAV library as [Song] rows, shaped like the on-device library so the
@@ -16,21 +24,44 @@ import java.net.URLDecoder
  */
 object WebDavRepository {
 
+    private const val MAX_TAG_FETCH_TRACKS = 150
+    private const val TAG_FETCH_CONCURRENCY = 8
+    private const val TAG_FETCH_TIMEOUT_MS = 4_000L
+
     fun isConfigured(): Boolean =
         WebDavConfig.isConfigured(AppSettings.webdavUrl.value)
 
     suspend fun getSongs(): List<Song> = withContext(Dispatchers.IO) {
         val url = AppSettings.webdavUrl.value
         if (!WebDavConfig.isConfigured(url)) return@withContext emptyList()
+        val username = AppSettings.webdavUsername.value
+        val password = AppSettings.webdavPassword.value
+        WebDavAuth.update(url, username, password)
         val listing = WebDavClient.listLibrary(
             baseUrl = url,
-            username = AppSettings.webdavUsername.value,
-            password = AppSettings.webdavPassword.value,
-        ).getOrNull() ?: return@withContext emptyList()
+            username = username,
+            password = password,
+        ).getOrThrow()
         val artByDir = listing.images.groupBy { dirKey(it.url) }
-        listing.audio.map { entry ->
-            entry.toSong(artworkFor(entry.url, artByDir[dirKey(entry.url)].orEmpty()))
+        val shouldReadTags = listing.audio.size <= MAX_TAG_FETCH_TRACKS
+        if (!shouldReadTags) {
+            return@withContext listing.audio.map { entry ->
+                entry.toSong(
+                    artworkUrl = artworkFor(entry.url, artByDir[dirKey(entry.url)].orEmpty()),
+                    readTags = false,
+                )
+            }
         }
+        val semaphore = Semaphore(TAG_FETCH_CONCURRENCY)
+        listing.audio.map { entry ->
+            async {
+                semaphore.withPermit {
+                    val artworkUrl = artworkFor(entry.url, artByDir[dirKey(entry.url)].orEmpty())
+                    val tags = withTimeoutOrNull(TAG_FETCH_TIMEOUT_MS) { readTags(entry.url) }
+                    entry.toSongWithTags(artworkUrl = artworkUrl, tags = tags)
+                }
+            }
+        }.awaitAll()
     }
 
     suspend fun testConnection(
@@ -39,17 +70,35 @@ object WebDavRepository {
         password: String,
     ): Result<Unit> = WebDavClient.testConnection(url, username, password)
 
-    fun WebDavClient.Entry.toSong(artworkUrl: String? = null): Song {
-        val album = parentFolderName(url)
-        return WebDavConfig.songFor(url, albumName = album).copy(
-            // Prefer the server's display name over the URL-decoded guess when
-            // it carries one.
-            title = displayName.substringBeforeLast('.').takeIf { it.isNotBlank() }
-                ?.let { splitTitle(it).second } ?: WebDavConfig.songFor(url).title,
-            artist = splitTitle(displayName.substringBeforeLast('.')).first
-                ?: WebDavConfig.songFor(url, album).artist,
+    fun WebDavClient.Entry.toSong(
+        artworkUrl: String? = null,
+        readTags: Boolean = true,
+    ): Song = toSongWithTags(
+        artworkUrl = artworkUrl,
+        tags = if (readTags) readTags(url) else null,
+    )
+
+    private fun WebDavClient.Entry.toSongWithTags(
+        artworkUrl: String?,
+        tags: RemoteTags.Tags?,
+    ): Song {
+        val folderAlbum = parentFolderName(url)
+        val base = WebDavConfig.songFor(url, albumName = tags?.album ?: folderAlbum)
+        return base.copy(
+            title = tags?.title ?: base.title,
+            artist = tags?.artist ?: base.artist,
+            albumName = tags?.album ?: base.albumName,
             thumbnailUrl = artworkUrl,
         )
+    }
+
+    private fun readTags(streamUrl: String): RemoteTags.Tags? {
+        val reader = RemoteArtReader.http(streamUrl)
+        return try {
+            RemoteTags.extract(reader)
+        } finally {
+            runCatching { reader.close() }
+        }
     }
 
     /**
@@ -63,16 +112,7 @@ object WebDavRepository {
     private fun dirKey(fileUrl: String): String = runCatching {
         val uri = java.net.URI(fileUrl)
         "${uri.host.orEmpty()}${uri.path.orEmpty().trimEnd('/').substringBeforeLast('/', "")}"
-    }.getOrDefault(fileUrl.substringBeforeLast('/'))
-
-    private fun splitTitle(base: String): Pair<String?, String?> {
-        return if (" - " in base) {
-            val parts = base.split(" - ", limit = 2)
-            parts[0].trim().takeIf { it.isNotBlank() } to parts[1].trim().takeIf { it.isNotBlank() }
-        } else {
-            null to base.trim().takeIf { it.isNotBlank() }
-        }
-    }
+    }.getOrDefault(fileUrl.substringBeforeLast('/')).lowercase(Locale.ROOT)
 
     internal fun parentFolderName(fileUrl: String): String? = runCatching {
         val path = java.net.URI(fileUrl).path.orEmpty().trimEnd('/')

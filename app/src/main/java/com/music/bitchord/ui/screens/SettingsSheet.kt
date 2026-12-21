@@ -3093,7 +3093,7 @@ fun SettingsScreen(
     // thing being confirmed is that this device's own history is about to be
     // thrown away, and that is true whichever file gets picked.
     if (confirmImport) {
-        CleanConfirmationAlert(
+        com.music.bitchord.ui.melodic.MelodicConfirmationSheet(
             title = stringResource(R.string.import_backup_title),
             description = stringResource(R.string.import_backup_warning),
             confirmLabel = stringResource(R.string.choose_file),

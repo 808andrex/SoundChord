@@ -148,7 +148,10 @@ fun MelodicAlbumScreen(
     val activeShuffle by com.music.bitchord.playback.QueueShuffle.enabled.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val artworkPalette = rememberArtworkPalette(page.thumbnailUrl, dark = true)
+    val firstAlbumSong = (page.songs as? UiState.Success)?.data?.firstOrNull()
+    val remoteAlbumCover = com.music.bitchord.ui.components.rememberRemoteArtworkUrl(firstAlbumSong)
+    val resolvedThumbnailUrl = page.thumbnailUrl?.takeIf { it.isNotBlank() } ?: remoteAlbumCover
+    val artworkPalette = rememberArtworkPalette(resolvedThumbnailUrl, dark = true)
     val albumTopColor = lerp(artworkPalette.background, artworkPalette.accent, 0.48f)
         .copy(alpha = 0.72f)
     val albumMidColor = lerp(albumTopColor, MelodicAlbumBackground, 0.66f)
@@ -449,9 +452,9 @@ fun MelodicAlbumScreen(
                                     .background(Color(0xFF1C1C20)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (!page.thumbnailUrl.isNullOrBlank()) {
+                                if (!resolvedThumbnailUrl.isNullOrBlank()) {
                                     AsyncImage(
-                                        model = page.thumbnailUrl,
+                                        model = resolvedThumbnailUrl,
                                         contentDescription = page.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),

@@ -707,7 +707,7 @@ fun MelodicBackupReplayScreen(
     }
 
     if (confirmImport) {
-        CleanConfirmationAlert(
+        MelodicConfirmationSheet(
             title = stringResource(R.string.import_backup_title),
             description = stringResource(R.string.import_backup_warning),
             confirmLabel = stringResource(R.string.choose_file),

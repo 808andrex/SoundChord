@@ -81,6 +81,7 @@ import com.music.bitchord.data.LibraryRecentsStore
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.ui.components.MessageState
@@ -88,10 +89,13 @@ import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.ui.components.coverSharedElement
 import com.music.bitchord.ui.components.rememberCoverTap
+import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
 import com.music.bitchord.ui.screens.pinnedFirst
 
 const val MELODIC_DOWNLOADS_SHELF = "melodic:downloads"
 const val MELODIC_LOCAL_FILES_SHELF = "melodic:local_files"
+const val MELODIC_SMB_SHELF = "melodic:smb"
+const val MELODIC_WEBDAV_SHELF = "melodic:webdav"
 
 enum class MelodicCollectionFilter {
     ALL,
@@ -138,6 +142,7 @@ fun MelodicLibraryGridPage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     sortSectionKeyOverride: String? = null,
+    remoteArtworkSongs: Map<String, Song> = emptyMap(),
 ) {
     val pinnedPlaylists by AppSettings.pinnedPlaylists.collectAsStateWithLifecycle()
     val recentTimestamps by LibraryRecentsStore.timestamps.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -147,6 +152,8 @@ fun MelodicLibraryGridPage(
     val isPlaylistsShelf = shelf.title == YtMusicRepository.PLAYLISTS_SHELF
     val isDownloadsShelf = shelf.title == MELODIC_DOWNLOADS_SHELF
     val isLocalFilesShelf = shelf.title == MELODIC_LOCAL_FILES_SHELF
+    val isSmbShelf = shelf.title == MELODIC_SMB_SHELF
+    val isWebDavShelf = shelf.title == MELODIC_WEBDAV_SHELF
     val isArtistsGrid = shelf.title == YtMusicRepository.ARTISTS_SHELF
 
     val sortSectionKey = sortSectionKeyOverride ?: when (shelf.title) {
@@ -155,6 +162,8 @@ fun MelodicLibraryGridPage(
         MELODIC_DOWNLOADS_SHELF -> "sort_order_downloads"
         YtMusicRepository.PODCASTS_SHELF -> "sort_order_podcasts"
         MELODIC_LOCAL_FILES_SHELF -> "sort_order_local_files"
+        MELODIC_SMB_SHELF -> "sort_order_smb"
+        MELODIC_WEBDAV_SHELF -> "sort_order_webdav"
         YtMusicRepository.ARTISTS_SHELF -> "sort_order_followed_artists"
         else -> "sort_order_${shelf.title.trim().lowercase()}"
     }
@@ -162,7 +171,9 @@ fun MelodicLibraryGridPage(
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var isListView by rememberSaveable(shelf.title) { mutableStateOf(isLocalFilesShelf) }
+    var isListView by rememberSaveable(shelf.title) {
+        mutableStateOf(isLocalFilesShelf || isSmbShelf || isWebDavShelf)
+    }
     var sortSheetOpen by rememberSaveable { mutableStateOf(false) }
     var activeFilter by rememberSaveable(shelf.title) { mutableStateOf(MelodicCollectionFilter.ALL) }
     var sortMode by remember(sortSectionKey) {
@@ -178,6 +189,8 @@ fun MelodicLibraryGridPage(
         YtMusicRepository.PODCASTS_SHELF -> stringResource(R.string.melodic_library_podcasts)
         MELODIC_DOWNLOADS_SHELF -> stringResource(R.string.melodic_library_downloaded_music)
         MELODIC_LOCAL_FILES_SHELF -> stringResource(R.string.melodic_library_local_files)
+        MELODIC_SMB_SHELF -> stringResource(R.string.smb)
+        MELODIC_WEBDAV_SHELF -> stringResource(R.string.webdav)
         else -> shelf.title
     }
 
@@ -397,9 +410,11 @@ fun MelodicLibraryGridPage(
                                 (browseId != null && (browseId in downloadedReleaseIds || Downloads.recordIdOf(browseId) != null)) ||
                                     (item.videoId != null && item.videoId in savedDownloads)
                             }
+                            val artworkUrl = rememberShelfItemArtUrl(item, remoteArtworkSongs)
                             when {
                                 isArtistsGrid && !isListView -> MelodicGridArtistCard(
                                     item = item,
+                                    artworkUrl = artworkUrl,
                                     onClick = onClick,
                                     onLongPress = onLongPress,
                                 )
@@ -407,12 +422,14 @@ fun MelodicLibraryGridPage(
                                     item = item,
                                     isArtist = isArtistsGrid,
                                     isDownloaded = isDownloaded,
+                                    artworkUrl = artworkUrl,
                                     onClick = onClick,
                                     onLongPress = onLongPress,
                                 )
                                 else -> MelodicGridMediaCard(
                                     item = item,
                                     isDownloaded = isDownloaded,
+                                    artworkUrl = artworkUrl,
                                     onClick = onClick,
                                     onLongPress = onLongPress,
                                 )
@@ -579,11 +596,23 @@ private fun MelodicGridTopBar(
     }
 }
 
+@Composable
+private fun rememberShelfItemArtUrl(
+    item: ShelfItem,
+    remoteArtworkSongs: Map<String, Song>,
+): String? {
+    val key = item.browseId ?: item.videoId ?: item.title
+    val fallbackSong = remoteArtworkSongs[key]
+    val remoteResolved = rememberRemoteArtworkUrl(fallbackSong)
+    return item.thumbnailUrl?.takeIf { it.isNotBlank() } ?: remoteResolved
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MelodicGridMediaCard(
     item: ShelfItem,
     isDownloaded: Boolean,
+    artworkUrl: String?,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -609,9 +638,9 @@ private fun MelodicGridMediaCard(
                 .border(0.5.dp, MelodicGridBorder, shape),
             contentAlignment = Alignment.Center,
         ) {
-            if (!item.thumbnailUrl.isNullOrBlank()) {
+            if (!artworkUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = item.thumbnailUrl,
+                    model = artworkUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -679,6 +708,7 @@ private fun MelodicGridMediaCard(
 @Composable
 private fun MelodicGridArtistCard(
     item: ShelfItem,
+    artworkUrl: String?,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -705,9 +735,9 @@ private fun MelodicGridArtistCard(
                 .background(MelodicGridSurface),
             contentAlignment = Alignment.Center,
         ) {
-            if (!item.thumbnailUrl.isNullOrBlank()) {
+            if (!artworkUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = item.thumbnailUrl,
+                    model = artworkUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -741,6 +771,7 @@ private fun MelodicGridListRow(
     item: ShelfItem,
     isArtist: Boolean,
     isDownloaded: Boolean,
+    artworkUrl: String?,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -775,9 +806,9 @@ private fun MelodicGridListRow(
                 .background(MelodicGridSurface),
             contentAlignment = Alignment.Center,
         ) {
-            if (!item.thumbnailUrl.isNullOrBlank()) {
+            if (!artworkUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = item.thumbnailUrl,
+                    model = artworkUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

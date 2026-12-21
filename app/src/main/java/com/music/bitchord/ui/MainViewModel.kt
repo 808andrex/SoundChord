@@ -6998,8 +6998,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val app = getApplication<Application>()
         val artistSongs: List<Song> = if (LocalGroups.isArtist(rawId)) {
-            val allLocal = withContext(Dispatchers.IO) { LocalMediaRepository.getLocalMusic(app) }
-            LocalGroups.songsOf(rawId, allLocal)
+            val folderId = LocalGroups.folderOf(rawId)
+            val allSongs = withContext(Dispatchers.IO) {
+                when (folderId) {
+                    com.music.bitchord.data.smb.SmbConfig.BROWSE_ID ->
+                        runCatching { com.music.bitchord.data.smb.SmbRepository.getSongs() }.getOrDefault(emptyList())
+                    com.music.bitchord.data.webdav.WebDavConfig.BROWSE_ID ->
+                        runCatching { com.music.bitchord.data.webdav.WebDavRepository.getSongs() }.getOrDefault(emptyList())
+                    else -> LocalMediaRepository.getLocalMusic(app)
+                }
+            }
+            LocalGroups.songsOf(rawId, allSongs)
         } else {
             val queryId = if (rawId.startsWith("UC")) "MPLA$rawId" else rawId
             val artistPage = YtMusicRepository.artistPage(queryId).getOrNull()
@@ -7046,27 +7055,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             seenTitles.add(albumTitle.trim().lowercase())
         }
 
-        // Merge albums from the Library Albums shelf whose artist subtitle matches.
-        val libraryAlbums = (_library.value as? UiState.Success)?.data?.shelves
-            ?.firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
-            ?.items.orEmpty()
-        val artistNameLower = artist.title.trim().lowercase()
-        for (album in libraryAlbums) {
-            val matchesArtist = album.subtitle.trim().lowercase().contains(artistNameLower)
-            if (!matchesArtist) continue
-            val normId = album.browseId?.let(::normalizedPlaylistId)
-            val normTitle = album.title.trim().lowercase()
-            if ((normId != null && normId in seenIds) || normTitle in seenTitles) continue
-            groups += LibraryArtistAlbumGroup(
-                id = album.browseId ?: "lib_shelf_album:$rawId:$normTitle",
-                title = album.title,
-                subtitle = album.subtitle,
-                thumbnailUrl = album.thumbnailUrl,
-                albumId = album.browseId,
-                songs = emptyList(),
-            )
-            if (normId != null) seenIds.add(normId)
-            seenTitles.add(normTitle)
+        if (!LocalGroups.isArtist(rawId)) {
+            // Merge albums from the Library Albums shelf whose artist subtitle matches.
+            val libraryAlbums = (_library.value as? UiState.Success)?.data?.shelves
+                ?.firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
+                ?.items.orEmpty()
+            val artistNameLower = artist.title.trim().lowercase()
+            for (album in libraryAlbums) {
+                val matchesArtist = album.subtitle.trim().lowercase().contains(artistNameLower)
+                if (!matchesArtist) continue
+                val normId = album.browseId?.let(::normalizedPlaylistId)
+                val normTitle = album.title.trim().lowercase()
+                if ((normId != null && normId in seenIds) || normTitle in seenTitles) continue
+                groups += LibraryArtistAlbumGroup(
+                    id = album.browseId ?: "lib_shelf_album:$rawId:$normTitle",
+                    title = album.title,
+                    subtitle = album.subtitle,
+                    thumbnailUrl = album.thumbnailUrl,
+                    albumId = album.browseId,
+                    songs = emptyList(),
+                )
+                if (normId != null) seenIds.add(normId)
+                seenTitles.add(normTitle)
+            }
         }
 
         if (looseSingles.isNotEmpty()) {

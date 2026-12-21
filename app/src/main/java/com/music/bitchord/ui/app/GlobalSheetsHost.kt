@@ -2782,30 +2782,16 @@ internal fun GlobalSheetsHost(
             AppSettings.setWebDavPassword(password)
             actions.onDismissWebDavEditor()
         }
-        if (melodicDark) {
-            com.music.bitchord.ui.melodic.MelodicServerEditorDialog(
-                title = stringResource(R.string.webdav),
-                description = stringResource(R.string.webdav_description),
-                fields = fields,
-                canSubmit = { it[0].isNotBlank() },
-                testFailedRes = R.string.webdav_test_failed,
-                onTest = onTestWebDav,
-                onSave = onSaveWebDav,
-                onDismiss = actions.onDismissWebDavEditor,
-            )
-        } else {
-            ServerEditorHost(
-                hazeState = state.hazeState,
-                title = stringResource(R.string.webdav),
-                description = stringResource(R.string.webdav_description),
-                fields = fields,
-                canSubmit = { it[0].isNotBlank() },
-                testFailedRes = R.string.webdav_test_failed,
-                onTest = onTestWebDav,
-                onSave = onSaveWebDav,
-                onDismiss = actions.onDismissWebDavEditor,
-            )
-        }
+        com.music.bitchord.ui.melodic.MelodicServerEditorDialog(
+            title = stringResource(R.string.webdav),
+            description = stringResource(R.string.webdav_description),
+            fields = fields,
+            canSubmit = { it[0].isNotBlank() },
+            testFailedRes = R.string.webdav_test_failed,
+            onTest = onTestWebDav,
+            onSave = onSaveWebDav,
+            onDismiss = actions.onDismissWebDavEditor,
+        )
     }
 
     if (state.showSmbEditor) {
@@ -2852,30 +2838,16 @@ internal fun GlobalSheetsHost(
             AppSettings.setSmbPassword(password)
             actions.onDismissSmbEditor()
         }
-        if (melodicDark) {
-            com.music.bitchord.ui.melodic.MelodicServerEditorDialog(
-                title = stringResource(R.string.smb),
-                description = stringResource(R.string.smb_description),
-                fields = fields,
-                canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
-                testFailedRes = R.string.smb_test_failed,
-                onTest = onTestSmb,
-                onSave = onSaveSmb,
-                onDismiss = actions.onDismissSmbEditor,
-            )
-        } else {
-            ServerEditorHost(
-                hazeState = state.hazeState,
-                title = stringResource(R.string.smb),
-                description = stringResource(R.string.smb_description),
-                fields = fields,
-                canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
-                testFailedRes = R.string.smb_test_failed,
-                onTest = onTestSmb,
-                onSave = onSaveSmb,
-                onDismiss = actions.onDismissSmbEditor,
-            )
-        }
+        com.music.bitchord.ui.melodic.MelodicServerEditorDialog(
+            title = stringResource(R.string.smb),
+            description = stringResource(R.string.smb_description),
+            fields = fields,
+            canSubmit = { it[0].isNotBlank() && it[1].isNotBlank() },
+            testFailedRes = R.string.smb_test_failed,
+            onTest = onTestSmb,
+            onSave = onSaveSmb,
+            onDismiss = actions.onDismissSmbEditor,
+        )
     }
 
     val uploadConflict: com.music.bitchord.data.webdav.WebDavUploads.ConflictRequest? by com.music.bitchord.data.webdav.WebDavUploads.conflict.collectAsStateWithLifecycle()
@@ -2966,30 +2938,16 @@ internal fun GlobalSheetsHost(
     }
 
     state.editingSource?.let { config ->
-        if (melodicDark) {
-            com.music.bitchord.ui.melodic.MelodicSourceEditorDialog(
-                config = config,
-                onDismiss = actions.onDismissEditingSource,
-                onSaved = actions.onDismissEditingSource,
-                onDelete = {
-                    SourceRegistry.remove(config.id)
-                    actions.onDismissEditingSource()
-                },
-                scope = scope,
-            )
-        } else {
-            SourceEditorAlert(
-                hazeState = state.hazeState,
-                config = config,
-                onDismiss = actions.onDismissEditingSource,
-                onSaved = actions.onDismissEditingSource,
-                onDelete = {
-                    SourceRegistry.remove(config.id)
-                    actions.onDismissEditingSource()
-                },
-                scope = scope,
-            )
-        }
+        com.music.bitchord.ui.melodic.MelodicSourceEditorDialog(
+            config = config,
+            onDismiss = actions.onDismissEditingSource,
+            onSaved = actions.onDismissEditingSource,
+            onDelete = {
+                SourceRegistry.remove(config.id)
+                actions.onDismissEditingSource()
+            },
+            scope = scope,
+        )
     }
 
     state.choosingSourceQuality?.let { config ->
