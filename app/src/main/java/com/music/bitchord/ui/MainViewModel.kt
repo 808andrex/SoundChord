@@ -3113,9 +3113,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // and the dozen-odd artwork browses after it went out at launch with
         // Home's own requests, to the same host, for a page not yet opened.
         if (_signedIn.value) {
-            loadLibrary()
+            if (AppSettings.ytmSyncOnLaunch.value) {
+                loadLibrary()
+                loadPlaylists()
+            }
             loadAccount()
-            loadPlaylists()
         }
         viewModelScope.launch {
             // drop(1): the current value is just the count so far, not a play.

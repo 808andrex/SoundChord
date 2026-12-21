@@ -565,8 +565,15 @@ object Innertube {
 
     // ---- Public API ---------------------------------------------------------
 
-    suspend fun browse(browseId: String, params: String? = null): JsonObject =
-        postMusic("browse") {
+    @Volatile
+    var personalizeFeeds: Boolean = true
+
+    suspend fun browse(
+        browseId: String,
+        params: String? = null,
+        authenticated: Boolean = true,
+    ): JsonObject =
+        postMusic("browse", authenticated = authenticated) {
             put("browseId", browseId)
             params?.let { put("params", it) }
         }
@@ -577,11 +584,15 @@ object Innertube {
      * query parameters rather than in the body, and answers with a bare
      * continuation envelope carrying the same row renderers.
      */
-    suspend fun browseContinuation(token: String): JsonObject = postMusic(
+    suspend fun browseContinuation(
+        token: String,
+        authenticated: Boolean = true,
+    ): JsonObject = postMusic(
         endpoint = "browse",
         // The web client passes the token in the body and the older query-string
         // form is still honoured; both are sent so either is enough.
         query = mapOf("ctoken" to token, "continuation" to token, "type" to "next"),
+        authenticated = authenticated,
     ) {
         put("continuation", token)
     }
@@ -1206,13 +1217,14 @@ object Innertube {
         query: Map<String, String> = emptyMap(),
         /** The context's `gl`; null sends none. */
         region: String? = currentRegion,
+        authenticated: Boolean = true,
         bodyExtras: JsonObjectBuilder.() -> Unit,
     ): JsonObject {
         // This is the common authenticated request path: Home, Library,
         // likes, playlists, account menus and all their continuations pass
         // through it. Waiting here makes restoration process-wide rather than
         // a special case implemented by whichever screen happened to open.
-        if (cookie != null) ensureSessionScope()
+        if (authenticated && cookie != null) ensureSessionScope()
         val session = scope
         val clientVersion = webRemixVersion
         val response = withRetry {
@@ -1231,14 +1243,16 @@ object Innertube {
                 header("X-YouTube-Client-Name", WEB_REMIX_CLIENT_ID)
                 header("X-YouTube-Client-Version", clientVersion)
                 visitorData?.let { header("X-Goog-Visitor-Id", it) }
-                cookie?.let { c ->
-                    header("Cookie", c)
-                    // Which account in the jar, and which brand channel of it.
-                    // Both were fixed at "the first one" before — see
-                    // [SessionScope].
-                    header("X-Goog-AuthUser", authUserFor(session))
-                    pageIdFor(session)?.let { header("X-Goog-PageId", it) }
-                    sapisidFrom(c)?.let { header("Authorization", sapisidHash(it)) }
+                if (authenticated) {
+                    cookie?.let { c ->
+                        header("Cookie", c)
+                        // Which account in the jar, and which brand channel of it.
+                        // Both were fixed at "the first one" before — see
+                        // [SessionScope].
+                        header("X-Goog-AuthUser", authUserFor(session))
+                        pageIdFor(session)?.let { header("X-Goog-PageId", it) }
+                        sapisidFrom(c)?.let { header("Authorization", sapisidHash(it)) }
+                    }
                 }
                 setBody(
                     buildJsonObject {
@@ -1257,7 +1271,9 @@ object Innertube {
                                 // `onBehalfOfUser` it cannot tie to the cookie
                                 // with 401, so a guess here would take the
                                 // whole app down rather than just history.
-                                dataSyncIdFor(session)?.let { put("onBehalfOfUser", it) }
+                                if (authenticated) {
+                                    dataSyncIdFor(session)?.let { put("onBehalfOfUser", it) }
+                                }
                             }
                             putJsonObject("request") { put("useSsl", true) }
                         }

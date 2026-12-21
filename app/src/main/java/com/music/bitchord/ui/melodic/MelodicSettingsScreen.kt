@@ -254,7 +254,6 @@ fun MelodicSettingsScreen(
             "youtube music",
             "spotify",
             "discord",
-            "last.fm",
             "listenbrainz",
             "scrobbling",
             "replay",

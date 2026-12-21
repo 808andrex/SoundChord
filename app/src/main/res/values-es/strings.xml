@@ -2470,4 +2470,21 @@
     <string name="melodic_storage_free_up_space">Liberar espacio</string>
     <string name="melodic_integrations_title">Integraciones</string>
     <string name="melodic_integrations_account_section">Cuenta de Google / YouTube Music</string>
+    <string name="melodic_integrations_subtitle">Conecta tus cuentas y servicios externos</string>
+    <string name="melodic_integrations_backup_replay">Copia de seguridad y Replay</string>
+    <string name="melodic_integrations_backup_replay_desc">Google Drive, JSON local y Replay</string>
+    <string name="melodic_ytm_sync_now">Sincronizar ahora</string>
+    <string name="melodic_ytm_syncing">Sincronizando biblioteca…</string>
+    <string name="melodic_ytm_switch_or_add">Cambiar o agregar cuenta</string>
+    <string name="melodic_ytm_add_account">Agregar otra cuenta</string>
+    <string name="melodic_ytm_remove_account">Quitar cuenta</string>
+    <string name="melodic_ytm_connected_pill">Conectado</string>
+    <string name="melodic_scrobble_page_subtitle">Registra lo que escuchas y mantén tu historial al día.</string>
+    <string name="melodic_ytm_sync_section">Qué se mantiene sincronizado</string>
+    <string name="melodic_ytm_report_history">Enviar reproducciones al historial de YouTube</string>
+    <string name="melodic_ytm_report_history_subtitle">Registra lo que escuchas en tu historial de YouTube Music</string>
+    <string name="melodic_ytm_personalize_feeds">Personalizar Inicio y Explorar</string>
+    <string name="melodic_ytm_personalize_feeds_subtitle">Usa tu cuenta para las recomendaciones de Inicio y Explorar</string>
+    <string name="melodic_ytm_sync_on_launch">Sincronizar biblioteca al iniciar</string>
+    <string name="melodic_ytm_sync_on_launch_subtitle">Actualiza tu biblioteca de YouTube Music automáticamente al abrir la app</string>
 </resources>

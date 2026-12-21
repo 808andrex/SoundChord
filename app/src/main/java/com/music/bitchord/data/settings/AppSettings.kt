@@ -481,6 +481,9 @@ object AppSettings {
      * without Premium only costs that account the faster anonymous route.
      */
     val youtubePremiumAudio = MutableStateFlow(false)
+    val ytmReportPlaybackHistory = MutableStateFlow(true)
+    val ytmPersonalizeFeeds = MutableStateFlow(true)
+    val ytmSyncOnLaunch = MutableStateFlow(true)
 
     /**
      * Widens stereo output via [com.music.bitchord.playback.SpatialAudioProcessor],
@@ -1373,6 +1376,10 @@ object AppSettings {
         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
+        ytmReportPlaybackHistory.value = prefs.getBoolean(KEY_YTM_REPORT_PLAYBACK_HISTORY, true)
+        ytmPersonalizeFeeds.value = prefs.getBoolean(KEY_YTM_PERSONALIZE_FEEDS, true)
+        com.music.bitchord.data.innertube.Innertube.personalizeFeeds = ytmPersonalizeFeeds.value
+        ytmSyncOnLaunch.value = prefs.getBoolean(KEY_YTM_SYNC_ON_LAUNCH, true)
         spatialAudio.value = prefs.getBoolean(KEY_SPATIAL_AUDIO, false)
         equalizerEnabled.value = prefs.getBoolean(KEY_EQ_ENABLED, false)
         equalizerMode.value = runCatching {
@@ -1856,6 +1863,22 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, value).apply()
         // Remembered URLs were picked under the old route; the next play asks again.
         StreamResolver.forgetResolved()
+    }
+
+    fun setYtmReportPlaybackHistory(value: Boolean) {
+        ytmReportPlaybackHistory.value = value
+        prefs.edit().putBoolean(KEY_YTM_REPORT_PLAYBACK_HISTORY, value).apply()
+    }
+
+    fun setYtmPersonalizeFeeds(value: Boolean) {
+        ytmPersonalizeFeeds.value = value
+        com.music.bitchord.data.innertube.Innertube.personalizeFeeds = value
+        prefs.edit().putBoolean(KEY_YTM_PERSONALIZE_FEEDS, value).apply()
+    }
+
+    fun setYtmSyncOnLaunch(value: Boolean) {
+        ytmSyncOnLaunch.value = value
+        prefs.edit().putBoolean(KEY_YTM_SYNC_ON_LAUNCH, value).apply()
     }
 
     fun setSpatialAudio(value: Boolean) {
@@ -3228,6 +3251,9 @@ object AppSettings {
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"
+    private const val KEY_YTM_REPORT_PLAYBACK_HISTORY = "ytm_report_playback_history"
+    private const val KEY_YTM_PERSONALIZE_FEEDS = "ytm_personalize_feeds"
+    private const val KEY_YTM_SYNC_ON_LAUNCH = "ytm_sync_on_launch"
     private const val KEY_SPATIAL_AUDIO = "spatial_audio"
     private const val KEY_EQ_ENABLED = "equalizer_enabled"
     private const val KEY_EQ_MODE = "equalizer_mode"

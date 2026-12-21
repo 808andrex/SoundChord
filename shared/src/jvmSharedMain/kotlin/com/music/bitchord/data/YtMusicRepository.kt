@@ -125,7 +125,7 @@ object YtMusicRepository {
         }
 
     suspend fun home(): Result<HomeFeed> = call("home") {
-        val home = Innertube.browse("FEmusic_home")
+        val home = Innertube.browse("FEmusic_home", authenticated = Innertube.personalizeFeeds)
         HomeFeed(
             shelves = normalizeHomeShelves(InnertubeParser.parseHome(home)),
             continuation = InnertubeParser.continuationToken(home),
@@ -152,7 +152,7 @@ object YtMusicRepository {
      * FEmusic_new_releases are one-shot and don't participate.
      */
     suspend fun moreHome(token: String): Result<HomeFeed> = call("home:more") {
-        val response = Innertube.browseContinuation(token)
+        val response = Innertube.browseContinuation(token, authenticated = Innertube.personalizeFeeds)
         HomeFeed(
             shelves = normalizeHomeShelves(InnertubeParser.parseHomeContinuation(response)),
             continuation = InnertubeParser.continuationToken(response),
@@ -942,12 +942,12 @@ object YtMusicRepository {
     private const val RECENT_LIMIT = 20
 
     private suspend fun shelvesOf(browseId: String): List<HomeShelf> =
-        InnertubeParser.parseHome(Innertube.browse(browseId))
+        InnertubeParser.parseHome(Innertube.browse(browseId, authenticated = Innertube.personalizeFeeds))
 
     /** The server-defined mood and genre categories used by Explore. */
     suspend fun moodAndGenres(includeForYou: Boolean = false): Result<List<MoodGenreSection>> = call("moods-and-genres") {
         InnertubeParser.parseMoodAndGenres(
-            Innertube.browse("FEmusic_moods_and_genres"),
+            Innertube.browse("FEmusic_moods_and_genres", authenticated = Innertube.personalizeFeeds),
             includeForYou = includeForYou,
         )
     }
@@ -961,7 +961,7 @@ object YtMusicRepository {
         val key = "$browseId:${params.orEmpty()}"
         moodGenreShelfCache[key]?.let { return Result.success(it) }
         return call("mood-genre:$browseId") {
-            val response = Innertube.browse(browseId, params)
+            val response = Innertube.browse(browseId, params, authenticated = Innertube.personalizeFeeds)
             val shelves = InnertubeParser.parseHome(response)
             val description = InnertubeParser.parseDescription(response)?.trim()?.takeIf(String::isNotEmpty)
             if (description != null && shelves.isNotEmpty()) {

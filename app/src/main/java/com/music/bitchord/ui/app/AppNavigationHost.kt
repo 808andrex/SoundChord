@@ -2117,6 +2117,9 @@ internal fun AppNavigationHost(
                     onSpotifyCanvasAuth = actions.onShowSpotifyCanvasAuth,
                 )
             } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
+                val googleAccounts by viewModel.googleAccounts.collectAsStateWithLifecycle()
+                val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
+                val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
                 SettingsScreen(
                     section = (pageRoute as? AppRoute.SettingsSection)?.category,
                     onOpenSection = { navigator.push(AppRoute.SettingsSection(it)) },
@@ -2156,6 +2159,14 @@ internal fun AppNavigationHost(
                     onOpenDiscord = { navigator.push(AppRoute.Discord) },
                     onOpenListenBrainzLogin = actions.onShowListenBrainzLogin,
                     onOpenLastfmLogin = actions.onShowLastfmLogin,
+                    googleAccounts = googleAccounts,
+                    activeAccountId = activeAccountId,
+                    activeProfileId = activeProfileId,
+                    isLibrarySyncing = MainViewModel.Feed.LIBRARY in states.refreshing,
+                    onSyncLibrary = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
+                    onLoadChannels = { viewModel.loadChannels() },
+                    onSelectProfile = { accId, profId -> viewModel.selectProfile(accId, profId) },
+                    onRemoveAccount = { accId -> viewModel.removeAccount(accId) },
                 )
             } else if (page != null) {
                 val folder = if (page.browseId.isDeviceFolder()) {

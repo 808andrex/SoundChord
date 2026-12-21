@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.luminance
 import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 
 @Immutable
-internal data class MelodicSettingsPalette(
+data class MelodicSettingsPalette(
     val isLight: Boolean,
     val background: Color,
     val cardBg: Color,
@@ -28,7 +28,7 @@ internal data class MelodicSettingsPalette(
 )
 
 @Composable
-internal fun rememberMelodicSettingsPalette(): MelodicSettingsPalette {
+fun rememberMelodicSettingsPalette(): MelodicSettingsPalette {
     val visualConfig = LocalSoundChordVisualConfig.current
     val isLight = !visualConfig.isMelodicDark &&
         MaterialTheme.colorScheme.background.luminance() >= 0.5f

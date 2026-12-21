@@ -248,6 +248,15 @@ fun SettingsScreen(
     onOpenListenBrainzLogin: () -> Unit = {},
     /** Opens Last.fm login dialog from Melodic Integrations. */
     onOpenLastfmLogin: () -> Unit = {},
+    /** Google accounts for Melodic YouTube Music switcher. */
+    googleAccounts: List<com.music.bitchord.auth.GoogleAccountSession> = emptyList(),
+    activeAccountId: String? = null,
+    activeProfileId: String? = null,
+    isLibrarySyncing: Boolean = false,
+    onSyncLibrary: () -> Unit = {},
+    onLoadChannels: () -> Unit = {},
+    onSelectProfile: (String, String) -> Unit = { _, _ -> },
+    onRemoveAccount: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -644,13 +653,55 @@ fun SettingsScreen(
             signedIn = signedIn,
             account = account,
             channelName = channelName,
-            onSignIn = onSignIn,
-            onSwitchChannel = onSwitchChannel,
-            onSignOut = onSignOut,
+            onOpenYouTubeMusic = { onOpenSection(SettingsCategory.MELODIC_YOUTUBE_MUSIC) },
             onOpenSpotify = onOpenSpotify,
             onOpenDiscord = onOpenDiscord,
+            onOpenListenBrainz = { onOpenSection(SettingsCategory.MELODIC_LISTENBRAINZ) },
+            onOpenBackupReplay = { onOpenSection(SettingsCategory.MELODIC_BACKUP_REPLAY) },
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_YOUTUBE_MUSIC) {
+        com.music.bitchord.ui.melodic.MelodicYouTubeMusicScreen(
+            signedIn = signedIn,
+            account = account,
+            channelName = channelName,
+            googleAccounts = googleAccounts,
+            activeAccountId = activeAccountId,
+            activeProfileId = activeProfileId,
+            isSyncing = isLibrarySyncing,
+            onSignIn = onSignIn,
+            onSyncLibrary = onSyncLibrary,
+            onLoadChannels = onLoadChannels,
+            onSelectProfile = onSelectProfile,
+            onAddAccount = onSignIn,
+            onRemoveAccount = onRemoveAccount,
+            onSignOut = onSignOut,
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_LISTENBRAINZ) {
+        com.music.bitchord.ui.melodic.MelodicListenBrainzScreen(
             onOpenListenBrainzLogin = onOpenListenBrainzLogin,
-            onOpenLastfmLogin = onOpenLastfmLogin,
+            onBack = onBack,
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.MELODIC_BACKUP_REPLAY) {
+        com.music.bitchord.ui.melodic.MelodicBackupReplayScreen(
+            onOpenReplay = onOpenReplay,
+            onDriveBackup = onDriveBackup,
             onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,
@@ -4115,6 +4166,9 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     MELODIC_GESTURES(R.string.melodic_gestures_title),
     MELODIC_STORAGE(R.string.storage),
     MELODIC_INTEGRATIONS(R.string.melodic_integrations_title),
+    MELODIC_YOUTUBE_MUSIC(R.string.youtube_music_account),
+    MELODIC_LISTENBRAINZ(R.string.scrobbling),
+    MELODIC_BACKUP_REPLAY(R.string.melodic_integrations_backup_replay),
     ;
 
     val icon: ImageVector
@@ -4147,6 +4201,9 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             MELODIC_GESTURES -> SfIcons.Appearance
             MELODIC_STORAGE -> SfIcons.Storage
             MELODIC_INTEGRATIONS -> SfIcons.Person
+            MELODIC_YOUTUBE_MUSIC -> SfIcons.PlayCircle
+            MELODIC_LISTENBRAINZ -> SfIcons.Cloud
+            MELODIC_BACKUP_REPLAY -> SfIcons.BarChart
         }
 }
 

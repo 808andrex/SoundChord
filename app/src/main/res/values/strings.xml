@@ -2346,4 +2346,21 @@
     <string name="melodic_storage_free_up_space">Free up space</string>
     <string name="melodic_integrations_title">Integrations</string>
     <string name="melodic_integrations_account_section">Google / YouTube Music Account</string>
+    <string name="melodic_integrations_subtitle">Connect your accounts and external services</string>
+    <string name="melodic_integrations_backup_replay">Backup &amp; Replay</string>
+    <string name="melodic_integrations_backup_replay_desc">Google Drive, local JSON and Replay</string>
+    <string name="melodic_ytm_sync_now">Sync now</string>
+    <string name="melodic_ytm_syncing">Syncing library…</string>
+    <string name="melodic_ytm_switch_or_add">Switch or add account</string>
+    <string name="melodic_ytm_add_account">Add another account</string>
+    <string name="melodic_ytm_remove_account">Remove account</string>
+    <string name="melodic_ytm_connected_pill">Connected</string>
+    <string name="melodic_scrobble_page_subtitle">Scrobble what you play and keep your listening history up to date.</string>
+    <string name="melodic_ytm_sync_section">What stays in sync</string>
+    <string name="melodic_ytm_report_history">Send plays to YouTube history</string>
+    <string name="melodic_ytm_report_history_subtitle">Registers what you listen to in your YouTube Music history</string>
+    <string name="melodic_ytm_personalize_feeds">Personalize Home &amp; Explore</string>
+    <string name="melodic_ytm_personalize_feeds_subtitle">Use your account for Home and Explore recommendations</string>
+    <string name="melodic_ytm_sync_on_launch">Sync library on launch</string>
+    <string name="melodic_ytm_sync_on_launch_subtitle">Automatically refresh your YouTube Music library when opening the app</string>
 </resources>

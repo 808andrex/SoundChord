@@ -14,22 +14,32 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.SmartButton
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.melodic.MelodicSettingsPalette
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -780,8 +792,7 @@ fun DiscordDialogHost(
         DiscordDialog.STATUS -> {
             val current by AppSettings.discordStatus.collectAsStateWithLifecycle()
             val copy = localizedStatusCopy()
-            ChoiceAlert(
-                hazeState = hazeState,
+            DiscordMelodicChoiceSheet(
                 title = stringResource(R.string.status),
                 message = stringResource(R.string.status_dialog_message),
                 options = DiscordPresenceStatus.entries,
@@ -802,14 +813,13 @@ fun DiscordDialogHost(
             // lookup can't happen inside it.
             val name = AppSettings.discordActivityName.value.ifEmpty { appName() }
             val copy = localizedActivityCopy()
-            ChoiceAlert(
-                hazeState = hazeState,
+            DiscordMelodicChoiceSheet(
                 title = stringResource(R.string.activity),
                 message = stringResource(R.string.activity_dialog_message),
                 options = DiscordActivityKind.entries,
                 selected = kindOf(current),
                 label = { copy.getValue(it).first },
-                detail = { "\"${copy.getValue(it).second} $name\"" },
+                detail = { "${copy.getValue(it).second} $name" },
                 onSelect = {
                     AppSettings.setDiscordActivityType(it.value)
                     onDismiss()
@@ -821,8 +831,7 @@ fun DiscordDialogHost(
         DiscordDialog.ACTIVITY_NAME -> {
             val current by AppSettings.discordActivityName.collectAsStateWithLifecycle()
             var input by remember { mutableStateOf(current) }
-            TextValueAlert(
-                hazeState = hazeState,
+            DiscordMelodicNameSheet(
                 title = stringResource(R.string.name),
                 message = stringResource(R.string.activity_name_message, appName()),
                 placeholder = appName(),
@@ -867,3 +876,236 @@ fun DiscordDialogHost(
 @Composable
 private fun appName(): String =
     LocalContext.current.getString(R.string.app_name).removeSuffix(" Dev")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> DiscordMelodicChoiceSheet(
+    title: String,
+    message: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    detail: (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette: MelodicSettingsPalette = rememberMelodicSettingsPalette()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardBg,
+        contentColor = palette.textPrimary,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = message,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { option ->
+                    val isSelected = option == selected
+                    val rowShape = RoundedCornerShape(18.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .background(if (isSelected) palette.pillSelectedBg else palette.rowBg)
+                            .border(
+                                width = if (isSelected) 1.2.dp else 0.75.dp,
+                                color = if (isSelected) palette.pillSelectedBorder else palette.border,
+                                shape = rowShape,
+                            )
+                            .clickable { onSelect(option) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = label(option),
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = detail(option),
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                        if (isSelected) {
+                            Spacer(Modifier.width(10.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .background(palette.rowBg)
+                    .border(0.75.dp, palette.border, CircleShape)
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.cancel),
+                    color = palette.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiscordMelodicNameSheet(
+    title: String,
+    message: String,
+    placeholder: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette: MelodicSettingsPalette = rememberMelodicSettingsPalette()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val fieldBg = if (palette.isLight) palette.searchBg else Color(0xFF2A2A2A)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardBg,
+        contentColor = palette.textPrimary,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = message,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(fieldBg)
+                    .border(0.75.dp, palette.border, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        color = palette.textSecondary,
+                        fontSize = 15.sp,
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                    ),
+                    cursorBrush = SolidColor(palette.textPrimary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .background(palette.rowBg)
+                        .border(0.75.dp, palette.border, CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        color = palette.textSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .background(palette.textPrimary)
+                        .clickable(onClick = onSave)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.save),
+                        color = palette.background,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
