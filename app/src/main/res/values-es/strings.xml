@@ -2468,4 +2468,6 @@
     <string name="melodic_storage_legend_downloads_local">Música descargada y local</string>
     <string name="melodic_storage_legend_database_data">Base de datos / Datos de la app</string>
     <string name="melodic_storage_free_up_space">Liberar espacio</string>
+    <string name="melodic_integrations_title">Integraciones</string>
+    <string name="melodic_integrations_account_section">Cuenta de Google / YouTube Music</string>
 </resources>

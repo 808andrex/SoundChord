@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -95,6 +96,7 @@ fun MelodicSettingsScreen(
     onOpenPlayback: () -> Unit,
     onOpenPersonalization: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenIntegrations: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -240,6 +242,27 @@ fun MelodicSettingsScreen(
             "carpeta",
             "folder",
         ).any { it.contains(needle, ignoreCase = true) }
+        val integrationsTitle = stringResource(R.string.melodic_integrations_title)
+        val integrationsMatches = needle.isEmpty() || listOf(
+            integrationsTitle,
+            stringResource(R.string.melodic_integrations_account_section),
+            stringResource(R.string.account_integrations),
+            stringResource(R.string.listen_as),
+            stringResource(R.string.youtube_premium_audio),
+            "integraciones",
+            "integrations",
+            "youtube music",
+            "spotify",
+            "discord",
+            "last.fm",
+            "listenbrainz",
+            "scrobbling",
+            "replay",
+            "copia de seguridad",
+            "backup",
+            "drive",
+            "google",
+        ).any { it.contains(needle, ignoreCase = true) }
 
         Column(
             modifier = Modifier
@@ -285,6 +308,15 @@ fun MelodicSettingsScreen(
                     icon = SfIcons.Storage,
                     title = storageTitle,
                     onClick = onOpenStorage,
+                )
+                hasPreviousCard = true
+            }
+            if (integrationsMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Rounded.Extension,
+                    title = integrationsTitle,
+                    onClick = onOpenIntegrations,
                 )
             }
             Spacer(

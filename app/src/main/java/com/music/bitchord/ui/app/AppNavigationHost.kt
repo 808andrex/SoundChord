@@ -2147,6 +2147,11 @@ internal fun AppNavigationHost(
                     onConfirmBitPerfect = actions.onConfirmBitPerfect,
                     onConfirmFixedVolume = actions.onConfirmFixedVolume,
                     contentPadding = states.listPadding,
+                    channelName = states.selectedChannelName,
+                    onSwitchChannel = {
+                        viewModel.loadChannels()
+                        actions.onShowAccountSelector()
+                    },
                 )
             } else if (page != null) {
                 val folder = if (page.browseId.isDeviceFolder()) {
