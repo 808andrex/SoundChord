@@ -240,6 +240,14 @@ fun SettingsScreen(
     channelName: String? = null,
     /** Opens the YouTube Music channel/profile switcher. */
     onSwitchChannel: () -> Unit = {},
+    /** Opens Spotify library/login from Melodic Integrations. */
+    onOpenSpotify: () -> Unit = {},
+    /** Opens Discord Rich Presence settings from Melodic Integrations. */
+    onOpenDiscord: () -> Unit = {},
+    /** Opens ListenBrainz token login dialog from Melodic Integrations. */
+    onOpenListenBrainzLogin: () -> Unit = {},
+    /** Opens Last.fm login dialog from Melodic Integrations. */
+    onOpenLastfmLogin: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -639,6 +647,10 @@ fun SettingsScreen(
             onSignIn = onSignIn,
             onSwitchChannel = onSwitchChannel,
             onSignOut = onSignOut,
+            onOpenSpotify = onOpenSpotify,
+            onOpenDiscord = onOpenDiscord,
+            onOpenListenBrainzLogin = onOpenListenBrainzLogin,
+            onOpenLastfmLogin = onOpenLastfmLogin,
             onBack = onBack,
             contentPadding = contentPadding,
             modifier = modifier,

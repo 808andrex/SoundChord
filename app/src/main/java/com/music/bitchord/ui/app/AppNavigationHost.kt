@@ -2152,6 +2152,10 @@ internal fun AppNavigationHost(
                         viewModel.loadChannels()
                         actions.onShowAccountSelector()
                     },
+                    onOpenSpotify = { navigator.push(AppRoute.Spotify) },
+                    onOpenDiscord = { navigator.push(AppRoute.Discord) },
+                    onOpenListenBrainzLogin = actions.onShowListenBrainzLogin,
+                    onOpenLastfmLogin = actions.onShowLastfmLogin,
                 )
             } else if (page != null) {
                 val folder = if (page.browseId.isDeviceFolder()) {
