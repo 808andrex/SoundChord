@@ -81,6 +81,9 @@ object CanvasRepository {
         val title = song.title.cleaned()
         val artist = song.artist.cleaned()
         if (title.isBlank() || artist.isBlank()) return null
+        val cleanTitle = title.cleanCanvasTitle()
+        val primaryArtist = primaryArtistRaw(artist)
+        val hasExtraMetadata = cleanTitle != title || primaryArtist != artist
 
         // Keyed on the track alone. The album is deliberately not part of
         // this: it arrives after the player opens, and keying on it made the
@@ -104,7 +107,25 @@ object CanvasRepository {
                         }
                     }
                 },
-            ) { it.matches(title, artist, album) }
+            ) {
+                it.matches(title, artist, album) ||
+                    (hasExtraMetadata && it.matches(cleanTitle, primaryArtist, null))
+            } ?: if (hasExtraMetadata) {
+                firstHit(
+                    sources = activeProviders.map { provider ->
+                        suspend {
+                            when (provider) {
+                                CanvasProvider.APPLE -> AppleMusicCanvas.search(cleanTitle, primaryArtist, null)
+                                CanvasProvider.TIDAL -> TidalCanvas.search(cleanTitle, primaryArtist, album)
+                                CanvasProvider.COMMUNITY -> CommunityCanvas.search(cleanTitle, primaryArtist, album)
+                                CanvasProvider.SPOTIFY -> SpotifyCanvas.search(cleanTitle, primaryArtist, album)
+                            }
+                        }
+                    },
+                ) { it.matches(cleanTitle, primaryArtist, null) }
+            } else {
+                null
+            }
         }
     }
 

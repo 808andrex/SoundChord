@@ -45,7 +45,25 @@ object AppleMusicCanvas {
 
     fun search(title: String, artist: String, album: String?): CanvasArtwork? {
         val bearer = token() ?: return null
+        searchOnce(bearer, title, artist, album)?.let { return it }
 
+        val cleanTitle = title.cleanCanvasTitle()
+        val primaryArtist = primaryArtistRaw(artist)
+        if (cleanTitle != title || primaryArtist != artist) {
+            searchOnce(bearer, cleanTitle, primaryArtist, album)?.let { return it }
+            if (!album.isNullOrBlank()) {
+                searchOnce(bearer, cleanTitle, primaryArtist, null)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun searchOnce(
+        bearer: String,
+        title: String,
+        artist: String,
+        album: String?,
+    ): CanvasArtwork? {
         // The catalog search is term-based, so fold everything we know into
         // the term — an artist name alone pulls in their whole discography and
         // the scoring below then has to reject all of it.
@@ -199,12 +217,14 @@ object AppleMusicCanvas {
         val wanted = splitArtists(artist)
         val credited = splitArtists(hitArtist)
         if (wanted.isEmpty() || credited.isEmpty()) return null
-        if (!wanted.all { want -> credited.any { it == want } }) return null
+        val allArtistsMatch = wanted.all { want -> credited.any { it == want } }
+        val primaryArtistMatch = credited.any { it == wanted.first() }
+        if (!allArtistsMatch && !primaryArtistMatch) return null
 
-        var score = 10
+        var score = if (allArtistsMatch) 10 else 6
 
-        val wantTitle = title.normalizeForMatch()
-        val hitTitle = hitName.normalizeForMatch()
+        val wantTitle = title.cleanCanvasTitle().normalizeForMatch()
+        val hitTitle = hitName.cleanCanvasTitle().normalizeForMatch()
         score += when {
             hitTitle == wantTitle -> 15
             hitTitle.contains(wantTitle) || wantTitle.contains(hitTitle) -> 7

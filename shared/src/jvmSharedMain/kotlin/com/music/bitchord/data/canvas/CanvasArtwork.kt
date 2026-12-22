@@ -49,14 +49,18 @@ data class CanvasArtwork(
      * for most of a session.
      */
     fun matches(wantTitle: String, wantArtist: String, wantAlbum: String?): Boolean {
+        val wantCleanTitle = wantTitle.cleanCanvasTitle().normalizeForMatch()
+        val gotCleanTitle = title?.cleanCanvasTitle()?.normalizeForMatch()
         val titleOk = title == null || wantTitle.isBlank() ||
-            title.normalizeForMatch() == wantTitle.normalizeForMatch()
+            title.normalizeForMatch() == wantTitle.normalizeForMatch() ||
+            (wantCleanTitle.isNotBlank() && gotCleanTitle == wantCleanTitle)
 
         val titleArtists = splitArtists(wantArtist)
         val ourArtists = splitArtists(artist.orEmpty())
         val artistOk = artist == null || wantArtist.isBlank() ||
             (titleArtists.isNotEmpty() && ourArtists.isNotEmpty() &&
-                titleArtists.all { want -> ourArtists.any { it == want } })
+                (titleArtists.all { want -> ourArtists.any { it == want } } ||
+                    ourArtists.any { it == titleArtists.first() }))
 
         val albumOk = album.isNullOrBlank() || wantAlbum.isNullOrBlank() ||
             album.normalizeForMatch() == wantAlbum.normalizeForMatch()
@@ -64,6 +68,31 @@ data class CanvasArtwork(
         return titleOk && artistOk && albumOk
     }
 }
+
+private val EXTRA_TITLE_SUFFIXES = Regex(
+    """\((?:from|feat\.?|ft\.?|featuring|with|official|lyrical|video|audio|remaster(?:ed)?|live|bonus|deluxe|expanded|single|explicit|clean)[^)]*\)|""" +
+        """\[(?:from|feat\.?|ft\.?|featuring|with|official|lyrical|video|audio|remaster(?:ed)?|live|bonus|deluxe|expanded|single|explicit|clean)[^]]*]|""" +
+        """\s+-\s+(?:remaster(?:ed)?(?:\s+\d{4})?|radio\s+edit|single\s+version|clean|explicit|live).*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Strips soundtrack/collaboration/edition suffixes such as `(from ...)`,
+ * `[from ...]`, `(feat. ...)`, `(with ...)`, `(Official ...)`, and `- Remastered`.
+ */
+fun String.cleanCanvasTitle(): String =
+    replace(EXTRA_TITLE_SUFFIXES, " ")
+        .substringBefore(" | ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .ifBlank { this }
+
+/** Returns the first credited artist in its original casing for catalog search queries. */
+fun primaryArtistRaw(raw: String): String =
+    raw.split(ARTIST_SEPARATORS)
+        .map { it.trim() }
+        .firstOrNull { it.isNotBlank() }
+        ?: raw.trim()
 
 /**
  * Case, accents and punctuation all differ between YouTube Music, Apple and
