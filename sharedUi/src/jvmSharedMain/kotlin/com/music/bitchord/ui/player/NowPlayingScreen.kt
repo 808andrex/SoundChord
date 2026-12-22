@@ -1016,13 +1016,22 @@ fun NowPlayingScreen(
     // Square video thumbnails: the picture takes the sleeve's own slot, cropped
     // to it, in place of the full-width box at the video's shape.
     val squareVideo = videoMode && VideoThumbnails.square
-    val canvas = rememberCanvasArtwork(song)?.takeUnless { videoMode }?.let {
-        // Apple's 3:4 rendition runs under the whole phone screen, the way its
-        // own player shows it; the square one stays the fallback.
-        val tall = it.portraitUrl
-        if (tall != null && playerFillsWindow(windowWidth)) {
-            it.copy(url = tall, fallbackUrl = it.url, portraitUrl = null)
-        } else it
+    val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val disableSpotifyCanvas by PlayerSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
+    val canvasAllowedForStyle = fullBleedArt || !disableSpotifyCanvas
+    val canvas = if (canvasAllowedForStyle && !videoMode) {
+        rememberCanvasArtwork(song)
+            ?.takeIf { fullBleedArt || it.source == CanvasSource.SPOTIFY }
+            ?.let {
+                // Apple's 3:4 rendition runs under the whole phone screen, the way its
+                // own player shows it; the square one stays the fallback.
+                val tall = it.portraitUrl
+                if (tall != null && playerFillsWindow(windowWidth)) {
+                    it.copy(url = tall, fallbackUrl = it.url, portraitUrl = null)
+                } else it
+            }
+    } else {
+        null
     }
     // Whether the picture has a frame on screen; the still frame shows until then.
     var videoRendered by remember(song.videoId) { mutableStateOf(false) }
@@ -1533,7 +1542,6 @@ fun NowPlayingScreen(
             )
         }
     }
-    val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     // Full-bleed is a phone idiom. What the width has to rule out is a player
     // running a foot wider than the column of controls under it — edge to edge
     // meaning "a picture, and separately some controls" rather than "the
@@ -2704,7 +2712,7 @@ fun NowPlayingScreen(
                                 // a tap to reveal, and leaving the reveal gesture
                                 // armed would only eat taps meant for the lines.
                                 LyricsPanel(
-                                    lines = lyrics.orEmpty(),
+                                    lines = lyricsTranslation.panelLines,
                                     subLines = lyricsTranslation.subLines,
                                     trackKey = song.videoId,
                                     playhead = lyricsPlayhead,
@@ -2853,7 +2861,7 @@ fun NowPlayingScreen(
                                 modifier = panelModifier,
                             ) { particleProgress ->
                                 LyricsPanel(
-                                    lines = lyrics.orEmpty(),
+                                    lines = lyricsTranslation.panelLines,
                                     subLines = lyricsTranslation.subLines,
                                     trackKey = song.videoId,
                                     playhead = lyricsPlayhead,
@@ -4567,7 +4575,7 @@ fun NowPlayingScreen(
                                         .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
                                 ) { particleProgress ->
                                     LyricsPanel(
-                                        lines = lyrics.orEmpty(),
+                                        lines = lyricsTranslation.panelLines,
                                         subLines = lyricsTranslation.subLines,
                                         trackKey = song.videoId,
                                         playhead = lyricsPlayhead,

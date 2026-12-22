@@ -16,6 +16,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -139,6 +140,8 @@ import com.music.bitchord.data.lyrics.GrowingWord
 import com.music.bitchord.data.lyrics.LyricAlignment
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.settings.LyricsAnimationStyle
+import com.music.bitchord.data.settings.LyricsFont
 import com.music.bitchord.data.lyrics.translationLanguageName
 import com.music.bitchord.ui.components.OpticalLensPreset
 import com.music.bitchord.ui.components.opticalLiquidGlassLens
@@ -209,6 +212,13 @@ internal fun voiceStyle(
     textAlign = if (alignsRight(text, alignEnd, laneLocked)) TextAlign.Right else TextAlign.Left,
     textDirection = if (isRtl(text)) androidx.compose.ui.text.style.TextDirection.Rtl else androidx.compose.ui.text.style.TextDirection.Ltr,
 )
+
+internal fun TextStyle.withLyricsFont(font: LyricsFont): TextStyle = when (font) {
+    LyricsFont.DEFAULT -> this
+    LyricsFont.CLASSIC -> copy(fontFamily = FontFamily.SansSerif)
+    LyricsFont.SERIF -> copy(fontFamily = FontFamily.Serif)
+    LyricsFont.MONOSPACE -> copy(fontFamily = FontFamily.Monospace)
+}
 
 /**
  * How far back the part of the playing line that hasn't been sung yet is held.
@@ -2775,12 +2785,24 @@ private fun PanelVoice(
     picking: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    // Vazirmatn for Persian/Arabic-script lines; Latin lines keep the player's font.
+    // Vazirmatn for Persian/Arabic-script lines; Latin lines use the selected lyrics font.
+    val lyricsFont by PlayerSettings.lyricsFont.collectAsStateWithLifecycle()
+    val animationStyle by PlayerSettings.lyricsAnimationStyle.collectAsStateWithLifecycle()
     val arabicScript = remember(line.text) { usesArabicScript(line.text) }
     val lyricStyle = if (arabicScript) {
         val vazirmatn = Font(Res.font.vazirmatn_regular)
         remember(style, vazirmatn) { style.copy(fontFamily = FontFamily(vazirmatn)) }
-    } else style
+    } else {
+        remember(style, lyricsFont) { style.withLyricsFont(lyricsFont) }
+    }
+    val useWordSweep = line.isWordSynced &&
+        (animationStyle == LyricsAnimationStyle.FLUID || animationStyle == LyricsAnimationStyle.GENTLE)
+    val effectiveGlowAlpha = when (animationStyle) {
+        LyricsAnimationStyle.FLUID -> glowAlpha
+        LyricsAnimationStyle.GENTLE -> glowAlpha * 0.45f
+        LyricsAnimationStyle.BASIC, LyricsAnimationStyle.SIMPLE -> 0f
+    }
+    val effectiveRise = rise && animationStyle == LyricsAnimationStyle.FLUID
     if (picking) {
         var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
         Text(
@@ -2790,16 +2812,7 @@ private fun PanelVoice(
             onTextLayout = { layout = it },
             modifier = modifier.lyricParticles(layout, translationProgress, room).padding(room),
         )
-    } else if (line.isWordSynced && !browsing) {
-        // Every word-synced line goes through the sweep, not just the playing
-        // one — a line that has already been sung is fully revealed and one
-        // still to come is not, which falls out of the same arithmetic.
-        //
-        // Running it only on the active line meant swapping this composable
-        // for a plain Text the instant a line handed over, and the two
-        // disagreed about the brightness of the words: the tail of the line
-        // popped up to meet the rest of it in a single frame. Animating the
-        // tail instead lets a finished line close up as it dims away.
+    } else if (useWordSweep && !browsing) {
         val tail by animateFloatAsState(
             targetValue = if (sung) 1f else UNSUNG_ALPHA,
             label = "lyricTail",
@@ -2810,20 +2823,16 @@ private fun PanelVoice(
             style = lyricStyle,
             dimAlpha = tail,
             modifier = modifier,
-            glowAlpha = glowAlpha,
+            glowAlpha = effectiveGlowAlpha,
             glowRoom = room,
             feather = isActive,
-            rise = rise,
+            rise = effectiveRise,
             alignEnd = alignEnd,
             laneLocked = laneLocked,
             translationProgress = translationProgress,
             color = Color.White,
         )
-    } else if (line.isWordSynced) {
-        // Browsing: keep the sweep so sung lines stay fully lit and unsung
-        // ones stay dim, but skip the bloom — it is a playback flourish, not
-        // a browsing aid.  Non-active lines get the same dim tail as when we
-        // are not browsing; the active line stays at full brightness.
+    } else if (useWordSweep) {
         val tail by animateFloatAsState(
             targetValue = if (sung) 1f else UNSUNG_ALPHA,
             label = "lyricTail",
@@ -2836,24 +2845,17 @@ private fun PanelVoice(
             modifier = modifier,
             glowAlpha = 0f,
             glowRoom = room,
-            rise = rise,
+            rise = effectiveRise,
             alignEnd = alignEnd,
             laneLocked = laneLocked,
             translationProgress = translationProgress,
             color = Color.White,
         )
     } else {
-        // No word timings, so there is no sweep to light the words as they are
-        // sung: the line lights whole, the moment it starts.
-        //
-        // It still has to hold itself back until then. The parent's falloff
-        // alone left a line not yet sung reading brighter here than the same
-        // line does on a word-synced source, where the unsung words sit at
-        // [UNSUNG_ALPHA] underneath it — the two have to agree about what "not
-        // yet" looks like, or changing provider changes the panel rather than
-        // the words. Lyrics with no timing at all are all "now", and stay lit.
+        val targetAlpha = if (!synced || sung || isActive) 1f else UNSUNG_ALPHA
         val lit by animateFloatAsState(
-            targetValue = if (!synced || sung || isActive) 1f else UNSUNG_ALPHA,
+            targetValue = targetAlpha,
+            animationSpec = if (animationStyle == LyricsAnimationStyle.SIMPLE) snap() else spring(),
             label = "lyricLit",
         )
         var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
@@ -3132,7 +3134,13 @@ private fun CurrentLyricLine(
             modifier = Modifier.weight(1f, fill = false),
         ) { (itemIndex, lineItem, lineText) ->
             val itemInstrumental = lineItem == null || lineItem.isGap
-            val swept = lineItem?.takeIf { !itemInstrumental && it.isWordSynced }
+            val lyricsFont by PlayerSettings.lyricsFont.collectAsStateWithLifecycle()
+            val animationStyle by PlayerSettings.lyricsAnimationStyle.collectAsStateWithLifecycle()
+            val styledStrip = remember(stripStyle, lyricsFont) { stripStyle.withLyricsFont(lyricsFont) }
+            val swept = lineItem?.takeIf {
+                !itemInstrumental && it.isWordSynced &&
+                    (animationStyle == LyricsAnimationStyle.FLUID || animationStyle == LyricsAnimationStyle.GENTLE)
+            }
             // Each line carries its own fade, read against its own end: the line
             // leaving the strip is already faded out and stays that way while it
             // slides off, and the one arriving is at full strength from its
@@ -3153,7 +3161,7 @@ private fun CurrentLyricLine(
                 SweptLyricLine(
                     line = swept,
                     clock = clock,
-                    style = voiceStyle(stripStyle, text, alignEnd = false, laneLocked = false),
+                    style = voiceStyle(styledStrip, text, alignEnd = false, laneLocked = false),
                     dimAlpha = UNSUNG_ALPHA_STRIP,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -3165,7 +3173,7 @@ private fun CurrentLyricLine(
                     modifier = fading,
                     text = lineText,
                     style = voiceStyle(
-                        stripStyle.copy(
+                        styledStrip.copy(
                             color = if (itemInstrumental) Color.White.copy(alpha = 0.5f) else Color.White
                         ),
                         lineText,
@@ -3250,7 +3258,9 @@ private fun LyricsLoadingLine(text: String, modifier: Modifier = Modifier) {
 internal class LyricsTranslationUi(
     /** The lines the one-line strip reads: the originals, or their translation. */
     val displayedLyrics: List<LyricLine>,
-    /** Drawn small under each original line in the panel; null for none. */
+    /** The primary lines rendered in [LyricsPanel]: originals, or romanized when [romanizationAsPrimary] is enabled. */
+    val panelLines: List<LyricLine>,
+    /** Drawn small under each primary line in the panel; null for none. */
     val subLines: List<LyricLine>?,
     val translationState: LyricsTranslationUiState,
     val romanizationState: LyricsTranslationUiState,
@@ -3344,6 +3354,44 @@ internal fun rememberLyricsTranslation(
         LyricsDisplayMode.Translated -> (translationState as? LyricsTranslationUiState.Ready)?.lines
         LyricsDisplayMode.Romanized -> (romanizationState as? LyricsTranslationUiState.Ready)?.lines
         LyricsDisplayMode.Original -> null
+    }
+    val romanizationAsPrimary by PlayerSettings.romanizationAsPrimary.collectAsStateWithLifecycle()
+    val panelLines = if (romanizationAsPrimary && showingRomanization && romanizationState is LyricsTranslationUiState.Ready) {
+        displayedLyrics
+    } else {
+        lyrics.orEmpty()
+    }
+    val resolvedSubLines = if (romanizationAsPrimary && showingRomanization && romanizationState is LyricsTranslationUiState.Ready) {
+        lyrics
+    } else {
+        lyricsSubLines
+    }
+    LaunchedEffect(trackId, translationLanguage, lyrics, romanizationAsPrimary) {
+        val source = lyrics.orEmpty()
+        if (!romanizationAsPrimary || source.isEmpty() || romanizationState !is LyricsTranslationUiState.Idle) {
+            return@LaunchedEffect
+        }
+        romanizationState = LyricsTranslationUiState.Loading
+        when (
+            val result = PlayerPlatform.host.romanizeLyrics(
+                trackId = trackId,
+                lines = source,
+                targetLanguageTag = translationLanguage,
+            )
+        ) {
+            is LyricsRomanizationResult.Romanized -> {
+                romanizationState = LyricsTranslationUiState.Ready(result.lines)
+                if (lyricsDisplayMode == LyricsDisplayMode.Original) {
+                    lyricsDisplayMode = LyricsDisplayMode.Romanized
+                }
+            }
+            LyricsRomanizationResult.AlreadyRomanized -> {
+                romanizationState = LyricsTranslationUiState.SameLanguage
+            }
+            LyricsRomanizationResult.Unavailable -> {
+                romanizationState = LyricsTranslationUiState.Idle
+            }
+        }
     }
     val translationScope = rememberCoroutineScope()
     val toggleTranslation: () -> Unit = toggleTranslation@{
@@ -3478,7 +3526,8 @@ internal fun rememberLyricsTranslation(
 
     return LyricsTranslationUi(
         displayedLyrics = displayedLyrics,
-        subLines = lyricsSubLines,
+        panelLines = panelLines,
+        subLines = resolvedSubLines,
         translationState = translationState,
         romanizationState = romanizationState,
         showingTranslation = showingTranslation,

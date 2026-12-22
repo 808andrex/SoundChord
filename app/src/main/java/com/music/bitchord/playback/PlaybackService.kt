@@ -1084,6 +1084,7 @@ class PlaybackService : MediaLibraryService() {
 
     private var serviceLyricsJob: Job? = null
     private var serviceLyrics: List<LyricLine>? = null
+    private var floatingLyricsOverlay: FloatingLyricsOverlay? = null
     private var lastPublishedSubtitle: String? = null
     private var lyricsTickerJob: Job? = null
 
@@ -8627,6 +8628,26 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
+            combine(
+                AppSettings.lyricsInNotification,
+                AppSettings.floatingLyrics,
+            ) { inNotification, floating -> inNotification to floating }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { (_, floating) ->
+                    if (!floating) {
+                        floatingLyricsOverlay?.hide()
+                    }
+                    val needLyrics = AppSettings.syncedLyrics.value &&
+                        (AppSettings.lyricsInNotification.value || AppSettings.floatingLyrics.value)
+                    if (needLyrics && serviceLyrics == null) {
+                        loadLyricsForCurrentTrack()
+                    } else {
+                        updateLyricSubtitle()
+                    }
+                }
+        }
+        scope.launch {
             AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
         }
         scope.launch {
@@ -9267,6 +9288,8 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        floatingLyricsOverlay?.dismiss()
+        floatingLyricsOverlay = null
         super.onDestroy()
     }
 
@@ -9277,7 +9300,9 @@ class PlaybackService : MediaLibraryService() {
             return
         }
 
-        if (!AppSettings.syncedLyrics.value) {
+        val needLyrics = AppSettings.syncedLyrics.value &&
+            (AppSettings.lyricsInNotification.value || AppSettings.floatingLyrics.value)
+        if (!needLyrics) {
             serviceLyrics = null
             stopLyricsTicker()
             return
@@ -9327,6 +9352,7 @@ class PlaybackService : MediaLibraryService() {
     private fun stopLyricsTicker() {
         lyricsTickerJob?.cancel()
         lyricsTickerJob = null
+        floatingLyricsOverlay?.hide()
         updateLyricSubtitle()
     }
 
@@ -9335,14 +9361,28 @@ class PlaybackService : MediaLibraryService() {
         val currentSong = exoPlayer.currentMediaItem?.toSong() ?: return
         val lines = serviceLyrics
         val pos = crossfade?.loopPositionMs() ?: exoPlayer.currentPosition
-        val subtitleText = if (lines != null && lines.isNotEmpty() && AppSettings.syncedLyrics.value) {
+        val syncedEnabled = AppSettings.syncedLyrics.value
+        val activeLineText = if (lines != null && lines.isNotEmpty() && syncedEnabled) {
             val idx = lines.indexOfLast { it.timeMs <= pos }
             val currentLine = lines.getOrNull(idx)
             if (currentLine != null && !currentLine.isGap && currentLine.text.isNotBlank()) {
-                "♪ ${currentLine.text}"
+                currentLine.text
             } else {
-                currentSong.artist
+                null
             }
+        } else {
+            null
+        }
+
+        if (syncedEnabled && AppSettings.floatingLyrics.value && exoPlayer.isPlaying && activeLineText != null) {
+            val overlay = floatingLyricsOverlay ?: FloatingLyricsOverlay(this).also { floatingLyricsOverlay = it }
+            overlay.showLine(activeLineText)
+        } else {
+            floatingLyricsOverlay?.hide()
+        }
+
+        val subtitleText = if (AppSettings.lyricsInNotification.value && activeLineText != null) {
+            "♪ $activeLineText"
         } else {
             currentSong.artist
         }

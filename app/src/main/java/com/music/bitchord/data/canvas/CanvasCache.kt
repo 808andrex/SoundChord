@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import com.music.bitchord.data.settings.AppSettings
 import java.io.File
 
 /**
@@ -39,16 +40,33 @@ object CanvasCache {
      * a library. [SimpleCache]'s own evictor reclaims the rest.
      */
     private const val CACHE_LIMIT_BYTES = 150L * 1024 * 1024
+    private const val PERSISTENT_CACHE_LIMIT_BYTES = 512L * 1024 * 1024
 
-    private lateinit var cache: SimpleCache
+    private lateinit var appContext: Context
+    private var volatileCache: SimpleCache? = null
+    private var persistentCache: SimpleCache? = null
 
     /** Opened once per process, alongside [com.music.bitchord.playback.AudioCache.init]. */
     fun init(context: Context) {
-        cache = SimpleCache(
-            File(context.cacheDir, "canvas"),
+        appContext = context.applicationContext
+        // Open the active tier immediately so startup pays the index read once.
+        activeCache()
+    }
+
+    @Synchronized
+    private fun activeCache(): SimpleCache {
+        if (AppSettings.keepAnimatedCovers.value) {
+            return persistentCache ?: SimpleCache(
+                File(appContext.filesDir, "canvas_persistent"),
+                LeastRecentlyUsedCacheEvictor(PERSISTENT_CACHE_LIMIT_BYTES),
+                StandaloneDatabaseProvider(appContext),
+            ).also { persistentCache = it }
+        }
+        return volatileCache ?: SimpleCache(
+            File(appContext.cacheDir, "canvas"),
             LeastRecentlyUsedCacheEvictor(CACHE_LIMIT_BYTES),
-            StandaloneDatabaseProvider(context),
-        )
+            StandaloneDatabaseProvider(appContext),
+        ).also { volatileCache = it }
     }
 
     /**
@@ -59,8 +77,11 @@ object CanvasCache {
      * choice [com.music.bitchord.playback.AudioCache] makes for audio.
      */
     fun dataSourceFactory(upstream: DataSource.Factory): DataSource.Factory =
-        CacheDataSource.Factory()
-            .setCache(cache)
-            .setUpstreamDataSourceFactory(upstream)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        DataSource.Factory {
+            CacheDataSource.Factory()
+                .setCache(activeCache())
+                .setUpstreamDataSourceFactory(upstream)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .createDataSource()
+        }
 }

@@ -162,6 +162,21 @@ enum class ThemeMode(val label: String) {
  */
 enum class AppFont { DEFAULT, LEGACY }
 
+/** Providers consulted for animated cover art / Canvas clips, in priority order. */
+enum class CanvasProvider {
+    APPLE,
+    TIDAL,
+    COMMUNITY,
+    SPOTIFY;
+
+    companion object {
+        fun ordered(saved: List<CanvasProvider>): List<CanvasProvider> {
+            val missing = entries.filter { it !in saved }
+            return (saved.distinct() + missing)
+        }
+    }
+}
+
 enum class BlurQuality { LOW, HIGH }
 
 /** Global interface accent, with separate foreground contrast for each theme. */
@@ -754,6 +769,21 @@ object AppSettings {
     /** Blurs unfocused lyric lines, keeping the active line sharp. */
     val lyricsBlur = MutableStateFlow(true)
 
+    /** Typography family used exclusively for lyrics lines. */
+    val lyricsFont = MutableStateFlow(LyricsFont.DEFAULT)
+
+    /** Animation style for active/word-synced lyrics lines. */
+    val lyricsAnimationStyle = MutableStateFlow(LyricsAnimationStyle.FLUID)
+
+    /** When enabled and romanization is available, show romanized text as the primary line. */
+    val romanizationAsPrimary = MutableStateFlow(false)
+
+    /** Shows the current synced lyric line in the media notification subtitle. */
+    val lyricsInNotification = MutableStateFlow(true)
+
+    /** Displays a floating overlay pill with the current synced lyric line over other apps. */
+    val floatingLyrics = MutableStateFlow(false)
+
     /** Positive values delay synced lyrics; negative values bring them forward. */
     val lyricsOffsetMs = MutableStateFlow(0)
 
@@ -804,6 +834,18 @@ object AppSettings {
     val prioritizeSpotifyCanvas = MutableStateFlow(false)
     val effectiveSpotifyCanvasAutoHide = MutableStateFlow(true)
     val effectivePrioritizeSpotifyCanvas = MutableStateFlow(false)
+
+    /** Priority order in which [CanvasRepository] queries animated cover providers. */
+    val canvasProviderOrder = MutableStateFlow<List<CanvasProvider>>(CanvasProvider.entries)
+
+    /** Enabled providers for animated cover art / Canvas lookup. */
+    val enabledCanvasProviders = MutableStateFlow(CanvasProvider.entries.toSet())
+
+    /** Forces ExoPlayer to select the highest supported resolution/bitrate for Canvas clips. */
+    val sharperAnimatedCovers = MutableStateFlow(false)
+
+    /** Stores Canvas clips in persistent storage (`filesDir`) with a larger quota instead of volatile `cacheDir`. */
+    val keepAnimatedCovers = MutableStateFlow(false)
 
     private fun updateEffectiveSpotifyCanvasSettings() {
         effectiveSpotifyCanvasAutoHide.value = spotifyCanvasAutoHide.value && !disableSpotifyCanvas.value
@@ -1558,6 +1600,10 @@ object AppSettings {
         disableSpotifyCanvas.value = prefs.getBoolean(KEY_DISABLE_SPOTIFY_CANVAS, false)
         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
         prioritizeSpotifyCanvas.value = prefs.getBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, false)
+        canvasProviderOrder.value = readCanvasProviderOrder()
+        enabledCanvasProviders.value = readEnabledCanvasProviders()
+        sharperAnimatedCovers.value = prefs.getBoolean(KEY_SHARPER_ANIMATED_COVERS, false)
+        keepAnimatedCovers.value = prefs.getBoolean(KEY_KEEP_ANIMATED_COVERS, false)
         updateEffectiveSpotifyCanvasSettings()
         signatureApiEnabled.value = prefs.getBoolean(KEY_SIGNATURE_API_ENABLED, false)
         signatureApiUrl.value = normalizeSignatureApiUrl(prefs.getString(KEY_SIGNATURE_API_URL, "").orEmpty())
@@ -1577,6 +1623,15 @@ object AppSettings {
             )
         }.getOrDefault(LastPlayerScreen.MAIN)
         syncedLyrics.value = prefs.getBoolean(KEY_SYNCED_LYRICS, true)
+        lyricsFont.value = runCatching {
+            LyricsFont.valueOf(prefs.getString(KEY_LYRICS_FONT, null).orEmpty())
+        }.getOrDefault(LyricsFont.DEFAULT)
+        lyricsAnimationStyle.value = runCatching {
+            LyricsAnimationStyle.valueOf(prefs.getString(KEY_LYRICS_ANIMATION_STYLE, null).orEmpty())
+        }.getOrDefault(LyricsAnimationStyle.FLUID)
+        romanizationAsPrimary.value = prefs.getBoolean(KEY_ROMANIZATION_AS_PRIMARY, false)
+        lyricsInNotification.value = prefs.getBoolean(KEY_LYRICS_IN_NOTIFICATION, true)
+        floatingLyrics.value = prefs.getBoolean(KEY_FLOATING_LYRICS, false)
         lyricsSources.value = readLyricsSources()
         lyricsSourceOrder.value = readLyricsSourceOrder()
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
@@ -2572,6 +2627,31 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, value).apply()
     }
 
+    fun setLyricsFont(value: LyricsFont) {
+        lyricsFont.value = value
+        prefs.edit().putString(KEY_LYRICS_FONT, value.name).apply()
+    }
+
+    fun setLyricsAnimationStyle(value: LyricsAnimationStyle) {
+        lyricsAnimationStyle.value = value
+        prefs.edit().putString(KEY_LYRICS_ANIMATION_STYLE, value.name).apply()
+    }
+
+    fun setRomanizationAsPrimary(value: Boolean) {
+        romanizationAsPrimary.value = value
+        prefs.edit().putBoolean(KEY_ROMANIZATION_AS_PRIMARY, value).apply()
+    }
+
+    fun setLyricsInNotification(value: Boolean) {
+        lyricsInNotification.value = value
+        prefs.edit().putBoolean(KEY_LYRICS_IN_NOTIFICATION, value).apply()
+    }
+
+    fun setFloatingLyrics(value: Boolean) {
+        floatingLyrics.value = value
+        prefs.edit().putBoolean(KEY_FLOATING_LYRICS, value).apply()
+    }
+
     /**
      * Puts the source list, its order and [prioritizeSyllableSync] back the
      * way a fresh install finds them. [syncedLyrics] itself is left alone —
@@ -2643,6 +2723,12 @@ object AppSettings {
 
     fun setDisableSpotifyCanvas(value: Boolean) {
         disableSpotifyCanvas.value = value
+        val currentEnabled = enabledCanvasProviders.value
+        val updatedEnabled = if (value) currentEnabled - CanvasProvider.SPOTIFY else currentEnabled + CanvasProvider.SPOTIFY
+        if (updatedEnabled != currentEnabled) {
+            enabledCanvasProviders.value = updatedEnabled
+            prefs.edit().putString(KEY_ENABLED_CANVAS_PROVIDERS, updatedEnabled.joinToString(",") { it.name }).apply()
+        }
         updateEffectiveSpotifyCanvasSettings()
         prefs.edit().putBoolean(KEY_DISABLE_SPOTIFY_CANVAS, value).apply()
     }
@@ -2655,8 +2741,83 @@ object AppSettings {
 
     fun setPrioritizeSpotifyCanvas(value: Boolean) {
         prioritizeSpotifyCanvas.value = value
+        val currentOrder = canvasProviderOrder.value
+        val updatedOrder = if (value) {
+            listOf(CanvasProvider.SPOTIFY) + currentOrder.filter { it != CanvasProvider.SPOTIFY }
+        } else {
+            currentOrder.filter { it != CanvasProvider.SPOTIFY } + CanvasProvider.SPOTIFY
+        }
+        canvasProviderOrder.value = updatedOrder
+        prefs.edit().putString(KEY_CANVAS_PROVIDER_ORDER, updatedOrder.joinToString(",") { it.name }).apply()
         updateEffectiveSpotifyCanvasSettings()
         prefs.edit().putBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, value).apply()
+    }
+
+    fun setCanvasProviderOrder(value: List<CanvasProvider>) {
+        val normalized = CanvasProvider.ordered(value)
+        canvasProviderOrder.value = normalized
+        val spotifyFirst = normalized.firstOrNull() == CanvasProvider.SPOTIFY
+        prioritizeSpotifyCanvas.value = spotifyFirst
+        updateEffectiveSpotifyCanvasSettings()
+        prefs.edit()
+            .putString(KEY_CANVAS_PROVIDER_ORDER, normalized.joinToString(",") { it.name })
+            .putBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, spotifyFirst)
+            .apply()
+    }
+
+    fun setEnabledCanvasProviders(value: Set<CanvasProvider>) {
+        enabledCanvasProviders.value = value
+        val spotifyDisabled = CanvasProvider.SPOTIFY !in value
+        disableSpotifyCanvas.value = spotifyDisabled
+        updateEffectiveSpotifyCanvasSettings()
+        prefs.edit()
+            .putString(KEY_ENABLED_CANVAS_PROVIDERS, value.joinToString(",") { it.name })
+            .putBoolean(KEY_DISABLE_SPOTIFY_CANVAS, spotifyDisabled)
+            .apply()
+    }
+
+    fun resetCanvasProviderSettings() {
+        setCanvasProviderOrder(CanvasProvider.entries)
+        setEnabledCanvasProviders(CanvasProvider.entries.toSet())
+    }
+
+    private fun readCanvasProviderOrder(): List<CanvasProvider> {
+        val stored = prefs.getString(KEY_CANVAS_PROVIDER_ORDER, null)
+        if (stored == null) {
+            return if (prioritizeSpotifyCanvas.value) {
+                listOf(CanvasProvider.SPOTIFY, CanvasProvider.APPLE, CanvasProvider.TIDAL, CanvasProvider.COMMUNITY)
+            } else {
+                CanvasProvider.entries
+            }
+        }
+        val saved = stored.split(",")
+            .mapNotNull { name -> CanvasProvider.entries.firstOrNull { it.name == name } }
+        return CanvasProvider.ordered(saved)
+    }
+
+    private fun readEnabledCanvasProviders(): Set<CanvasProvider> {
+        val stored = prefs.getString(KEY_ENABLED_CANVAS_PROVIDERS, null)
+        if (stored == null) {
+            return if (disableSpotifyCanvas.value) {
+                CanvasProvider.entries.toSet() - CanvasProvider.SPOTIFY
+            } else {
+                CanvasProvider.entries.toSet()
+            }
+        }
+        if (stored.isBlank()) return emptySet()
+        return stored.split(",")
+            .mapNotNull { name -> CanvasProvider.entries.firstOrNull { it.name == name } }
+            .toSet()
+    }
+
+    fun setSharperAnimatedCovers(value: Boolean) {
+        sharperAnimatedCovers.value = value
+        prefs.edit().putBoolean(KEY_SHARPER_ANIMATED_COVERS, value).apply()
+    }
+
+    fun setKeepAnimatedCovers(value: Boolean) {
+        keepAnimatedCovers.value = value
+        prefs.edit().putBoolean(KEY_KEEP_ANIMATED_COVERS, value).apply()
     }
 
     fun setSignatureApiEnabled(value: Boolean) {
@@ -3471,6 +3632,11 @@ object AppSettings {
     private const val KEY_PLAYER_SWIPE_DOWN_ANYWHERE = "player_swipe_down_anywhere"
     private const val KEY_PLAYER_DRAG_TO_OPEN = "player_drag_to_open"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
+    private const val KEY_LYRICS_FONT = "lyrics_font"
+    private const val KEY_LYRICS_ANIMATION_STYLE = "lyrics_animation_style"
+    private const val KEY_ROMANIZATION_AS_PRIMARY = "romanization_as_primary"
+    private const val KEY_LYRICS_IN_NOTIFICATION = "lyrics_in_notification"
+    private const val KEY_FLOATING_LYRICS = "floating_lyrics"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"
@@ -3484,6 +3650,10 @@ object AppSettings {
     private const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"
     private const val KEY_SPOTIFY_CANVAS_AUTO_HIDE = "spotify_canvas_auto_hide"
     private const val KEY_PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"
+    private const val KEY_CANVAS_PROVIDER_ORDER = "canvas_provider_order"
+    private const val KEY_ENABLED_CANVAS_PROVIDERS = "enabled_canvas_providers"
+    private const val KEY_SHARPER_ANIMATED_COVERS = "sharper_animated_covers"
+    private const val KEY_KEEP_ANIMATED_COVERS = "keep_animated_covers"
     private const val KEY_SIGNATURE_API_ENABLED = "signature_api_enabled"
     private const val KEY_SIGNATURE_API_URL = "signature_api_url"
     private const val KEY_FULL_BLEED_ARTWORK = "full_bleed_artwork"

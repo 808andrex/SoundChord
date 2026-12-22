@@ -98,8 +98,11 @@ object SpotifyToken {
      * enough.
      */
     suspend fun accessToken(): String? {
-        val cookie = AppSettings.spotifySpdcToken.value
-        if (cookie.isBlank()) return null
+        val cookie = AppSettings.spotifySpdcToken.value.trim()
+        if (cookie.isBlank()) {
+            Log.d("SpotifyCanvas", "accessToken: sp_dc cookie is blank")
+            return null
+        }
 
         val now = System.currentTimeMillis()
         cachedAccessToken?.let { if (now < accessTokenExpiresAtMs - 30_000) return it }
@@ -110,20 +113,24 @@ object SpotifyToken {
 
             val context = appContext
             if (context == null) {
-                Log.w(TAG, "SpotifyToken.init was never called; no context for the harvest")
+                Log.e("SpotifyCanvas", "SpotifyToken.init was never called; cannot harvest accessToken")
                 return@withLock null
             }
 
+            Log.d("SpotifyCanvas", "starting WebView accessToken harvest (sp_dc len=${cookie.length})")
             val harvested = withContext(Dispatchers.Main) { harvestViaWebView(context, cookie) }
             if (harvested == null) {
-                Log.w(TAG, "token harvest failed or timed out")
+                Log.e("SpotifyCanvas", "WebView accessToken harvest failed or timed out (${HARVEST_TIMEOUT_MS}ms)")
                 return@withLock null
             }
 
             cachedAccessToken = harvested.token
             accessTokenExpiresAtMs = harvested.expiresAt
             harvested.clientId?.let { cachedClientId = it }
-            Log.d(TAG, "harvested access token, good until ${java.util.Date(harvested.expiresAt)}")
+            Log.d(
+                "SpotifyCanvas",
+                "tokenSource=webview(/api/token) clientId=${harvested.clientId?.take(8) ?: "null"} tokenLen=${harvested.token.length} expires=${java.util.Date(harvested.expiresAt)}",
+            )
             harvested.token
         }
     }
@@ -230,7 +237,10 @@ object SpotifyToken {
                 // The player also mints an anonymous token before the cookie
                 // takes effect; that one can't read canvases, so keep waiting
                 // for the logged-in one.
-                if (token.isNullOrBlank() || anonymous) return
+                if (token.isNullOrBlank() || anonymous) {
+                    Log.d("SpotifyCanvas", "WebView /api/token ignored (isAnonymous=$anonymous, hasToken=${!token.isNullOrBlank()})")
+                    return
+                }
                 val expiresAt = root["accessTokenExpirationTimestampMs"]?.jsonPrimitive?.contentOrNull
                     ?.toLongOrNull()?.takeIf { it > System.currentTimeMillis() }
                     ?: (System.currentTimeMillis() + DEFAULT_TOKEN_LIFETIME_MS)
@@ -365,7 +375,7 @@ object SpotifyToken {
 
         cachedClientToken = token
         clientTokenExpiresAtMs = now + ttlSeconds * 1000
-        Log.d(TAG, "minted client token, good for ${ttlSeconds}s")
+        Log.d("SpotifyCanvas", "clientToken=valid(len=${token.length}, ttl=${ttlSeconds}s, clientVersion=${session.clientVersion})")
         return token
     }
 

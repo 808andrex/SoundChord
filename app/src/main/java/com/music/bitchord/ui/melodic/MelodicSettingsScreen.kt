@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Extension
@@ -96,6 +97,7 @@ fun MelodicSettingsScreen(
     onOpenSoundEngine: () -> Unit,
     onOpenAudioQuality: () -> Unit,
     onOpenPlayback: () -> Unit,
+    onOpenCanvasAndLyrics: () -> Unit,
     onOpenPersonalization: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenIntegrations: () -> Unit,
@@ -171,6 +173,37 @@ fun MelodicSettingsScreen(
             stringResource(R.string.dont_repeat_songs),
             stringResource(R.string.smart_version_alignment),
             stringResource(R.string.skip_unplayable_tracks),
+        ).any { it.contains(needle, ignoreCase = true) }
+        val canvasAndLyricsTitle = stringResource(R.string.settings_canvas_and_lyrics)
+        val canvasAndLyricsMatches = needle.isEmpty() || listOf(
+            canvasAndLyricsTitle,
+            stringResource(R.string.settings_category_player_lyrics),
+            stringResource(R.string.cover_animation),
+            stringResource(R.string.canvas_providers),
+            stringResource(R.string.sharper_animated_covers),
+            stringResource(R.string.keep_animated_covers),
+            stringResource(R.string.synced_lyrics),
+            stringResource(R.string.hide_lyrics_preview),
+            stringResource(R.string.blur_unfocused_lyrics),
+            stringResource(R.string.lyrics_sources),
+            stringResource(R.string.translation_language),
+            stringResource(R.string.lyrics_font),
+            stringResource(R.string.lyrics_animation_style),
+            stringResource(R.string.romanization_as_primary),
+            stringResource(R.string.lyrics_in_notification),
+            stringResource(R.string.floating_lyrics),
+            "canvas",
+            "tidal",
+            "spotify",
+            "apple",
+            "letras",
+            "lyrics",
+            "romanización",
+            "romanization",
+            "notificación",
+            "notification",
+            "flotantes",
+            "floating",
         ).any { it.contains(needle, ignoreCase = true) }
         val personalizationTitle = stringResource(R.string.melodic_settings_personalization)
         val personalizationMatches = needle.isEmpty() || listOf(
@@ -352,6 +385,15 @@ fun MelodicSettingsScreen(
                     icon = Icons.Rounded.PlayArrow,
                     title = playbackTitle,
                     onClick = onOpenPlayback,
+                )
+                hasPreviousCard = true
+            }
+            if (canvasAndLyricsMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = canvasAndLyricsTitle,
+                    onClick = onOpenCanvasAndLyrics,
                 )
                 hasPreviousCard = true
             }

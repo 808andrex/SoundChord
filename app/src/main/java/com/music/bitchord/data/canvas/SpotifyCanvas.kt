@@ -56,6 +56,9 @@ object SpotifyCanvas {
      * player's own UA is turned away, so this wears a mobile client's instead.
      */
     private const val SPOTIFY_APP_UA = "Spotify/9.0.34.593 iOS/18.4 (iPhone15,3)"
+    private const val SPOTIFY_IOS_VERSION = "9.0.34.593"
+    private const val SPOTIFY_ANDROID_UA = "Spotify/8.9.84.594 Android/34 (Pixel 8)"
+    private const val SPOTIFY_ANDROID_VERSION = "8.9.84.594"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val CANVAS_URL_REGEX = Regex("""https://[^"'\s\x00-\x1F]+\.cnvs\.mp4""")
@@ -63,32 +66,28 @@ object SpotifyCanvas {
     private data class TrackHit(val uri: String, val title: String, val artist: String, val album: String?)
 
     suspend fun search(title: String, artist: String, album: String?): CanvasArtwork? {
+        Log.d(TAG, "search start: title='$title', artist='$artist', album='$album'")
         val token = SpotifyToken.accessToken()
         if (token == null) {
-            Log.d(TAG, "no access token (cookie unset or mint failed); skipping")
+            Log.e(TAG, "accessToken is null (sp_dc unset or WebView harvest failed); aborting")
             return null
         }
+        Log.d(TAG, "accessToken ready (len=${token.length})")
 
-        // Pathfinder first: it's the search the web player's own search box
-        // calls, and in practice the one this kind of token is reliably let
-        // near — the plain REST endpoint below answers some requests and
-        // 429s others in a pattern that hasn't been possible to pin down from
-        // outside Spotify. Kept as the fallback rather than dropped, since a
-        // client token failing to mint takes Pathfinder down with it but
-        // leaves REST still reachable.
         val hit = searchViaPathfinder(title, artist, album, token)
             ?: searchViaRest(title, artist, album, token)
         if (hit == null) {
-            Log.d(TAG, "no canvas for '$title' by '$artist' (no matching track found)")
+            Log.e(TAG, "no matching Spotify trackId/uri found for '$title' by '$artist'")
             return null
         }
+        Log.d(TAG, "track matched: uri=${hit.uri}, title='${hit.title}', artist='${hit.artist}'")
 
         val canvasUrl = fetchCanvasUrl(hit.uri, token)
         if (canvasUrl == null) {
-            Log.d(TAG, "no canvas for '$title' by '$artist' (matched '${hit.title}', no clip)")
+            Log.e(TAG, "no playable .mp4 canvas URL for ${hit.uri} ('${hit.title}')")
             return null
         }
-        Log.d(TAG, "canvas for '${hit.title}' by '${hit.artist}'")
+        Log.d(TAG, "resolved final canvas URL for '${hit.title}': $canvasUrl")
         return CanvasArtwork(
             url = canvasUrl,
             title = hit.title,
@@ -316,22 +315,40 @@ object SpotifyCanvas {
 
     private fun fetchCanvasViaPathfinder(trackUri: String, token: String, isRetry: Boolean = false): SpotifyCanvasQuery.Answer {
         val hash = queryHashes.canvasHash(forceRefresh = isRetry)
+        val headers = authHeaders(token)
+        val clientTokenStatus = headers["Client-Token"]?.let { "valid(len=${it.length})" } ?: "null"
+        Log.d(
+            TAG,
+            "pathfinder request: uri=$trackUri, hash=${hash.take(12)}..., tokenSource=webview, clientToken=$clientTokenStatus, appPlatform=WebPlayer, ua=${CANVAS_UA.take(40)}",
+        )
         val request = Request.Builder()
             .url(SpotifyCanvasQuery.ENDPOINT)
             .post(SpotifyCanvasQuery.requestBody(trackUri, hash).toRequestBody("application/json".toMediaType()))
-            .apply { authHeaders(token).forEach { (name, value) -> header(name, value) } }
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
             .header("App-platform", "WebPlayer")
             .header("Accept", "application/json")
             .header("Accept-Language", "en")
             .build()
         val (code, body) = runCatching {
             Http.client.newCall(request).execute().use { response ->
-                response.code to if (response.isSuccessful) response.body?.string() else null
+                val ct = response.header("Content-Type")
+                val raw = response.body?.string()
+                Log.d(TAG, "pathfinder canvas response: http=${response.code}, contentType=$ct, bodyLen=${raw?.length ?: 0}")
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "pathfinder canvas HTTP ${response.code}: ${raw?.take(250)}")
+                }
+                response.code to if (response.isSuccessful) raw else null
             }
-        }.getOrElse { return SpotifyCanvasQuery.Answer.Failed("request threw: ${it.message}") }
+        }.getOrElse {
+            Log.e(TAG, "pathfinder canvas request threw: ${it.message}")
+            return SpotifyCanvasQuery.Answer.Failed("request threw: ${it.message}")
+        }
         if (body == null) return SpotifyCanvasQuery.Answer.Failed("http $code")
 
         val answer = SpotifyCanvasQuery.parse(body)
+        if (answer !is SpotifyCanvasQuery.Answer.Found) {
+            Log.e(TAG, "pathfinder canvas non-Found ($answer) raw=${body.take(300)}")
+        }
         // A rebuilt web player retires the old hash: look it up again once.
         if (answer is SpotifyCanvasQuery.Answer.Failed && answer.staleHash && !isRetry) {
             return fetchCanvasViaPathfinder(trackUri, token, isRetry = true)
@@ -344,41 +361,76 @@ object SpotifyCanvas {
     private data class CanvasHit(val id: String?, val url: String, val trackUri: String?)
 
     private fun fetchCanvasViaCanvaz(trackUri: String, token: String): String? {
-        val requestBody = encodeCanvasRequest(trackUri)
-            .toRequestBody("application/protobuf".toMediaType())
+        val encoded = encodeCanvasRequest(trackUri)
+        val profiles = listOf(
+            CanvazProfile("iOS", SPOTIFY_APP_UA, SPOTIFY_IOS_VERSION, includeClientToken = true),
+            CanvazProfile("Android", SPOTIFY_ANDROID_UA, SPOTIFY_ANDROID_VERSION, includeClientToken = true),
+            CanvazProfile("WebPlayer", CANVAS_UA, null, includeClientToken = true),
+        )
+        for (profile in profiles) {
+            val url = fetchCanvasViaCanvazWithProfile(trackUri, token, encoded, profile)
+            if (url != null) return url
+        }
+        return null
+    }
+
+    private data class CanvazProfile(
+        val appPlatform: String,
+        val userAgent: String,
+        val appVersion: String?,
+        val includeClientToken: Boolean,
+    )
+
+    private fun fetchCanvasViaCanvazWithProfile(
+        trackUri: String,
+        token: String,
+        encoded: ByteArray,
+        profile: CanvazProfile,
+    ): String? {
+        val requestBody = encoded.toRequestBody("application/x-protobuf".toMediaType())
+        val headers = authHeaders(token).toMutableMap()
+        if (!profile.includeClientToken) headers.remove("Client-Token")
+        val clientTokenStatus = headers["Client-Token"]?.let { "valid(len=${it.length})" } ?: "null"
+        Log.d(
+            TAG,
+            "canvaz-cache request: uri=$trackUri, appPlatform=${profile.appPlatform}, ua=${profile.userAgent.take(40)}, clientToken=$clientTokenStatus",
+        )
         val request = Request.Builder()
             .url(CANVAS_URL)
             .post(requestBody)
-            .apply { authHeaders(token).forEach { (name, value) -> header(name, value) } }
-            .header("Accept", "application/protobuf")
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .header("Accept", "application/x-protobuf")
             .header("Accept-Language", "en")
-            .header("User-Agent", SPOTIFY_APP_UA)
+            .header("App-platform", profile.appPlatform)
+            .apply { profile.appVersion?.let { header("Spotify-App-Version", it) } }
+            .header("User-Agent", profile.userAgent)
             .build()
 
         val bytes = runCatching {
             Http.client.newCall(request).execute().use { response ->
+                val ct = response.header("Content-Type")
+                Log.d(TAG, "canvaz-cache [${profile.appPlatform}] response: http=${response.code}, contentType=$ct for $trackUri")
                 if (!response.isSuccessful) {
-                    Log.w(TAG, "canvaz-cache http ${response.code} for $trackUri")
+                    val err = runCatching { response.body?.string()?.take(250) }.getOrNull()
+                    Log.e(TAG, "canvaz-cache [${profile.appPlatform}] HTTP ${response.code} for $trackUri: $err")
                 }
                 if (response.isSuccessful) response.body?.bytes() else null
             }
-        }.onFailure { Log.w(TAG, "canvaz-cache request threw: ${it.message}") }.getOrNull() ?: return null
+        }.onFailure { Log.e(TAG, "canvaz-cache [${profile.appPlatform}] request threw: ${it.message}") }.getOrNull() ?: return null
 
-        // The structured parse first — it can tell this track's own clip apart
-        // from another one Spotify bundled in the same response. The regex is
-        // the fallback: it only needs a *.cnvs.mp4 URL to be sitting somewhere
-        // in the bytes as a plain UTF-8 string, so it still finds a clip if a
-        // field number above turns out to be stale even though the search
-        // above already picked the right track.
         val hits = decodeCanvasResponse(bytes)
+        val hex = if (hits.isEmpty()) " hex=${bytes.take(32).joinToString(" ") { "%02x".format(it) }}" else ""
+        Log.e(TAG, "canvaz-cache [${profile.appPlatform}] 200 OK: bytes=${bytes.size}, hits=${hits.size}$hex -> ${hits.joinToString { "${it.trackUri}:${it.url}" }}")
         val structured = hits.firstOrNull { it.trackUri == trackUri }?.url ?: hits.firstOrNull()?.url
         if (structured != null) return structured
 
-        val fallback = CANVAS_URL_REGEX.find(String(bytes, Charsets.ISO_8859_1))?.value
+        val rawPreview = String(bytes, Charsets.ISO_8859_1)
+        val fallback = CANVAS_URL_REGEX.find(rawPreview)?.value
         if (fallback == null) {
-            Log.d(TAG, "canvaz-cache had nothing for $trackUri")
+            val printable = rawPreview.replace(Regex("[^\\x20-\\x7E]"), ".").take(300)
+            Log.e(TAG, "canvaz-cache [${profile.appPlatform}] had nothing for $trackUri; preview=$printable")
         } else {
-            Log.d(TAG, "canvaz-cache url recovered by regex fallback for $trackUri")
+            Log.d(TAG, "canvaz-cache [${profile.appPlatform}] url recovered by regex fallback for $trackUri: $fallback")
         }
         return fallback
     }

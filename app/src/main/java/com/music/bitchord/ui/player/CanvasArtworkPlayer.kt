@@ -49,6 +49,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -57,9 +58,11 @@ import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
 import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.rememberIsForeground
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasCache
+import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -245,6 +248,7 @@ internal fun AndroidCanvasArtworkPlayer(
     val reportResumed by rememberUpdatedState(onResumed)
     val teardown = remember { Teardown() }
     val gate = remember { ResumeGate() }
+    val sharperAnimatedCovers by AppSettings.sharperAnimatedCovers.collectAsStateWithLifecycle()
 
     val player = remember {
         ExoPlayer.Builder(context)
@@ -260,11 +264,18 @@ internal fun AndroidCanvasArtworkPlayer(
             .apply {
                 volume = 0f
                 repeatMode = Player.REPEAT_MODE_ONE
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-                    .apply { CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate) }
-                    .build()
+                trackSelectionParameters = buildCanvasTrackSelectionParameters(
+                    base = trackSelectionParameters,
+                    sharper = sharperAnimatedCovers,
+                )
             }
+    }
+
+    LaunchedEffect(player, sharperAnimatedCovers) {
+        player.trackSelectionParameters = buildCanvasTrackSelectionParameters(
+            base = player.trackSelectionParameters,
+            sharper = sharperAnimatedCovers,
+        )
     }
 
     DisposableEffect(player) {
@@ -991,3 +1002,22 @@ object CanvasPlaybackLimits {
     @Volatile
     var maxFrameRate: Int? = null
 }
+
+@OptIn(UnstableApi::class)
+private fun buildCanvasTrackSelectionParameters(
+    base: TrackSelectionParameters,
+    sharper: Boolean,
+): TrackSelectionParameters = base.buildUpon()
+    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+    .apply {
+        CanvasPlaybackLimits.maxFrameRate?.let(::setMaxVideoFrameRate)
+        if (sharper) {
+            setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            setMaxVideoBitrate(Int.MAX_VALUE)
+            setForceHighestSupportedBitrate(true)
+        } else {
+            clearVideoSizeConstraints()
+            setForceHighestSupportedBitrate(false)
+        }
+    }
+    .build()

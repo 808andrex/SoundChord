@@ -966,6 +966,8 @@ internal fun BitChordChrome(
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_DAC_OUTPUT ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_AUDIO_QUALITY ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PLAYBACK ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.PLAYER_LYRICS ||
+        (state.route as? AppRoute.SettingsChoice)?.choice == com.music.bitchord.ui.screens.SettingsChoiceKind.COVER_ANIMATION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_PERSONALIZATION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_GESTURES ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_STORAGE ||

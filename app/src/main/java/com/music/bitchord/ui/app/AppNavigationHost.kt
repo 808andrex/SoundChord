@@ -2248,6 +2248,7 @@ internal fun AppNavigationHost(
                     onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                     onAppLanguage = actions.onShowAppLanguage,
                     onEditSignatureApi = actions.onEditingSignatureApi,
+                    onSpotifyCanvasAuth = actions.onShowSpotifyCanvasAuth,
                     onConfirmBitPerfect = actions.onConfirmBitPerfect,
                     onConfirmFixedVolume = actions.onConfirmFixedVolume,
                     onEditSource = actions.onEditSource,

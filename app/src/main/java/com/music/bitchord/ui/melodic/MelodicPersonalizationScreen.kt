@@ -1235,6 +1235,9 @@ private fun MelodicPlayerStylesPager() {
                 else R.string.melodic_personalization_style_classic,
             )
         },
+        subtitleOf = { flow ->
+            if (flow) stringResource(R.string.melodic_player_style_flow_canvas_note) else null
+        },
         onSelect = { AppSettings.setFullBleedArtwork(it) },
     ) { flow ->
         MelodicPlayerStylePreview(flow = flow)
@@ -1247,6 +1250,7 @@ private fun <T> MelodicStylePagerSection(
     options: List<T>,
     selected: T,
     labelOf: @Composable (T) -> String,
+    subtitleOf: @Composable (T) -> String? = { null },
     onSelect: (T) -> Unit,
     preview: @Composable BoxScope.(T) -> Unit,
 ) {
@@ -1287,6 +1291,7 @@ private fun <T> MelodicStylePagerSection(
             MelodicStyleCarouselCard(
                 category = category,
                 title = labelOf(option),
+                subtitle = subtitleOf(option),
                 highlighted = option == currentSelected,
                 onClick = {
                     if (option != currentSelected) {
@@ -1317,6 +1322,7 @@ private fun <T> MelodicStylePagerSection(
 private fun MelodicStyleCarouselCard(
     category: String,
     title: String,
+    subtitle: String? = null,
     highlighted: Boolean,
     onClick: () -> Unit,
     preview: @Composable BoxScope.() -> Unit,
@@ -1372,20 +1378,34 @@ private fun MelodicStyleCarouselCard(
         )
 
         // Large bold option name at bottom-left
-        Text(
-            text = title,
-            fontSize = 30.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.5).sp,
-            color = palette.textPrimary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 20.dp, bottom = 22.dp, end = 136.dp),
-        )
+                .padding(start = 20.dp, bottom = 20.dp, end = 136.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 30.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+                color = palette.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

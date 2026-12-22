@@ -23,6 +23,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -93,11 +94,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
@@ -107,6 +111,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
@@ -119,6 +124,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -132,6 +138,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -140,6 +147,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.lyrics.LyricAlignment
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.SongAboutRepository
@@ -185,13 +193,20 @@ import com.music.bitchord.sharedui.resources.shuffle_on
 import com.music.bitchord.sharedui.resources.video_quality
 import com.music.bitchord.sharedui.resources.widget_next
 import com.music.bitchord.sharedui.resources.widget_previous
+import com.music.bitchord.ui.graphics.FADE_CURVE_STOPS
+import com.music.bitchord.ui.graphics.smootherStep
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.player.ART_PX
 import com.music.bitchord.ui.player.ArtistCreditsMarquee
+import com.music.bitchord.ui.player.CanvasArtworkPlayer
+import com.music.bitchord.ui.player.CanvasContentMode
 import com.music.bitchord.ui.player.LyricPlayhead
+import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MusicVideoSurface
+import com.music.bitchord.ui.player.rememberArtworkColors
+import com.music.bitchord.ui.player.rememberCanvasArtwork
 import com.music.bitchord.ui.player.NerdStatsLines
 import com.music.bitchord.ui.player.PlaybackOriginCaption
 import com.music.bitchord.ui.player.lyricsShareAvailable
@@ -217,7 +232,6 @@ import com.music.bitchord.ui.player.revealBacking
 import com.music.bitchord.ui.player.splitQueue
 import com.music.bitchord.ui.player.voiceStyle
 import com.music.bitchord.ui.player.withoutBracketPunctuation
-import com.music.bitchord.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
@@ -332,28 +346,37 @@ internal fun MelodicNowPlayingScreen(
     onCloseSubView: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = rememberArtworkPalette(artworkUrl, dark = true, artPx = ART_PX)
+    val legacyPalette = rememberArtworkColors(artworkUrl)
     val fullScreenArtwork by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val disableSpotifyCanvas by PlayerSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
+    val canvasAllowedForStyle = fullScreenArtwork || !disableSpotifyCanvas
+    val canvas = if (canvasAllowedForStyle && !isVideoMode) {
+        rememberCanvasArtwork(song)
+            ?.takeIf { fullScreenArtwork || it.source == CanvasSource.SPOTIFY }
+            ?.let {
+                val tall = it.portraitUrl
+                if (tall != null) it.copy(url = tall, fallbackUrl = it.url, portraitUrl = null) else it
+            }
+    } else {
+        null
+    }
     val showShuffleRepeat by PlayerSettings.showPlayerShuffleRepeatButtons.collectAsStateWithLifecycle()
     val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
-    val tintedDark by animateColorAsState(
-        targetValue = lerp(Color(0xFF120E0E), palette.background, 0.56f),
-        animationSpec = tween(420, easing = FastOutSlowInEasing),
-        label = "melodicTintedDark",
-    )
-    val deepBottom by animateColorAsState(
-        targetValue = lerp(Color(0xFF0A090B), palette.background, 0.34f),
-        animationSpec = tween(420, easing = FastOutSlowInEasing),
-        label = "melodicDeepBottom",
-    )
-    val ambientTop by animateColorAsState(
-        targetValue = lerp(Color(0xFF1C1A1C), palette.wash, 0.52f),
-        animationSpec = tween(420, easing = FastOutSlowInEasing),
-        label = "melodicAmbientTop",
+    val spotifyCanvasAutoHide by PlayerSettings.spotifyCanvasAutoHide.collectAsStateWithLifecycle()
+    val spotifyCanvasPresentation = !isVideoMode && canvas?.source == CanvasSource.SPOTIFY
+    var canvasRendered by remember(song.videoId, canvas?.url) { mutableStateOf(false) }
+    var canvasCover by remember(song.videoId, canvas?.url) { mutableFloatStateOf(0f) }
+    var canvasAspect by remember(canvas) { mutableFloatStateOf(0f) }
+    var playerBounds by remember { mutableStateOf(IntSize.Zero) }
+    var spotifyCanvasControlsOpen by remember(song.videoId, spotifyCanvasPresentation) { mutableStateOf(true) }
+    val spotifyChromeAlpha by animateFloatAsState(
+        targetValue = if (!spotifyCanvasPresentation || spotifyCanvasControlsOpen) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "melodicSpotifyCanvasChrome",
     )
     val miniCardBg by animateColorAsState(
-        targetValue = lerp(Color(0xFF1A191C), palette.background, 0.42f),
-        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        targetValue = lerp(Color(0xFF1A191C), legacyPalette.colors.firstOrNull() ?: Color(0xFF1A191C), 0.42f),
+        animationSpec = tween(600, easing = FastOutSlowInEasing),
         label = "melodicMiniCardBg",
     )
 
@@ -376,6 +399,34 @@ internal fun MelodicNowPlayingScreen(
     var showSongDetails by remember { mutableStateOf(false) }
     var selectedDetailsArtist by remember(song.videoId) { mutableStateOf<Pair<String?, String>?>(null) }
 
+    LaunchedEffect(
+        spotifyCanvasPresentation,
+        spotifyCanvasControlsOpen,
+        spotifyCanvasAutoHide,
+        isPlaying,
+        lyricsOpen,
+        queueOpen,
+        showSongDetails,
+        showLyricsProviders,
+    ) {
+        if (!spotifyCanvasPresentation || !spotifyCanvasControlsOpen ||
+            !spotifyCanvasAutoHide || !isPlaying || lyricsOpen || queueOpen ||
+            showSongDetails || showLyricsProviders
+        ) return@LaunchedEffect
+        kotlinx.coroutines.delay(5_000L)
+        spotifyCanvasControlsOpen = false
+    }
+    LaunchedEffect(spotifyCanvasPresentation, isPlaying) {
+        if (spotifyCanvasPresentation && !isPlaying) {
+            spotifyCanvasControlsOpen = true
+        }
+    }
+    LaunchedEffect(spotifyCanvasPresentation, lyricsOpen, queueOpen) {
+        if (spotifyCanvasPresentation && !lyricsOpen && !queueOpen) {
+            spotifyCanvasControlsOpen = true
+        }
+    }
+
     LaunchedEffect(lyricsOpen, queueOpen) {
         if (isDraggingLyrics) return@LaunchedEffect
         val target = if (lyricsOpen && !queueOpen) 1f else 0f
@@ -389,7 +440,6 @@ internal fun MelodicNowPlayingScreen(
 
     val p = lyricsProgress.value.coerceIn(0f, 1f)
     val q = queueProgress.coerceIn(0f, 1f)
-    val gradientAlpha = if (fullScreenArtwork) (1f - p * 1.4f).coerceIn(0f, 1f) else 0f
 
     val haptics = rememberHaptics()
     val resolvedArtistName = remember(artistName, song.artist, song.artists) {
@@ -416,29 +466,97 @@ internal fun MelodicNowPlayingScreen(
     )
 
     val spotifyArtworkMode = !fullScreenArtwork && !isVideoMode
+    val showMotionCover = fullScreenArtwork && !spotifyCanvasPresentation && canvas != null && p < 0.5f && q < 0.995f
+    val clipPortrait = showMotionCover && canvasAspect > 0f && canvasAspect < 1f
+    val heroHeightDp = if (playerBounds.height > 0) {
+        with(density) { (playerBounds.height * 0.58f).toDp() }
+    } else {
+        0.dp
+    }
+    val clipBottom = if (clipPortrait && playerBounds.width > 0 && playerBounds.height > 0) {
+        val viewAspect = playerBounds.width.toFloat() / playerBounds.height
+        val videoHeight = if (canvasAspect >= viewAspect) playerBounds.width / canvasAspect
+        else playerBounds.height.toFloat()
+        with(density) { videoHeight.toDp() }
+    } else {
+        0.dp
+    }
+    val clipFadeFraction = if (clipBottom > 0.dp && heroHeightDp > 0.dp) {
+        (heroHeightDp.value * 0.42f / clipBottom.value).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
-    Box(modifier.fillMaxSize().background(Color(0xFF121212))) {
-        // Persistent ambient dark gradient derived from the track artwork for Lyrics & Queue.
-        Box(
-            Modifier.fillMaxSize().background(
-                if (spotifyArtworkMode) {
-                    Brush.verticalGradient(
-                        colors = listOf(palette.background, Color(0xFF121212)),
-                    )
-                } else if (fullScreenArtwork) {
-                    // Match the image's fade endpoint so its lower edge cannot form a seam.
-                    SolidColor(deepBottom)
-                } else {
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to ambientTop,
-                            0.48f to tintedDark,
-                            1f to deepBottom,
+    Box(
+        modifier
+            .fillMaxSize()
+            .onSizeChanged { playerBounds = it }
+            .background(Color(0xFF121212)),
+    ) {
+        if (!spotifyCanvasPresentation || lyricsOpen || queueOpen) {
+            MeshGradientBackground(
+                palette = legacyPalette,
+                trackKey = song.videoId,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        if (showMotionCover && heroHeightDp > 0.dp && canvas != null) {
+            CanvasArtworkPlayer(
+                canvas = canvas,
+                isPlaying = isPlaying,
+                contentMode = CanvasContentMode.FIT_PORTRAIT,
+                alignPortraitTop = clipPortrait,
+                onAspectRatioChanged = { canvasAspect = it },
+                portraitRevealBounds = playerBounds,
+                presentationAlpha = { (1f - 2f * p).coerceIn(0f, 1f) * (1f - q) },
+                bottomFade = if (clipPortrait) clipFadeFraction else 0.42f,
+                bottomFadeEndPx = if (clipPortrait) with(density) { clipBottom.toPx() } else null,
+                pausedForTransition = lyricsOpen || queueOpen,
+                onRenderedChanged = { canvasRendered = it },
+                onCoverChanged = { canvasCover = it },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .then(
+                        if (clipPortrait) Modifier.fillMaxSize()
+                        else Modifier.fillMaxWidth().height(heroHeightDp),
+                    ),
+            )
+        }
+
+        if (spotifyCanvasPresentation && canvas != null && p < 0.5f && q < 0.995f) {
+            val canvasAlpha = (1f - p * 2f).coerceIn(0f, 1f) * (1f - q)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = canvasAlpha },
+            ) {
+                CanvasArtworkPlayer(
+                    canvas = canvas,
+                    isPlaying = isPlaying,
+                    contentMode = CanvasContentMode.CROP,
+                    alignPortraitTop = true,
+                    pausedForTransition = lyricsOpen || queueOpen,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Black.copy(alpha = 0.24f + 0.10f * spotifyChromeAlpha),
+                                    0.16f to Color.Transparent,
+                                    (0.64f - 0.28f * spotifyChromeAlpha) to Color.Transparent,
+                                    (0.80f - 0.26f * spotifyChromeAlpha) to Color.Black.copy(alpha = 0.50f + 0.06f * spotifyChromeAlpha),
+                                    (0.90f - 0.18f * spotifyChromeAlpha) to Color.Black.copy(alpha = 0.70f + 0.10f * spotifyChromeAlpha),
+                                    1.0f to Color.Black.copy(alpha = 0.82f + 0.08f * spotifyChromeAlpha),
+                                ),
+                            ),
                         ),
-                    )
-                },
-            ),
-        )
+                )
+            }
+        }
 
         Column(
             Modifier.fillMaxSize()
@@ -452,10 +570,14 @@ internal fun MelodicNowPlayingScreen(
                 val queueSlidePx = with(density) { 90.dp.toPx() }
                 val lyricsSlidePx = with(density) { 60.dp.toPx() }
                 val coverTargetSizePx = with(density) { 48.dp.toPx() }
-                val coverStartWidthDp = if (fullScreenArtwork) maxWidth else maxWidth - 48.dp
-                val coverStartHeightDp = if (fullScreenArtwork) maxHeight * 0.58f else maxWidth - 48.dp
-                val coverStartXDp = if (fullScreenArtwork) 0.dp else 24.dp
                 val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+                val coverStartWidthDp = if (fullScreenArtwork) maxWidth else maxWidth - 48.dp
+                val coverStartHeightDp = if (fullScreenArtwork) {
+                    if (canvas != null && !spotifyCanvasPresentation) maxHeight * 0.68f + statusBarHeight else maxHeight * 0.58f
+                } else {
+                    maxWidth - 48.dp
+                }
+                val coverStartXDp = if (fullScreenArtwork) 0.dp else 24.dp
                 val coverStartWidthPx = with(density) { coverStartWidthDp.toPx() }
                 val coverStartHeightPx = with(density) { coverStartHeightDp.toPx() }
                 val coverTargetXPx = with(density) { 20.dp.toPx() }
@@ -578,7 +700,10 @@ internal fun MelodicNowPlayingScreen(
                         horizontalAlignment = Alignment.Start,
                     ) {
                             Box(
-                                Modifier.fillMaxWidth().padding(top = 6.dp),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .graphicsLayer { alpha = spotifyChromeAlpha },
                             ) {
                                 val minimizeDescription = stringResource(Res.string.minimize_player)
                                 Box(
@@ -674,7 +799,18 @@ internal fun MelodicNowPlayingScreen(
                                         .onGloballyPositioned { coordinates ->
                                             squareArtworkTopPx = coordinates.positionInParent().y +
                                                 (coordinates.size.height - coverStartHeightPx) / 2f
-                                        },
+                                        }
+                                        .then(
+                                            if (spotifyCanvasPresentation && !lyricsOpen && !queueOpen) {
+                                                Modifier.pointerInput(spotifyCanvasPresentation) {
+                                                    detectTapGestures {
+                                                        spotifyCanvasControlsOpen = !spotifyCanvasControlsOpen
+                                                    }
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 ) {
                                     if (showNerdStats) {
                                         Column(
@@ -691,7 +827,18 @@ internal fun MelodicNowPlayingScreen(
                                 Box(
                                     Modifier
                                         .weight(1f)
-                                        .fillMaxWidth(),
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (spotifyCanvasPresentation && !lyricsOpen && !queueOpen) {
+                                                Modifier.pointerInput(spotifyCanvasPresentation) {
+                                                    detectTapGestures {
+                                                        spotifyCanvasControlsOpen = !spotifyCanvasControlsOpen
+                                                    }
+                                                }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 ) {
                                     if (showNerdStats) {
                                         Column(
@@ -738,119 +885,152 @@ internal fun MelodicNowPlayingScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 18.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            AnimatedVisibility(
+                                visible = !spotifyCanvasPresentation || spotifyCanvasControlsOpen,
+                                enter = fadeIn(tween(220)) + expandVertically(tween(260, easing = FastOutSlowInEasing)),
+                                exit = fadeOut(tween(180)) + shrinkVertically(tween(260, easing = FastOutSlowInEasing)),
                             ) {
-                                MelodicRoundAction(
-                                    icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    description = stringResource(Res.string.like),
-                                    tint = if (likeStatus == LikeStatus.LIKE) MaterialTheme.colorScheme.primary else MelodicInk,
-                                    onClick = {
-                                        haptics.play(if (likeStatus == LikeStatus.LIKE) Haptic.ToggleOff else Haptic.ToggleOn)
-                                        onToggleLike()
-                                    },
-                                )
-                                MelodicRoundAction(
-                                    icon = MelodicNowPlayingIcons.AddToPlaylist,
-                                    description = stringResource(Res.string.melodic_save_to_library),
-                                    onClick = {
-                                        haptics.play(Haptic.Tap)
-                                        onSaveToLibrary()
-                                    },
-                                )
-                                Spacer(Modifier.weight(1f))
-                                MelodicRoundAction(
-                                    icon = Icons.Rounded.MoreVert,
-                                    description = stringResource(Res.string.melodic_more_options),
-                                    onClick = onOpenMenu,
-                                )
-                            }
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(top = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        MelodicRoundAction(
+                                            icon = if (likeStatus == LikeStatus.LIKE) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            description = stringResource(Res.string.like),
+                                            tint = if (likeStatus == LikeStatus.LIKE) MaterialTheme.colorScheme.primary else MelodicInk,
+                                            fillColor = if (spotifyCanvasPresentation) MelodicActionFill else Color.Black.copy(alpha = 0.26f),
+                                            onClick = {
+                                                haptics.play(if (likeStatus == LikeStatus.LIKE) Haptic.ToggleOff else Haptic.ToggleOn)
+                                                onToggleLike()
+                                            },
+                                        )
+                                        MelodicRoundAction(
+                                            icon = MelodicNowPlayingIcons.AddToPlaylist,
+                                            description = stringResource(Res.string.melodic_save_to_library),
+                                            fillColor = if (spotifyCanvasPresentation) MelodicActionFill else Color.Black.copy(alpha = 0.26f),
+                                            onClick = {
+                                                haptics.play(Haptic.Tap)
+                                                onSaveToLibrary()
+                                            },
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        MelodicRoundAction(
+                                            icon = Icons.Rounded.MoreVert,
+                                            description = stringResource(Res.string.melodic_more_options),
+                                            fillColor = if (spotifyCanvasPresentation) MelodicActionFill else Color.Black.copy(alpha = 0.26f),
+                                            onClick = onOpenMenu,
+                                        )
+                                    }
 
-                            Spacer(Modifier.height(14.dp))
-                            scrubber()
-                            Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(14.dp))
+                                    scrubber()
+                                    Spacer(Modifier.height(14.dp))
 
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = if (showShuffleRepeat) {
-                                    Arrangement.SpaceBetween
-                                } else {
-                                    Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)
-                                },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (showShuffleRepeat) {
-                                    MelodicModeButton(
-                                        icon = MelodicNowPlayingIcons.Shuffle,
-                                        description = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
-                                        active = shuffleEnabled,
-                                        onClick = {
-                                            if (controlsLocked) onBlockedControl()
-                                            else {
-                                                haptics.play(if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn)
-                                                onToggleShuffle()
-                                            }
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = if (showShuffleRepeat) {
+                                            Arrangement.SpaceBetween
+                                        } else {
+                                            Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)
                                         },
-                                    )
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (showShuffleRepeat) {
+                                            MelodicModeButton(
+                                                icon = MelodicNowPlayingIcons.Shuffle,
+                                                description = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
+                                                active = shuffleEnabled,
+                                                onClick = {
+                                                    if (controlsLocked) onBlockedControl()
+                                                    else {
+                                                        haptics.play(if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn)
+                                                        onToggleShuffle()
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        val transportSideFill = if (spotifyCanvasPresentation) {
+                                            MelodicControlFill
+                                        } else {
+                                            Color.Black.copy(alpha = 0.26f)
+                                        }
+                                        val transportPlayFill = if (spotifyCanvasPresentation) {
+                                            Color.White.copy(alpha = 0.16f)
+                                        } else {
+                                            Color.Black.copy(alpha = 0.30f)
+                                        }
+                                        MelodicTransportButton(
+                                            icon = MelodicNowPlayingIcons.SkipPrevious,
+                                            description = stringResource(Res.string.widget_previous),
+                                            size = 52.dp,
+                                            iconSize = 28.dp,
+                                            fillColor = transportSideFill,
+                                            enabled = previousEnabled,
+                                            blocked = controlsLocked,
+                                            onBlockedControl = onBlockedControl,
+                                            onClick = {
+                                                haptics.play(Haptic.SkipPrevious)
+                                                onPrevious()
+                                            },
+                                        )
+                                        MelodicTransportButton(
+                                            icon = if (isPlaying) MelodicNowPlayingIcons.Pause else MelodicNowPlayingIcons.Play,
+                                            description = playPauseDescription,
+                                            size = 66.dp,
+                                            iconSize = 36.dp,
+                                            fillColor = transportPlayFill,
+                                            enabled = !isLoading,
+                                            blocked = controlsLocked,
+                                            onBlockedControl = onBlockedControl,
+                                            onClick = {
+                                                haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                                                onPlayPause()
+                                            },
+                                            loading = isLoading,
+                                        )
+                                        MelodicTransportButton(
+                                            icon = MelodicNowPlayingIcons.SkipNext,
+                                            description = stringResource(Res.string.widget_next),
+                                            size = 52.dp,
+                                            iconSize = 28.dp,
+                                            fillColor = transportSideFill,
+                                            enabled = nextEnabled,
+                                            blocked = controlsLocked,
+                                            onBlockedControl = onBlockedControl,
+                                            onClick = {
+                                                haptics.play(Haptic.SkipNext)
+                                                onNext()
+                                            },
+                                        )
+                                        if (showShuffleRepeat) {
+                                            MelodicModeButton(
+                                                icon = when (repeatMode) {
+                                                    RepeatModes.ONE -> MelodicNowPlayingIcons.RepeatOne
+                                                    RepeatModes.ALL -> MelodicNowPlayingIcons.RepeatAll
+                                                    else -> MelodicNowPlayingIcons.RepeatOff
+                                                },
+                                                description = repeatDescription,
+                                                active = repeatMode != RepeatModes.OFF,
+                                                onClick = {
+                                                    if (controlsLocked) onBlockedControl()
+                                                    else {
+                                                        haptics.play(Haptic.Select)
+                                                        onCycleRepeat()
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+
+                                    volume?.let {
+                                        Spacer(Modifier.height(14.dp))
+                                        it()
+                                    }
                                 }
-                                MelodicTransportButton(
-                                    icon = MelodicNowPlayingIcons.SkipPrevious,
-                                    description = stringResource(Res.string.widget_previous),
-                                    size = 52.dp,
-                                    iconSize = 28.dp,
-                                    enabled = previousEnabled,
-                                    blocked = controlsLocked,
-                                    onBlockedControl = onBlockedControl,
-                                    onClick = { haptics.play(Haptic.SkipPrevious); onPrevious() },
-                                )
-                                MelodicTransportButton(
-                                    icon = if (isPlaying) MelodicNowPlayingIcons.Pause else MelodicNowPlayingIcons.Play,
-                                    description = playPauseDescription,
-                                    size = 66.dp,
-                                    iconSize = 36.dp,
-                                    enabled = !isLoading,
-                                    blocked = controlsLocked,
-                                    onBlockedControl = onBlockedControl,
-                                    onClick = { haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume); onPlayPause() },
-                                    loading = isLoading,
-                                )
-                                MelodicTransportButton(
-                                    icon = MelodicNowPlayingIcons.SkipNext,
-                                    description = stringResource(Res.string.widget_next),
-                                    size = 52.dp,
-                                    iconSize = 28.dp,
-                                    enabled = nextEnabled,
-                                    blocked = controlsLocked,
-                                    onBlockedControl = onBlockedControl,
-                                    onClick = { haptics.play(Haptic.SkipNext); onNext() },
-                                )
-                                if (showShuffleRepeat) {
-                                    MelodicModeButton(
-                                        icon = when (repeatMode) {
-                                            RepeatModes.ONE -> MelodicNowPlayingIcons.RepeatOne
-                                            RepeatModes.ALL -> MelodicNowPlayingIcons.RepeatAll
-                                            else -> MelodicNowPlayingIcons.RepeatOff
-                                        },
-                                        description = repeatDescription,
-                                        active = repeatMode != RepeatModes.OFF,
-                                        onClick = {
-                                            if (controlsLocked) onBlockedControl()
-                                            else {
-                                                haptics.play(Haptic.Select)
-                                                onCycleRepeat()
-                                            }
-                                        },
-                                    )
-                                }
                             }
-
-                            volume?.let {
-                                Spacer(Modifier.height(14.dp))
-                                it()
-                            }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(if (fullScreenArtwork && !spotifyCanvasPresentation) 36.dp else 10.dp))
                         }
                     }
 
@@ -1065,7 +1245,17 @@ internal fun MelodicNowPlayingScreen(
                     }
 
                     // One image owns both the player artwork and the Lyrics thumbnail.
-                    if (!isVideoMode && q < 0.995f) {
+                    val coverBoxAlpha = if (spotifyCanvasPresentation) {
+                        ((p - 0.35f) / 0.35f).coerceIn(0f, 1f) * (1f - q)
+                    } else {
+                        1f - q
+                    }
+                    val flowFeatherShown = if (fullScreenArtwork && !spotifyCanvasPresentation) {
+                        (1f - p * 2f).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    if (!isVideoMode && q < 0.995f && coverBoxAlpha > 0.005f) {
                         Box(
                             modifier = Modifier
                                 .offset {
@@ -1074,40 +1264,61 @@ internal fun MelodicNowPlayingScreen(
                                 .size(width = currentCoverWidthDp, height = currentCoverHeightDp)
                                 .clip(RoundedCornerShape(currentCoverCorner))
                                 .zIndex(2f)
-                                .graphicsLayer { alpha = 1f - q },
-                        ) {
-                            val fallbackRowUrl = remember(artworkUrl, song.thumbnailUrl) {
-                                (artworkUrl ?: song.thumbnailUrl)?.artworkAt(ROW_ART_PX)
-                            }
-                            if (fallbackRowUrl != null && fallbackRowUrl != artworkUrl) {
-                                AsyncImage(
-                                    model = fallbackRowUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            AsyncImage(
-                                model = artworkUrl,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            if (fullScreenArtwork && gradientAlpha > 0f) {
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer { alpha = gradientAlpha }
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colorStops = arrayOf(
-                                                    0.42f to Color.Transparent,
-                                                    0.90f to deepBottom,
-                                                    1f to deepBottom,
-                                                ),
+                                .graphicsLayer {
+                                    alpha = coverBoxAlpha
+                                    compositingStrategy = if (flowFeatherShown > 0f) {
+                                        CompositingStrategy.Offscreen
+                                    } else {
+                                        CompositingStrategy.Auto
+                                    }
+                                }
+                                .drawWithContent {
+                                    drawContent()
+                                    if (flowFeatherShown > 0f) {
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                colorStops = Array(FADE_CURVE_STOPS + 1) { i ->
+                                                    val t = i / FADE_CURVE_STOPS.toFloat()
+                                                    t to Color.Black.copy(alpha = 1f - flowFeatherShown * smootherStep(t))
+                                                },
+                                                startY = size.height * (1f - 0.42f),
+                                                endY = size.height,
                                             ),
-                                        ),
-                                )
+                                            blendMode = BlendMode.DstIn,
+                                        )
+                                    }
+                                },
+                        ) {
+                            val stillFadeAlpha = when {
+                                !showMotionCover -> 1f
+                                p > 0.005f -> (p * 2f).coerceIn(0f, 1f)
+                                else -> (1f - canvasCover).coerceIn(0f, 1f)
+                            }
+                            if (stillFadeAlpha > 0.005f) {
+                                Box(Modifier.fillMaxSize().graphicsLayer { alpha = stillFadeAlpha }) {
+                                    val fallbackRowUrl = remember(artworkUrl, song.thumbnailUrl) {
+                                        (artworkUrl ?: song.thumbnailUrl)?.artworkAt(ROW_ART_PX)
+                                    }
+                                    if (fallbackRowUrl != null && fallbackRowUrl != artworkUrl) {
+                                        AsyncImage(
+                                            model = fallbackRowUrl,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    AsyncImage(
+                                        model = artworkUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = if (fullScreenArtwork && !spotifyCanvasPresentation && p < 0.5f) {
+                                            Alignment.TopCenter
+                                        } else {
+                                            Alignment.Center
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1194,31 +1405,37 @@ internal fun MelodicNowPlayingScreen(
             }
 
             // Compact player actions across Main Player, Lyrics, and Queue.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            AnimatedVisibility(
+                visible = !spotifyCanvasPresentation || spotifyCanvasControlsOpen || lyricsOpen || queueOpen,
+                enter = fadeIn(tween(220)) + expandVertically(tween(260, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(180)) + shrinkVertically(tween(260, easing = FastOutSlowInEasing)),
             ) {
-                MelodicBottomAction(
-                    icon = MelodicNowPlayingIcons.Connect,
-                    label = stringResource(Res.string.connect),
-                    selected = false,
-                    onClick = onOpenOutput,
-                    onLongClick = if (inListenTogetherParty) onOpenPartyMembers else onListenTogether,
-                )
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     MelodicBottomAction(
-                        icon = MelodicNowPlayingIcons.Share,
-                        label = stringResource(Res.string.share),
+                        icon = MelodicNowPlayingIcons.Connect,
+                        label = stringResource(Res.string.connect),
                         selected = false,
-                        onClick = { showShareMusic = true },
+                        onClick = onOpenOutput,
+                        onLongClick = if (inListenTogetherParty) onOpenPartyMembers else onListenTogether,
                     )
-                    MelodicBottomAction(
-                        icon = MelodicNowPlayingIcons.Queue,
-                        label = stringResource(Res.string.queue),
-                        selected = activePane == MelodicPlayerPane.QUEUE,
-                        onClick = onOpenQueue,
-                    )
+                    Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        MelodicBottomAction(
+                            icon = MelodicNowPlayingIcons.Share,
+                            label = stringResource(Res.string.share),
+                            selected = false,
+                            onClick = { showShareMusic = true },
+                        )
+                        MelodicBottomAction(
+                            icon = MelodicNowPlayingIcons.Queue,
+                            label = stringResource(Res.string.queue),
+                            selected = activePane == MelodicPlayerPane.QUEUE,
+                            onClick = onOpenQueue,
+                        )
+                    }
                 }
             }
 
@@ -1229,34 +1446,41 @@ internal fun MelodicNowPlayingScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                             .padding(top = 4.dp)
-                            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .drawBehind {
-                                val strokeWidth = 1.dp.toPx()
-                                val inset = strokeWidth / 2f
-                                val radius = 18.dp.toPx()
-                                val bounds = Rect(inset, inset, size.width - inset, size.height - inset)
-                                val path = Path().apply {
-                                    moveTo(bounds.left + radius, bounds.top)
-                                    arcTo(
-                                        Rect(bounds.left, bounds.top, bounds.left + radius * 2f, bounds.top + radius * 2f),
-                                        -90f,
-                                        -90f,
-                                        false,
-                                    )
-                                    lineTo(bounds.left, bounds.bottom)
-                                    moveTo(bounds.right, bounds.bottom)
-                                    lineTo(bounds.right, bounds.top + radius)
-                                    arcTo(
-                                        Rect(bounds.right - radius * 2f, bounds.top, bounds.right, bounds.top + radius * 2f),
-                                        0f,
-                                        -90f,
-                                        false,
-                                    )
-                                    lineTo(bounds.left + radius, bounds.top)
-                                }
-                                drawPath(path, Color.White.copy(alpha = 0.10f), style = Stroke(width = strokeWidth))
-                            }
+                            .then(
+                                if (spotifyCanvasPresentation) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .drawBehind {
+                                            val strokeWidth = 1.dp.toPx()
+                                            val inset = strokeWidth / 2f
+                                            val radius = 18.dp.toPx()
+                                            val bounds = Rect(inset, inset, size.width - inset, size.height - inset)
+                                            val path = Path().apply {
+                                                moveTo(bounds.left + radius, bounds.top)
+                                                arcTo(
+                                                    Rect(bounds.left, bounds.top, bounds.left + radius * 2f, bounds.top + radius * 2f),
+                                                    -90f,
+                                                    -90f,
+                                                    false,
+                                                )
+                                                lineTo(bounds.left, bounds.bottom)
+                                                moveTo(bounds.right, bounds.bottom)
+                                                lineTo(bounds.right, bounds.top + radius)
+                                                arcTo(
+                                                    Rect(bounds.right - radius * 2f, bounds.top, bounds.right, bounds.top + radius * 2f),
+                                                    0f,
+                                                    -90f,
+                                                    false,
+                                                )
+                                                lineTo(bounds.left + radius, bounds.top)
+                                            }
+                                            drawPath(path, Color.White.copy(alpha = 0.10f), style = Stroke(width = strokeWidth))
+                                        }
+                                } else {
+                                    Modifier.background(Color.Transparent)
+                                },
+                            )
                             .clickable(role = Role.Button, onClick = onOpenLyrics)
                             .pointerInput(onOpenLyrics) {
                                 var dragDistance = 0f
@@ -2288,11 +2512,12 @@ private fun MelodicRoundAction(
     icon: ImageVector,
     description: String,
     tint: Color = MelodicInk,
+    fillColor: Color = MelodicActionFill,
     enabled: Boolean = true,
     onClick: () -> Unit = {},
 ) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(MelodicActionFill)
+        Modifier.size(44.dp).clip(CircleShape).background(fillColor)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -2503,6 +2728,7 @@ private fun MelodicTransportButton(
     description: String,
     size: Dp,
     iconSize: Dp,
+    fillColor: Color = if (size == 66.dp) Color.White.copy(alpha = 0.16f) else MelodicControlFill,
     enabled: Boolean,
     blocked: Boolean,
     onBlockedControl: () -> Unit,
@@ -2511,7 +2737,7 @@ private fun MelodicTransportButton(
 ) {
     Box(
         Modifier.size(size).clip(CircleShape)
-            .background(if (size == 66.dp) Color.White.copy(alpha = 0.16f) else MelodicControlFill)
+            .background(fillColor)
             .clickable(role = Role.Button) {
                 when {
                     blocked -> onBlockedControl()

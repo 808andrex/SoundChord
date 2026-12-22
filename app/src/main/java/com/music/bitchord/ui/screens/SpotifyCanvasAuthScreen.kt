@@ -1,84 +1,118 @@
 package com.music.bitchord.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import com.music.bitchord.ui.icons.SfIcons
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import com.music.bitchord.ui.components.IosSwitch
-import com.music.bitchord.ui.theme.stableStatusBarInsets
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.R
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.melodic.MelodicSheetPillButton
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpotifyCanvasAuthScreen(
-    onNavigateUp: () -> Unit
+    onNavigateUp: () -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     val currentToken by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val disableSpotify by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
     val autoHidePlayer by AppSettings.spotifyCanvasAutoHide.collectAsStateWithLifecycle()
-    val prioritizeSpotify by AppSettings.prioritizeSpotifyCanvas.collectAsStateWithLifecycle()
     var tokenInput by remember(currentToken) { mutableStateOf(currentToken) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.spotify_canvas_setup)) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateUp) {
-                        Icon(
-                            SfIcons.ArrowBack,
-                            contentDescription = stringResource(R.string.back),
-                        )
-                    }
-                },
-                // Kept clear of the status bar even while the player has it hidden.
-                windowInsets = stableStatusBarInsets(),
+    val cardShape = RoundedCornerShape(24.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.cardBg)
+                .border(1.dp, palette.border, CircleShape)
+                .clickable(onClick = onNavigateUp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                contentDescription = stringResource(R.string.back),
+                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp),
             )
         }
-    ) { padding ->
+
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            text = stringResource(R.string.spotify_canvas_setup),
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+            ),
+            color = palette.textPrimary,
+        )
+
+        Spacer(Modifier.height(22.dp))
+
+        // Card 1 — Spotify Canvas options
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState())
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(palette.cardBg)
+                .border(1.dp, palette.border, cardShape)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
-            Text(
-                text = stringResource(R.string.spotify_canvas_setup_description),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
-
             SpotifyCanvasSettingToggle(
                 icon = SfIcons.MotionPhotosOff,
                 title = stringResource(R.string.disable_spotify_canvas),
@@ -86,7 +120,7 @@ fun SpotifyCanvasAuthScreen(
                 checked = disableSpotify,
                 onCheckedChange = AppSettings::setDisableSpotifyCanvas,
             )
-
+            HorizontalDivider(color = palette.border, thickness = 1.dp)
             SpotifyCanvasSettingToggle(
                 icon = SfIcons.Clock,
                 title = stringResource(R.string.spotify_canvas_auto_hide),
@@ -95,40 +129,66 @@ fun SpotifyCanvasAuthScreen(
                 onCheckedChange = AppSettings::setSpotifyCanvasAutoHide,
                 enabled = !disableSpotify,
             )
+        }
 
-            SpotifyCanvasSettingToggle(
-                icon = SfIcons.StarFill,
-                title = stringResource(R.string.prioritize_spotify_canvas),
-                subtitle = stringResource(R.string.prioritize_spotify_canvas_subtitle),
-                checked = prioritizeSpotify,
-                onCheckedChange = AppSettings::setPrioritizeSpotifyCanvas,
-                enabled = !disableSpotify,
+        Spacer(Modifier.height(16.dp))
+
+        // Card 2 — Instructions + sp_dc token
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(palette.cardBg)
+                .border(1.dp, palette.border, cardShape)
+                .padding(16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.spotify_canvas_setup_description),
+                color = palette.textPrimary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
             )
-            
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(R.string.spotify_canvas_setup_steps),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
             )
-
+            Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = tokenInput,
                 onValueChange = { tokenInput = it },
                 label = { Text(stringResource(R.string.spdc_token)) },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                singleLine = true
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = palette.border,
+                    focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    unfocusedLabelColor = palette.textSecondary,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
+                modifier = Modifier.fillMaxWidth(),
             )
-
-            Button(
-                onClick = { 
-                    AppSettings.setSpotifySpdcToken(tokenInput.trim())
-                    onNavigateUp()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.save))
-            }
         }
+
+        Spacer(Modifier.height(20.dp))
+
+        MelodicSheetPillButton(
+            label = stringResource(R.string.save),
+            palette = palette,
+            primary = true,
+            onClick = {
+                AppSettings.setSpotifySpdcToken(tokenInput.trim())
+                onNavigateUp()
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -141,36 +201,48 @@ private fun SpotifyCanvasSettingToggle(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
+    val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .alpha(if (enabled) 1f else 0.45f)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.size(ICON_SIZE),
-        )
-        Spacer(Modifier.width(ICON_GAP))
-        Column(
+        Box(
             modifier = Modifier
-                .weight(1f)
-                .padding(end = 16.dp),
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(19.dp),
             )
         }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
         IosSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,

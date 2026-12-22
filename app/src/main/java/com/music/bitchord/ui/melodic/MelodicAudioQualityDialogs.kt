@@ -663,7 +663,7 @@ fun MelodicSourceEditorDialog(
 }
 
 @Composable
-private fun MelodicSheetPillButton(
+internal fun MelodicSheetPillButton(
     label: String,
     palette: MelodicSettingsPalette,
     modifier: Modifier = Modifier,

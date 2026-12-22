@@ -89,7 +89,6 @@ fun MelodicSpotifyScreen(
 
     val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
     val spotifyCanvasAutoHide by AppSettings.spotifyCanvasAutoHide.collectAsStateWithLifecycle()
-    val prioritizeSpotifyCanvas by AppSettings.prioritizeSpotifyCanvas.collectAsStateWithLifecycle()
     val seenNewFeatures by AppSettings.seenNewFeatures.collectAsStateWithLifecycle()
     val disableCanvasIsNew = AppSettings.FEATURE_DISABLE_SPOTIFY_CANVAS !in seenNewFeatures
 
@@ -343,15 +342,6 @@ fun MelodicSpotifyScreen(
                     subtitle = stringResource(R.string.spotify_canvas_auto_hide_subtitle),
                     checked = spotifyCanvasAutoHide,
                     onCheckedChange = AppSettings::setSpotifyCanvasAutoHide,
-                    palette = palette,
-                )
-                HorizontalDivider(thickness = 0.75.dp, color = palette.border)
-                SpotifySwitchRow(
-                    icon = Icons.Rounded.StarOutline,
-                    title = stringResource(R.string.prioritize_spotify_canvas),
-                    subtitle = stringResource(R.string.prioritize_spotify_canvas_subtitle),
-                    checked = prioritizeSpotifyCanvas,
-                    onCheckedChange = AppSettings::setPrioritizeSpotifyCanvas,
                     palette = palette,
                 )
                 HorizontalDivider(thickness = 0.75.dp, color = palette.border)

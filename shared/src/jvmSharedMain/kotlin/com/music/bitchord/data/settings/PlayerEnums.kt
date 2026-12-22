@@ -45,3 +45,19 @@ enum class LastPlayerScreen {
     LYRICS,
     QUEUE,
 }
+
+/** Typography family used exclusively for synced/unsynced lyrics lines. */
+enum class LyricsFont {
+    DEFAULT,
+    CLASSIC,
+    SERIF,
+    MONOSPACE,
+}
+
+/** Animation style applied to active/word-synced lyrics lines. */
+enum class LyricsAnimationStyle {
+    FLUID,
+    GENTLE,
+    BASIC,
+    SIMPLE,
+}
