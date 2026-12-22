@@ -95,7 +95,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -105,7 +104,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -1450,7 +1448,7 @@ internal fun MelodicNowPlayingScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .padding(top = if (useStackCard) 11.dp else 4.dp)
+                            .padding(top = 4.dp)
                             .then(
                                 when {
                                     spotifyCanvasPresentation -> {
@@ -1487,34 +1485,9 @@ internal fun MelodicNowPlayingScreen(
                                     useStackCard -> {
                                         Modifier
                                             .drawBehind {
-                                                val peekOffset = 7.dp.toPx()
-                                                val peekInset = 10.dp.toPx()
                                                 val strokeWidth = 1.dp.toPx()
                                                 val radius = 22.dp.toPx()
-
-                                                // Subtle stacked back card peeking above the front capsule
-                                                clipRect(bottom = 0f, top = -peekOffset - strokeWidth) {
-                                                    val backTopLeft = Offset(peekInset, -peekOffset)
-                                                    val backSize = Size(
-                                                        (size.width - peekInset * 2f).coerceAtLeast(0f),
-                                                        size.height + peekOffset,
-                                                    )
-                                                    drawRoundRect(
-                                                        color = Color.White.copy(alpha = 0.03f),
-                                                        topLeft = backTopLeft,
-                                                        size = backSize,
-                                                        cornerRadius = CornerRadius(radius, radius),
-                                                    )
-                                                    drawRoundRect(
-                                                        color = Color.White.copy(alpha = 0.07f),
-                                                        topLeft = backTopLeft,
-                                                        size = backSize,
-                                                        cornerRadius = CornerRadius(radius, radius),
-                                                        style = Stroke(width = strokeWidth),
-                                                    )
-                                                }
-
-                                                // Front translucent capsule (no bottom stroke so it flows into the nav inset)
+                                                // Single clean translucent capsule (no bottom stroke so it flows into the nav inset)
                                                 val inset = strokeWidth / 2f
                                                 val frontPath = Path().apply {
                                                     moveTo(inset, size.height)
