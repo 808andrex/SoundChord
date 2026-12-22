@@ -2,6 +2,7 @@ package com.music.bitchord.ui.melodic
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -504,17 +505,29 @@ private fun MelodicSearchBrowseContent(
         UiState.Loading -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             ThreeDotsLoadingIndicator()
         }
-        is UiState.Error -> Column(
-            modifier = modifier.fillMaxSize().padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(state.message, color = MelodicSearchSecondary, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                stringResource(Res.string.retry),
-                color = Color.White,
-                modifier = Modifier.padding(top = 12.dp).clip(CircleShape).clickable(onClick = onRetry).padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+        is UiState.Error -> {
+            val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsStateWithLifecycle()
+            val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsStateWithLifecycle()
+            if (offlineMode || !hasNetwork || state.message == "Offline mode is enabled") {
+                com.music.bitchord.ui.components.OfflineStateView(
+                    onRetry = onRetry,
+                    fillScreen = true,
+                    modifier = modifier,
+                )
+            } else {
+                Column(
+                    modifier = modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(state.message, color = MelodicSearchSecondary, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(Res.string.retry),
+                        color = Color.White,
+                        modifier = Modifier.padding(top = 12.dp).clip(CircleShape).clickable(onClick = onRetry).padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
         }
         is UiState.Success -> if (state.data.isEmpty()) {
             Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -800,7 +813,13 @@ private fun MelodicSearchActiveContent(
                     }
                 }
                 is UiState.Error -> item(key = "melodic-search-error") {
-                    Text(results.message, color = MelodicSearchSecondary, modifier = Modifier.fillMaxWidth().padding(20.dp))
+                    val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsStateWithLifecycle()
+                    val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsStateWithLifecycle()
+                    if (offlineMode || !hasNetwork || results.message == "Offline mode is enabled") {
+                        com.music.bitchord.ui.components.OfflineStateView()
+                    } else {
+                        Text(results.message, color = MelodicSearchSecondary, modifier = Modifier.fillMaxWidth().padding(20.dp))
+                    }
                 }
                 is UiState.Success -> {
                     if (rows.isEmpty()) {

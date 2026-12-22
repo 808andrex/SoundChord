@@ -93,7 +93,9 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.PlaybackPosition
+import com.music.bitchord.ui.components.OfflineStatusBanner
 import com.music.bitchord.ui.components.QueueActionNotice
+import com.music.bitchord.ui.components.OfflineStatusBanner
 import com.music.bitchord.ui.components.QueueActionNoticeHost
 import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
 import com.music.bitchord.ui.haptics.Haptic
@@ -280,6 +282,7 @@ fun MelodicBottomChrome(
             )
             Spacer(Modifier.height(10.dp))
         }
+        OfflineStatusBanner(backgroundColor = Color(0xFF000000))
         MelodicBottomBar(
             selectedTab = selectedTab,
             onTabSelected = onTabSelected,

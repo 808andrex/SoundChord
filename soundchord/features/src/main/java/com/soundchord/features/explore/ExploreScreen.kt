@@ -1906,10 +1906,18 @@ fun MoodGenreSection(
                     )
                 }
             }
-            is UiState.Error -> Column(Modifier.padding(horizontal = PAGE_GUTTER, vertical = 12.dp)) {
-                Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onRetry, modifier = Modifier.padding(top = 10.dp)) {
-                    Text(stringResource(R.string.explore_retry))
+            is UiState.Error -> {
+                val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsState()
+                val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsState()
+                if (offlineMode || !hasNetwork || state.message == "Offline mode is enabled") {
+                    com.music.bitchord.ui.components.OfflineStateView(onRetry = onRetry)
+                } else {
+                    Column(Modifier.padding(horizontal = PAGE_GUTTER, vertical = 12.dp)) {
+                        Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = onRetry, modifier = Modifier.padding(top = 10.dp)) {
+                            Text(stringResource(R.string.explore_retry))
+                        }
+                    }
                 }
             }
             is UiState.Success -> {

@@ -3075,8 +3075,7 @@ internal fun GlobalSheetsHost(
     }
 
     state.addonLeftOutOfDownload?.let { (addon, why) ->
-        InfoAlert(
-            hazeState = state.hazeState,
+        com.music.bitchord.ui.melodic.MelodicInfoSheet(
             title = stringResource(R.string.download_addon_left_out_title, addon),
             description = when (why) {
                 SourceRegistry.DownloadExclusion.DOWNLOADS_NOT_ALLOWED ->
@@ -3085,7 +3084,6 @@ internal fun GlobalSheetsHost(
                     stringResource(R.string.download_addon_needs_lossless_output, addon)
             },
             onDismiss = actions.onDismissAddonLeftOutOfDownload,
-            inOwnWindow = state.playerRaised || state.songActions != null || state.browseActions != null,
         )
     }
 

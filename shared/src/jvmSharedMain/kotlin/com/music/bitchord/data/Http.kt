@@ -1,5 +1,8 @@
 package com.music.bitchord.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -133,12 +136,85 @@ object Http {
         chain.proceed(request)
     }
 
+    private val _offlineModeState = MutableStateFlow(false)
+    val offlineModeState: StateFlow<Boolean> = _offlineModeState.asStateFlow()
+
+    private val _hasNetworkState = MutableStateFlow(true)
+    val hasNetworkState: StateFlow<Boolean> = _hasNetworkState.asStateFlow()
+
+    fun setHasNetwork(available: Boolean) {
+        _hasNetworkState.value = available
+    }
+
+    /**
+     * When true, all outgoing HTTP requests through [transportClient] and [client]
+     * fail fast with an [IOException] so only local downloads and cached media
+     * are used. Published by `AppSettings`.
+     */
+    @Volatile
+    var offlineMode: Boolean = false
+        set(value) {
+            field = value
+            _offlineModeState.value = value
+        }
+
+    /**
+     * Optional HTTP or SOCKS proxy configuration published by `AppSettings`.
+     * Null means direct / system default proxy behavior.
+     */
+    data class ProxyConfig(
+        val type: java.net.Proxy.Type,
+        val host: String,
+        val port: Int,
+    )
+
+    @Volatile
+    var proxyConfig: ProxyConfig? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                baseClient.connectionPool.evictAll()
+            }
+        }
+
+    private val offlineInterceptor = okhttp3.Interceptor { chain ->
+        if (offlineMode) {
+            throw java.io.IOException("Offline mode is enabled")
+        }
+        chain.proceed(chain.request())
+    }
+
+    private val dynamicProxySelector = object : java.net.ProxySelector() {
+        override fun select(uri: java.net.URI?): List<java.net.Proxy> {
+            val cfg = proxyConfig
+            if (cfg != null && cfg.host.isNotBlank() && cfg.port in 1..65535) {
+                return listOf(
+                    java.net.Proxy(
+                        cfg.type,
+                        java.net.InetSocketAddress.createUnresolved(cfg.host, cfg.port),
+                    ),
+                )
+            }
+            return getDefault()?.select(uri) ?: listOf(java.net.Proxy.NO_PROXY)
+        }
+
+        override fun connectFailed(
+            uri: java.net.URI?,
+            sa: java.net.SocketAddress?,
+            ioe: java.io.IOException?,
+        ) {
+            getDefault()?.connectFailed(uri, sa, ioe)
+        }
+    }
+
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .proxySelector(dynamicProxySelector)
+        .addInterceptor(offlineInterceptor)
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
 

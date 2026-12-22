@@ -1076,6 +1076,17 @@ internal fun MelodicNowPlayingScreen(
                                 .zIndex(2f)
                                 .graphicsLayer { alpha = 1f - q },
                         ) {
+                            val fallbackRowUrl = remember(artworkUrl, song.thumbnailUrl) {
+                                (artworkUrl ?: song.thumbnailUrl)?.artworkAt(ROW_ART_PX)
+                            }
+                            if (fallbackRowUrl != null && fallbackRowUrl != artworkUrl) {
+                                AsyncImage(
+                                    model = fallbackRowUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             AsyncImage(
                                 model = artworkUrl,
                                 contentDescription = null,

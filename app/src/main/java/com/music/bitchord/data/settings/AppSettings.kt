@@ -351,6 +351,24 @@ object AppSettings {
     /** Whether the active network charges for data. `null` while offline. */
     val meteredConnection = MutableStateFlow<Boolean?>(null)
 
+    /** Blocks all outgoing HTTP traffic so only local downloads and cached media play. */
+    val offlineMode = MutableStateFlow(false)
+
+    /** Reduces stream quality on metered connections and skips queue precaching. */
+    val dataSaver = MutableStateFlow(false)
+
+    /** Enables custom HTTP/SOCKS proxy routing in [com.music.bitchord.data.Http]. */
+    val proxyEnabled = MutableStateFlow(false)
+
+    /** Proxy protocol: `"HTTP"` or `"SOCKS"`. */
+    val proxyType = MutableStateFlow("HTTP")
+
+    /** Proxy hostname or IP address. */
+    val proxyHost = MutableStateFlow("")
+
+    /** Proxy port number (1..65535). */
+    val proxyPort = MutableStateFlow(8080)
+
     // `losslessAudio` used to live here, behind a "Prefer lossless" switch on
     // the Sources screen. It is gone: sources are asked for their best and each
     // degrades on its own terms, so the switch's only real effect was to ask a
@@ -1180,8 +1198,10 @@ object AppSettings {
         override: AudioQuality?,
     ): AudioQuality {
         val chosen = if (metered == true) cellular else wifi
-        val cap = override ?: return chosen
-        return if (chosen.ordinal > cap.ordinal) cap else chosen
+        val dataSaverCap = if (metered == true && dataSaver.value) AudioQuality.LOW else chosen
+        val capped = if (chosen.ordinal > dataSaverCap.ordinal) dataSaverCap else chosen
+        val cap = override ?: return capped
+        return if (capped.ordinal > cap.ordinal) cap else capped
     }
 
     /**
@@ -1525,6 +1545,16 @@ object AppSettings {
         }
         animatedCanvas.value = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
         canvasOverCellular.value = prefs.getBoolean(KEY_CANVAS_OVER_CELLULAR, false)
+        offlineMode.value = prefs.getBoolean(KEY_OFFLINE_MODE, false)
+        com.music.bitchord.data.Http.offlineMode = offlineMode.value
+        dataSaver.value = prefs.getBoolean(KEY_DATA_SAVER, false)
+        proxyEnabled.value = prefs.getBoolean(KEY_PROXY_ENABLED, false)
+        proxyType.value = prefs.getString(KEY_PROXY_TYPE, "HTTP")
+            ?.takeIf { it == "HTTP" || it == "SOCKS" }
+            ?: "HTTP"
+        proxyHost.value = prefs.getString(KEY_PROXY_HOST, "").orEmpty()
+        proxyPort.value = prefs.getInt(KEY_PROXY_PORT, 8080).coerceIn(1, 65535)
+        publishProxyToHttp()
         disableSpotifyCanvas.value = prefs.getBoolean(KEY_DISABLE_SPOTIFY_CANVAS, false)
         spotifyCanvasAutoHide.value = prefs.getBoolean(KEY_SPOTIFY_CANVAS_AUTO_HIDE, true)
         prioritizeSpotifyCanvas.value = prefs.getBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, false)
@@ -1740,6 +1770,7 @@ object AppSettings {
             meteredConnection.value = runCatching {
                 if (manager.activeNetwork == null) null else manager.isActiveNetworkMetered
             }.getOrNull()
+            com.music.bitchord.data.Http.setHasNetwork(meteredConnection.value != null)
         }
         refresh()
         runCatching {
@@ -2560,6 +2591,54 @@ object AppSettings {
     fun setCanvasOverCellular(value: Boolean) {
         canvasOverCellular.value = value
         prefs.edit().putBoolean(KEY_CANVAS_OVER_CELLULAR, value).apply()
+    }
+
+    fun setOfflineMode(value: Boolean) {
+        offlineMode.value = value
+        com.music.bitchord.data.Http.offlineMode = value
+        prefs.edit().putBoolean(KEY_OFFLINE_MODE, value).apply()
+    }
+
+    fun setDataSaver(value: Boolean) {
+        dataSaver.value = value
+        prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
+    }
+
+    fun setProxyConfig(
+        enabled: Boolean,
+        type: String,
+        host: String,
+        port: Int,
+    ) {
+        val normalizedType = if (type == "SOCKS") "SOCKS" else "HTTP"
+        val normalizedHost = host.trim()
+        val normalizedPort = port.coerceIn(1, 65535)
+        proxyEnabled.value = enabled
+        proxyType.value = normalizedType
+        proxyHost.value = normalizedHost
+        proxyPort.value = normalizedPort
+        publishProxyToHttp()
+        prefs.edit()
+            .putBoolean(KEY_PROXY_ENABLED, enabled)
+            .putString(KEY_PROXY_TYPE, normalizedType)
+            .putString(KEY_PROXY_HOST, normalizedHost)
+            .putInt(KEY_PROXY_PORT, normalizedPort)
+            .apply()
+    }
+
+    private fun publishProxyToHttp() {
+        val host = proxyHost.value.trim()
+        val port = proxyPort.value
+        com.music.bitchord.data.Http.proxyConfig = if (proxyEnabled.value && host.isNotBlank() && port in 1..65535) {
+            val javaType = if (proxyType.value == "SOCKS") {
+                java.net.Proxy.Type.SOCKS
+            } else {
+                java.net.Proxy.Type.HTTP
+            }
+            com.music.bitchord.data.Http.ProxyConfig(javaType, host, port)
+        } else {
+            null
+        }
     }
 
     fun setDisableSpotifyCanvas(value: Boolean) {
@@ -3396,6 +3475,12 @@ object AppSettings {
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"
     private const val KEY_CANVAS_OVER_CELLULAR = "canvas_over_cellular"
+    private const val KEY_OFFLINE_MODE = "offline_mode"
+    private const val KEY_DATA_SAVER = "data_saver"
+    private const val KEY_PROXY_ENABLED = "proxy_enabled"
+    private const val KEY_PROXY_TYPE = "proxy_type"
+    private const val KEY_PROXY_HOST = "proxy_host"
+    private const val KEY_PROXY_PORT = "proxy_port"
     private const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"
     private const val KEY_SPOTIFY_CANVAS_AUTO_HIDE = "spotify_canvas_auto_hide"
     private const val KEY_PRIORITIZE_SPOTIFY_CANVAS = "prioritize_spotify_canvas"

@@ -976,6 +976,7 @@ internal fun BitChordChrome(
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_SERVER ||
         (melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_SERVER_LIBRARY && !isLiquidGlassServerLibrary) ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_BACKUP_REPLAY ||
+        melodicSection == com.music.bitchord.ui.screens.SettingsCategory.LANGUAGE_PERFORMANCE ||
         state.route == AppRoute.DriveBackup ||
         state.route == AppRoute.DriveDevices ||
         state.route == AppRoute.Discord ||

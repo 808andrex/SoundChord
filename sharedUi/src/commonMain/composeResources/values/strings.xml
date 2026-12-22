@@ -514,4 +514,7 @@
     <string name="melodic_greeting_morning">Good morning</string>
     <string name="melodic_greeting_afternoon">Good afternoon</string>
     <string name="melodic_greeting_evening">Good evening</string>
+    <string name="offline_state_title">You\'re offline</string>
+    <string name="offline_state_subtitle_manual">Turn off offline mode in Settings or tap retry.</string>
+    <string name="offline_state_subtitle_network">Turn off Airplane Mode or connect to Wi-Fi.</string>
 </resources>

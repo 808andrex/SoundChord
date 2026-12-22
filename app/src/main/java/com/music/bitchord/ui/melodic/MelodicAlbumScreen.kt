@@ -812,35 +812,47 @@ fun MelodicAlbumScreen(
             ) {
                 ThreeDotsLoadingIndicator()
             }
-            is UiState.Error -> Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MelodicAlbumBackground)
-                    .padding(horizontal = 28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Text(
-                        text = loadState.message,
-                        color = MelodicAlbumMuted,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center,
+            is UiState.Error -> {
+                val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsStateWithLifecycle()
+                val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsStateWithLifecycle()
+                if (offlineMode || !hasNetwork || loadState.message == "Offline mode is enabled") {
+                    com.music.bitchord.ui.components.OfflineStateView(
+                        onRetry = onRetry,
+                        fillScreen = true,
+                        modifier = Modifier.background(MelodicAlbumBackground),
                     )
-                    Text(
-                        text = stringResource(R.string.retry),
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                } else {
+                    Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MelodicAlbumPillSurface)
-                            .border(0.8.dp, MelodicAlbumBorder, CircleShape)
-                            .clickable(onClick = onRetry)
-                            .padding(horizontal = 18.dp, vertical = 9.dp),
-                    )
+                            .fillMaxSize()
+                            .background(MelodicAlbumBackground)
+                            .padding(horizontal = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Text(
+                                text = loadState.message,
+                                color = MelodicAlbumMuted,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = stringResource(R.string.retry),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MelodicAlbumPillSurface)
+                                    .border(0.8.dp, MelodicAlbumBorder, CircleShape)
+                                    .clickable(onClick = onRetry)
+                                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
                 }
             }
             is UiState.Success -> Unit

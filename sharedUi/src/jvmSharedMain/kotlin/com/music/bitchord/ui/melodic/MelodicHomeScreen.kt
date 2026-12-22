@@ -1235,7 +1235,7 @@ private fun BoxScope.MelodicHomePullIndicator(
 }
 
 @Composable
-private fun MelodicTopHeader(
+fun MelodicTopHeader(
     listenerName: String?,
     avatarUrl: String?,
     onProfileClick: (() -> Unit)?,

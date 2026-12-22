@@ -555,6 +555,17 @@ fun SettingsScreen(
             onOpenPersonalization = { onOpenSection(SettingsCategory.MELODIC_PERSONALIZATION) },
             onOpenStorage = { onOpenSection(SettingsCategory.MELODIC_STORAGE) },
             onOpenIntegrations = { onOpenSection(SettingsCategory.MELODIC_INTEGRATIONS) },
+            onOpenAppBehavior = { onOpenSection(SettingsCategory.LANGUAGE_PERFORMANCE) },
+            contentPadding = contentPadding,
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (section == SettingsCategory.LANGUAGE_PERFORMANCE) {
+        com.music.bitchord.ui.melodic.MelodicAppBehaviorScreen(
+            onBack = onBack,
+            onAppLanguage = onAppLanguage,
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -3107,7 +3118,7 @@ fun SettingsScreen(
     }
 
     if (showPerformanceWarning) {
-        CleanConfirmationAlert(
+        com.music.bitchord.ui.melodic.MelodicConfirmationSheet(
             title = stringResource(R.string.high_performance_before_enabling),
             description = stringResource(R.string.high_performance_battery_warning),
             confirmLabel = stringResource(R.string.open_battery_settings),
@@ -3127,7 +3138,7 @@ fun SettingsScreen(
     }
 
     if (showPerformanceConfirmation) {
-        CleanConfirmationAlert(
+        com.music.bitchord.ui.melodic.MelodicConfirmationSheet(
             title = stringResource(R.string.enable_high_performance_title),
             description = stringResource(R.string.enable_high_performance_confirmation),
             confirmLabel = stringResource(R.string.enable),

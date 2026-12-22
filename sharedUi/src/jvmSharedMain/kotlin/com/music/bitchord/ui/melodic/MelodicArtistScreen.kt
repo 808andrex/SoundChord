@@ -384,11 +384,22 @@ fun MelodicArtistScreen(
             ) {
                 ThreeDotsLoadingIndicator()
             }
-            is UiState.Error -> Box(
-                Modifier.fillMaxSize().background(MelodicBase).padding(horizontal = 28.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(loadState.message, color = Color(0xFFB3B3B8))
+            is UiState.Error -> {
+                val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsStateWithLifecycle()
+                val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsStateWithLifecycle()
+                if (offlineMode || !hasNetwork || loadState.message == "Offline mode is enabled") {
+                    com.music.bitchord.ui.components.OfflineStateView(
+                        fillScreen = true,
+                        modifier = Modifier.background(MelodicBase),
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(MelodicBase).padding(horizontal = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(loadState.message, color = Color(0xFFB3B3B8))
+                    }
+                }
             }
             is UiState.Success -> Unit
         }

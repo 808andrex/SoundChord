@@ -2485,7 +2485,10 @@ internal fun AppNavigationHost(
                                 }
                             }
                         },
-                        onSongClick = ::playDetailSongs,
+                        onSongClick = { s, i ->
+                            QueueShuffle.disableForNextQueue()
+                            playDetailSongs(s, i)
+                        },
                         onSongLongPress = { actions.onOpenSongMenu(withAlbum(it)) },
                         libraryItems = remember(states.libraryState, states.downloadedReleases) {
                             val library = (states.libraryState as? UiState.Success)?.data
@@ -2542,7 +2545,10 @@ internal fun AppNavigationHost(
                                 }
                             }
                         },
-                        onSongClick = ::playDetailSongs,
+                        onSongClick = { s, i ->
+                            QueueShuffle.disableForNextQueue()
+                            playDetailSongs(s, i)
+                        },
                         onSongLongPress = { actions.onOpenSongMenu(withAlbum(it)) },
                         onArtistClick = { id, name ->
                             viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST)
@@ -2630,7 +2636,12 @@ internal fun AppNavigationHost(
                         if (shelf != null) navigator.push(AppRoute.ArtistShelf(page.browseId, shelf))
                         else navigator.pop()
                     },
-                    onSongClick = { s, i -> playDetailSongs(s, i) },
+                    onSongClick = { s, i ->
+                        if (page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST) {
+                            QueueShuffle.disableForNextQueue()
+                        }
+                        playDetailSongs(s, i)
+                    },
                     onPlay = { songs ->
                         if (songs.isNotEmpty()) {
                             QueueShuffle.disableForNextQueue()
@@ -2892,6 +2903,95 @@ internal fun AppNavigationHost(
                                 .distinctBy { it.videoId }
                         }
                     }
+                    val offlineMode by AppSettings.offlineMode.collectAsStateWithLifecycle()
+                    val meteredConnection by AppSettings.meteredConnection.collectAsStateWithLifecycle()
+                    if (offlineMode || meteredConnection == null) {
+                        val offlineBackupLabel = stringResource(R.string.offline_backup_title)
+                        val playOfflineBackup: (List<Song>) -> Unit = { songs ->
+                            if (songs.isNotEmpty()) {
+                                QueueShuffle.enableForNextQueue()
+                                actions.onPlayFrom(
+                                    songs,
+                                    songs.indices.random(),
+                                    QueueSource(offlineBackupLabel, PlaybackSourceType.HOME),
+                                    false,
+                                    null,
+                                )
+                            }
+                        }
+                        val openSavedCollection: (com.music.bitchord.download.SavedCollection) -> Unit = { collection ->
+                            viewModel.openDetail(
+                                browseId = collection.id,
+                                title = collection.title,
+                                subtitle = collection.subtitle,
+                                thumbnailUrl = collection.thumbnailUrl,
+                                type = if (collection.playlist) BrowseType.PLAYLIST else BrowseType.ALBUM,
+                            )
+                        }
+                        val openOfflinePlaylist: (com.music.bitchord.data.OfflinePlaylist) -> Unit = { playlist ->
+                            viewModel.openDetail(
+                                browseId = playlist.browseId,
+                                title = playlist.title,
+                                subtitle = "",
+                                thumbnailUrl = playlist.songs.firstOrNull()?.thumbnailUrl,
+                                type = BrowseType.PLAYLIST,
+                            )
+                        }
+                        val openLocalMusicShelf: () -> Unit = {
+                            navigator.push(
+                                AppRoute.LibraryShowAll(
+                                    HomeShelf(
+                                        title = com.music.bitchord.ui.melodic.MELODIC_LOCAL_FILES_SHELF,
+                                        items = emptyList(),
+                                    ),
+                                ),
+                            )
+                        }
+                        val openSmbShelf: () -> Unit = {
+                            navigator.push(
+                                AppRoute.LibraryShowAll(
+                                    HomeShelf(
+                                        title = com.music.bitchord.ui.melodic.MELODIC_SMB_SHELF,
+                                        items = emptyList(),
+                                    ),
+                                ),
+                            )
+                        }
+                        val openWebDavShelf: () -> Unit = {
+                            navigator.push(
+                                AppRoute.LibraryShowAll(
+                                    HomeShelf(
+                                        title = com.music.bitchord.ui.melodic.MELODIC_WEBDAV_SHELF,
+                                        items = emptyList(),
+                                    ),
+                                ),
+                            )
+                        }
+                        if (isMelodicDark) {
+                            com.music.bitchord.ui.melodic.OfflineHomeView(
+                                listenerName = states.account?.name,
+                                accountAvatarUrl = states.account?.thumbnailUrl,
+                                onProfileClick = { navigator.push(AppRoute.Settings) },
+                                bottomContentPadding = states.listPadding.calculateBottomPadding(),
+                                onPlayBackup = playOfflineBackup,
+                                onOpenSavedCollection = openSavedCollection,
+                                onOpenOfflinePlaylist = openOfflinePlaylist,
+                                onOpenLocalMusic = openLocalMusicShelf,
+                                onOpenSmb = openSmbShelf,
+                                onOpenWebDav = openWebDavShelf,
+                            )
+                        } else {
+                            com.music.bitchord.ui.screens.LiquidGlassOfflineHomeView(
+                                bottomContentPadding = states.listPadding.calculateBottomPadding(),
+                                onPlayBackup = playOfflineBackup,
+                                onOpenSavedCollection = openSavedCollection,
+                                onOpenOfflinePlaylist = openOfflinePlaylist,
+                                onOpenLocalMusic = openLocalMusicShelf,
+                                onOpenSmb = openSmbShelf,
+                                onOpenWebDav = openWebDavShelf,
+                            )
+                        }
+                    } else {
                     HomeScreen(
                         melodicDownloadStatuses = melodicDownloadStatuses,
                         state = states.visibleHomeState,
@@ -2983,6 +3083,7 @@ internal fun AppNavigationHost(
                             }
                         },
                     )
+                    }
                 }
                 TAB_EXPLORE -> {
                     val category = states.selectedMoodGenre

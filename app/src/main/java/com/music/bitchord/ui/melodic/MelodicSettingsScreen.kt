@@ -99,6 +99,7 @@ fun MelodicSettingsScreen(
     onOpenPersonalization: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenIntegrations: () -> Unit,
+    onOpenAppBehavior: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -292,6 +293,29 @@ fun MelodicSettingsScreen(
             "drive",
             "google",
         ).any { it.contains(needle, ignoreCase = true) }
+        val appBehaviorTitle = stringResource(R.string.melodic_app_behavior_title)
+        val appBehaviorMatches = needle.isEmpty() || listOf(
+            appBehaviorTitle,
+            stringResource(R.string.melodic_app_behavior_perf_language),
+            stringResource(R.string.high_performance_mode),
+            stringResource(R.string.refresh_rate),
+            stringResource(R.string.app_language),
+            stringResource(R.string.melodic_app_behavior_network_data),
+            stringResource(R.string.melodic_offline_mode),
+            stringResource(R.string.melodic_data_saver),
+            stringResource(R.string.melodic_proxy),
+            "hz",
+            "fps",
+            "idioma",
+            "language",
+            "offline",
+            "sin conexión",
+            "ahorro de datos",
+            "data saver",
+            "proxy",
+            "socks",
+            "http",
+        ).any { it.contains(needle, ignoreCase = true) }
 
         Column(
             modifier = Modifier
@@ -355,6 +379,15 @@ fun MelodicSettingsScreen(
                     icon = Icons.Rounded.Extension,
                     title = integrationsTitle,
                     onClick = onOpenIntegrations,
+                )
+                hasPreviousCard = true
+            }
+            if (appBehaviorMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = SfIcons.Performance,
+                    title = appBehaviorTitle,
+                    onClick = onOpenAppBehavior,
                 )
             }
             Spacer(

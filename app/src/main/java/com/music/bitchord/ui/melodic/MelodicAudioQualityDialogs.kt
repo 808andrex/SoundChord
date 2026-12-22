@@ -1082,6 +1082,60 @@ fun MelodicConfirmationSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MelodicInfoSheet(
+    title: String,
+    description: String,
+    onDismiss: () -> Unit,
+    confirmLabel: String? = null,
+) {
+    val palette = rememberMelodicSettingsPalette()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardBg,
+        contentColor = palette.textPrimary,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = description,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+            )
+            Spacer(Modifier.height(18.dp))
+            MelodicSheetPillButton(
+                label = confirmLabel ?: stringResource(R.string.accept),
+                palette = palette,
+                primary = true,
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
 @Composable
 fun MelodicConfirmationDialog(
     title: String,

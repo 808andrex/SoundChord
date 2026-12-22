@@ -981,6 +981,15 @@ fun MessageState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsStateWithLifecycle()
+    val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsStateWithLifecycle()
+    if (offlineMode || !hasNetwork || message == "Offline mode is enabled") {
+        OfflineStateView(
+            onRetry = onAction,
+            modifier = modifier,
+        )
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()

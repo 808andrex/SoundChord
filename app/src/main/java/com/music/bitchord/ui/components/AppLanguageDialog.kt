@@ -1,27 +1,36 @@
 package com.music.bitchord.ui.components
 
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,8 +40,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,13 +51,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.os.LocaleListCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
-import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.addon.AddonAuth
+import com.music.bitchord.ui.icons.SfIcons
+import com.music.bitchord.ui.melodic.MelodicSettingsPalette
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 import java.util.Locale
 
 /** Language tag paired with its display-name string.
@@ -87,8 +97,11 @@ fun languageDisplayNameRes(languageTag: String): Int {
     }?.nameRes ?: R.string.english
 }
 
-/** How much of the screen the list may take before it scrolls inside the card. */
-private val LANGUAGE_LIST_MAX_HEIGHT = 340.dp
+/**
+ * Languages currently exposed in the in-app language picker.
+ * Add more tags from [SUPPORTED_LANGUAGES] here as additional translations are completed.
+ */
+private val VISIBLE_LANGUAGE_TAGS = setOf("en", "es")
 
 /** Taps on the title that open the hidden tester-code field. */
 private const val TESTER_TAPS = 10
@@ -97,21 +110,17 @@ private const val TESTER_TAPS = 10
 private const val TESTER_TAP_GAP_MS = 2_000L
 
 /**
- * Same frosted iOS alert as [LyricsSourcesDialog], but single-select rather
- * than checkable — there's no order or multiple-participation question here,
- * just one active language, so tapping a row applies it and closes the sheet
- * immediately rather than waiting on a separate Done action.
+ * Modern [ModalBottomSheet] language picker shared across Melodic Dark and Liquid Glass.
+ * Tapping a language applies it immediately and dismisses the sheet.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppLanguageDialog(
     hazeState: HazeState,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-
-    // Ten quick taps on the title swap this dialog for the tester-code field.
+    // Ten quick taps on the title swap this sheet for the tester-code field.
     // Hidden because it only matters to testers on phones the auth service
     // would otherwise refuse (unlocked bootloader); see AddonAuth.setTesterCode.
     var titleTaps by remember { mutableIntStateOf(0) }
@@ -122,82 +131,86 @@ fun AppLanguageDialog(
         return
     }
 
-    val shape = liquidGlassDialogShape()
+    val palette = rememberMelodicSettingsPalette()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val visibleLanguages = remember {
+        SUPPORTED_LANGUAGES.filter { it.tag in VISIBLE_LANGUAGE_TAGS }
+    }
     // Full script tag (zh-Hant / zh-Hans preserved); legacy bare "zh" reads as Simplified.
     val currentLanguage = com.music.bitchord.data.LocaleTags.normalizeAppTag(
         AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag()
             ?: Locale.getDefault().toLanguageTag(),
     )
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SCRIM_COLOR)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onDismiss,
-            ),
-        contentAlignment = Alignment.Center,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardBg,
+        contentColor = palette.textPrimary,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        tonalElevation = 0.dp,
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier
-                .width(ALERT_WIDTH)
-                .liquidGlassDialogSurface(shape = shape, hazeState = hazeState, inOwnWindow = false)
-                // Swallows the tap before it reaches the scrim behind, so
-                // touching the card itself never dismisses it.
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {},
-                ),
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 19.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(palette.iconCircleBg),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = stringResource(R.string.app_language),
-                    modifier = Modifier.clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                    ) {
-                        val now = System.currentTimeMillis()
-                        titleTaps = if (now - lastTapAt > TESTER_TAP_GAP_MS) 1 else titleTaps + 1
-                        lastTapAt = now
-                        if (titleTaps >= TESTER_TAPS) showTesterCode = true
-                    },
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = stringResource(R.string.app_language_description),
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
+                Icon(
+                    imageVector = SfIcons.Language,
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(26.dp),
                 )
             }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.app_language),
+                modifier = Modifier.clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) {
+                    val now = System.currentTimeMillis()
+                    titleTaps = if (now - lastTapAt > TESTER_TAP_GAP_MS) 1 else titleTaps + 1
+                    lastTapAt = now
+                    if (titleTaps >= TESTER_TAPS) showTesterCode = true
+                },
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.textPrimary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.app_language_description),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = palette.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(18.dp))
 
-            // Capped and scrolled rather than laid out at full height, same as
-            // [TranslationLanguageDialog] — sixteen rows is short enough not
-            // to need that dialog's filter field, but still taller than the
-            // card should get to stay centred on a phone.
-            LazyColumn(modifier = Modifier.heightIn(max = LANGUAGE_LIST_MAX_HEIGHT)) {
-                items(SUPPORTED_LANGUAGES, key = { it.tag }) { language ->
-                    AlertRule()
-                    LanguageRow(
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                visibleLanguages.forEach { language ->
+                    val selected = com.music.bitchord.data.LocaleTags.normalizeAppTag(language.tag) == currentLanguage
+                    LanguageSheetRow(
                         language = language,
-                        selected = com.music.bitchord.data.LocaleTags.normalizeAppTag(language.tag) == currentLanguage,
+                        selected = selected,
+                        palette = palette,
                         onClick = {
                             AppCompatDelegate.setApplicationLocales(
                                 LocaleListCompat.forLanguageTags(language.tag),
@@ -212,38 +225,60 @@ fun AppLanguageDialog(
 }
 
 @Composable
-private fun LanguageRow(language: AppLanguage, selected: Boolean, onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+private fun LanguageSheetRow(
+    language: AppLanguage,
+    selected: Boolean,
+    palette: MelodicSettingsPalette,
+    onClick: () -> Unit,
+) {
+    val targetBg = when {
+        palette.isLight && selected -> palette.rowBg
+        palette.isLight -> Color(0xFFF7F7FA)
+        selected -> Color(0xFF232327)
+        else -> Color(0xFF141416)
+    }
+    val bg by animateColorAsState(targetBg, tween(180), label = "languageRowBg")
+    val checkScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
+        label = "languageCheck",
+    )
+    val rowShape = RoundedCornerShape(18.dp)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = ACTION_HEIGHT)
-            .background(
-                if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
+            .clip(rowShape)
+            .background(bg)
+            .border(
+                width = 1.dp,
+                color = if (selected) palette.textPrimary.copy(alpha = 0.22f) else palette.border,
+                shape = rowShape,
             )
-            .clickable(
-                indication = null,
-                interactionSource = interactionSource,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(language.nameRes),
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.textPrimary,
             modifier = Modifier.weight(1f),
         )
-        if (selected) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(19.dp),
-            )
-        }
+        Spacer(Modifier.width(12.dp))
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = palette.textPrimary,
+            modifier = Modifier
+                .size(19.dp)
+                .graphicsLayer {
+                    scaleX = checkScale
+                    scaleY = checkScale
+                }
+                .alpha(if (selected) 1f else 0f),
+        )
     }
 }
 

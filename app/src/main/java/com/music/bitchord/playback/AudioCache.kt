@@ -1398,6 +1398,14 @@ object AudioCache {
      * of skips only wherever the listener actually lands is worth chasing.
      */
     fun prefetchQueue(upcoming: List<Upcoming>) {
+        if (AppSettings.offlineMode.value ||
+            (AppSettings.dataSaver.value && AppSettings.meteredConnection.value == true)
+        ) {
+            pendingQueue = emptyList()
+            job?.cancel()
+            job = null
+            return
+        }
         val mediaIds = upcoming.map { it.mediaId }
         if (mediaIds == pendingQueue) return
         android.util.Log.d("BCFetchDebug", "prefetchQueue: head ${pendingQueue.firstOrNull()} -> ${mediaIds.firstOrNull()}")

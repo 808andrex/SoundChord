@@ -376,7 +376,15 @@ fun RadioScreen(
                     }
                 } else when (state) {
                     RadioUiState.Loading -> item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                    is RadioUiState.Error -> item { Text((state as RadioUiState.Error).message, color = MaterialTheme.colorScheme.error) }
+                    is RadioUiState.Error -> item {
+                        val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsState()
+                        val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsState()
+                        if (offlineMode || !hasNetwork || (state as RadioUiState.Error).message == "Offline mode is enabled") {
+                            com.music.bitchord.ui.components.OfflineStateView()
+                        } else {
+                            Text((state as RadioUiState.Error).message, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                     is RadioUiState.Success -> {
                         val stations = (state as RadioUiState.Success).stations
                         if (stations.isEmpty()) item { Text(stringResource(R.string.radio_category_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -540,9 +548,17 @@ private fun PersonalizedMixesSection(
                 }
             }
             is UiState.Error -> {
-                if (showQuickGrid) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = onRetry) { Text("Retry") }
+                if (showQuickGrid) {
+                    val offlineMode by com.music.bitchord.data.Http.offlineModeState.collectAsState()
+                    val hasNetwork by com.music.bitchord.data.Http.hasNetworkState.collectAsState()
+                    if (offlineMode || !hasNetwork || state.message == "Offline mode is enabled") {
+                        com.music.bitchord.ui.components.OfflineStateView(onRetry = onRetry)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(state.message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = onRetry) { Text("Retry") }
+                        }
+                    }
                 }
             }
             is UiState.Success -> {

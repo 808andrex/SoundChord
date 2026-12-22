@@ -497,4 +497,7 @@
     <string name="melodic_greeting_morning">Buenos días</string>
     <string name="melodic_greeting_afternoon">Buenas tardes</string>
     <string name="melodic_greeting_evening">Buenas noches</string>
+    <string name="offline_state_title">Sin conexión</string>
+    <string name="offline_state_subtitle_manual">Desactiva el modo sin conexión en Ajustes o pulsa reintentar.</string>
+    <string name="offline_state_subtitle_network">Desactiva Modo de vuelo o conéctate por Wi-Fi.</string>
 </resources>
