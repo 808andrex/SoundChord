@@ -1350,6 +1350,8 @@
     <string name="melodic_personalization_element_blur_subtitle">Aplica desenfoque en superficies y elementos secundarios de Liquid Glass.</string>
     <string name="melodic_personalization_player_top_bar">Barra superior en el reproductor</string>
     <string name="melodic_personalization_player_top_bar_desc">Reloj e iconos sobre el reproductor abierto. Si está apagado, se extiende hasta arriba.</string>
+    <string name="melodic_lyrics_card_style_stack">Estilo de tarjeta: Stack</string>
+    <string name="melodic_lyrics_card_style_stack_subtitle">Cápsula translúcida apilada para la letra en la parte inferior del reproductor</string>
     <string name="melodic_personalization_player_theme_desc">Cambia el estilo visual de fondo del reproductor.</string>
     <string name="melodic_personalization_gestures">Gestos</string>
     <string name="melodic_gestures_title">Gesto</string>

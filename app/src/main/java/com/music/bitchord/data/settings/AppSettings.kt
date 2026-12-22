@@ -671,6 +671,9 @@ object AppSettings {
     /** Hides the lyrics preview strip on the main and mini player screens. */
     val hideLyricsPreview = MutableStateFlow(false)
 
+    /** Style of the bottom lyrics preview card in the Melodic Dark player. */
+    val melodicLyricsCardStyle = MutableStateFlow(MelodicLyricsCardStyle.STACK)
+
     /** Draws the SoundChord mark at the top of a shared lyrics card. */
     val lyricsCardLogo = MutableStateFlow(true)
 
@@ -1539,6 +1542,12 @@ object AppSettings {
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
         hideLyricsPreview.value = prefs.getBoolean(KEY_HIDE_LYRICS_PREVIEW, false)
+        melodicLyricsCardStyle.value = runCatching {
+            MelodicLyricsCardStyle.valueOf(
+                prefs.getString(KEY_MELODIC_LYRICS_CARD_STYLE, MelodicLyricsCardStyle.STACK.name)
+                    ?: MelodicLyricsCardStyle.STACK.name,
+            )
+        }.getOrDefault(MelodicLyricsCardStyle.STACK)
         lyricsCardLogo.value = prefs.getBoolean(KEY_LYRICS_CARD_LOGO, true)
         showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
         swipeToPlayNext.value = prefs.getBoolean(KEY_SWIPE_TO_PLAY_NEXT, false)
@@ -2341,6 +2350,11 @@ object AppSettings {
     fun setHideLyricsPreview(value: Boolean) {
         hideLyricsPreview.value = value
         prefs.edit().putBoolean(KEY_HIDE_LYRICS_PREVIEW, value).apply()
+    }
+
+    fun setMelodicLyricsCardStyle(style: MelodicLyricsCardStyle) {
+        melodicLyricsCardStyle.value = style
+        prefs.edit().putString(KEY_MELODIC_LYRICS_CARD_STYLE, style.name).apply()
     }
 
     fun setLyricsCardLogo(value: Boolean) {
@@ -3665,6 +3679,7 @@ object AppSettings {
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
     private const val KEY_SYNCED_LYRICS = "synced_lyrics"
     private const val KEY_HIDE_LYRICS_PREVIEW = "hide_lyrics_preview"
+    private const val KEY_MELODIC_LYRICS_CARD_STYLE = "melodic_lyrics_card_style"
     private const val KEY_LYRICS_SOURCES = "lyrics_sources"
     private const val KEY_LYRICS_SOURCES_SEEN = "lyrics_sources_seen"
     private const val KEY_LYRICS_SOURCE_ORDER = "lyrics_source_order"

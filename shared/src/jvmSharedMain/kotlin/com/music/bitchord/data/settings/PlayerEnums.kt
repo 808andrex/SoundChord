@@ -54,6 +54,12 @@ enum class LyricsFont {
     MONOSPACE,
 }
 
+/** Style of the bottom lyrics preview card in the Melodic Dark player. */
+enum class MelodicLyricsCardStyle {
+    STACK,
+    MINIMAL,
+}
+
 /** Animation style applied to active/word-synced lyrics lines. */
 enum class LyricsAnimationStyle {
     FLUID,

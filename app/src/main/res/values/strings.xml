@@ -260,6 +260,8 @@
     <string name="melodic_personalization_element_blur_subtitle">Applies subtle blur to secondary Liquid Glass surfaces and overlays.</string>
     <string name="melodic_personalization_player_top_bar">Top bar in player</string>
     <string name="melodic_personalization_player_top_bar_desc">Clock and icons above the open player. If off, it extends to the top.</string>
+    <string name="melodic_lyrics_card_style_stack">Card style: Stack</string>
+    <string name="melodic_lyrics_card_style_stack_subtitle">Translucent stacked lyrics capsule at the bottom of the player</string>
     <string name="melodic_personalization_player_theme_desc">Changes the visual background style of the player.</string>
     <string name="melodic_personalization_gestures">Gestures</string>
     <string name="melodic_gestures_title">Gesture</string>

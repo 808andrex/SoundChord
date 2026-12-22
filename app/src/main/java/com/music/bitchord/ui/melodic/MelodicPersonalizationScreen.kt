@@ -3208,6 +3208,7 @@ private fun MelodicSharedPlayerTogglesCard() {
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
     val showTotalDuration by AppSettings.showTotalDuration.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
+    val lyricsCardStyle by AppSettings.melodicLyricsCardStyle.collectAsStateWithLifecycle()
     val palette = rememberMelodicSettingsPalette()
     val cardShape = RoundedCornerShape(24.dp)
 
@@ -3259,6 +3260,22 @@ private fun MelodicSharedPlayerTogglesCard() {
             subtitle = stringResource(R.string.show_nerd_stats_subtitle),
             checked = nerdStats,
             onCheckedChange = AppSettings::setShowNerdStats,
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 18.dp),
+            thickness = 0.5.dp,
+            color = palette.border,
+        )
+        MelodicPlayerSwitchRow(
+            title = stringResource(R.string.melodic_lyrics_card_style_stack),
+            subtitle = stringResource(R.string.melodic_lyrics_card_style_stack_subtitle),
+            checked = lyricsCardStyle == com.music.bitchord.data.settings.MelodicLyricsCardStyle.STACK,
+            onCheckedChange = { enabled ->
+                AppSettings.setMelodicLyricsCardStyle(
+                    if (enabled) com.music.bitchord.data.settings.MelodicLyricsCardStyle.STACK
+                    else com.music.bitchord.data.settings.MelodicLyricsCardStyle.MINIMAL,
+                )
+            },
         )
     }
 }

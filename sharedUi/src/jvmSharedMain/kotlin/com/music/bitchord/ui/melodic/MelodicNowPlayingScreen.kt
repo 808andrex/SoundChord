@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -104,6 +105,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -156,6 +158,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.settings.MelodicLyricsCardStyle
 import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.sharedui.resources.Res
@@ -362,8 +365,10 @@ internal fun MelodicNowPlayingScreen(
     }
     val showShuffleRepeat by PlayerSettings.showPlayerShuffleRepeatButtons.collectAsStateWithLifecycle()
     val showNerdStats by PlayerSettings.showNerdStats.collectAsStateWithLifecycle()
+    val lyricsCardStyle by PlayerSettings.melodicLyricsCardStyle.collectAsStateWithLifecycle()
     val spotifyCanvasAutoHide by PlayerSettings.spotifyCanvasAutoHide.collectAsStateWithLifecycle()
     val spotifyCanvasPresentation = !isVideoMode && canvas?.source == CanvasSource.SPOTIFY
+    val useStackCard = !spotifyCanvasPresentation && lyricsCardStyle == MelodicLyricsCardStyle.STACK
     var canvasRendered by remember(song.videoId, canvas?.url) { mutableStateOf(false) }
     var canvasCover by remember(song.videoId, canvas?.url) { mutableFloatStateOf(0f) }
     var canvasAspect by remember(canvas) { mutableFloatStateOf(0f) }
@@ -1445,40 +1450,95 @@ internal fun MelodicNowPlayingScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .padding(top = 4.dp)
+                            .padding(top = if (useStackCard) 11.dp else 4.dp)
                             .then(
-                                if (spotifyCanvasPresentation) {
-                                    Modifier
-                                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp))
-                                        .background(Color.White.copy(alpha = 0.08f))
-                                        .drawBehind {
-                                            val strokeWidth = 1.dp.toPx()
-                                            val inset = strokeWidth / 2f
-                                            val radius = 18.dp.toPx()
-                                            val bounds = Rect(inset, inset, size.width - inset, size.height - inset)
-                                            val path = Path().apply {
-                                                moveTo(bounds.left + radius, bounds.top)
-                                                arcTo(
-                                                    Rect(bounds.left, bounds.top, bounds.left + radius * 2f, bounds.top + radius * 2f),
-                                                    -90f,
-                                                    -90f,
-                                                    false,
-                                                )
-                                                lineTo(bounds.left, bounds.bottom)
-                                                moveTo(bounds.right, bounds.bottom)
-                                                lineTo(bounds.right, bounds.top + radius)
-                                                arcTo(
-                                                    Rect(bounds.right - radius * 2f, bounds.top, bounds.right, bounds.top + radius * 2f),
-                                                    0f,
-                                                    -90f,
-                                                    false,
-                                                )
-                                                lineTo(bounds.left + radius, bounds.top)
+                                when {
+                                    spotifyCanvasPresentation -> {
+                                        Modifier
+                                            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 0.dp, bottomEnd = 0.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .drawBehind {
+                                                val strokeWidth = 1.dp.toPx()
+                                                val inset = strokeWidth / 2f
+                                                val radius = 18.dp.toPx()
+                                                val bounds = Rect(inset, inset, size.width - inset, size.height - inset)
+                                                val path = Path().apply {
+                                                    moveTo(bounds.left + radius, bounds.top)
+                                                    arcTo(
+                                                        Rect(bounds.left, bounds.top, bounds.left + radius * 2f, bounds.top + radius * 2f),
+                                                        -90f,
+                                                        -90f,
+                                                        false,
+                                                    )
+                                                    lineTo(bounds.left, bounds.bottom)
+                                                    moveTo(bounds.right, bounds.bottom)
+                                                    lineTo(bounds.right, bounds.top + radius)
+                                                    arcTo(
+                                                        Rect(bounds.right - radius * 2f, bounds.top, bounds.right, bounds.top + radius * 2f),
+                                                        0f,
+                                                        -90f,
+                                                        false,
+                                                    )
+                                                    lineTo(bounds.left + radius, bounds.top)
+                                                }
+                                                drawPath(path, Color.White.copy(alpha = 0.10f), style = Stroke(width = strokeWidth))
                                             }
-                                            drawPath(path, Color.White.copy(alpha = 0.10f), style = Stroke(width = strokeWidth))
-                                        }
-                                } else {
-                                    Modifier.background(Color.Transparent)
+                                    }
+                                    useStackCard -> {
+                                        Modifier
+                                            .drawBehind {
+                                                val peekOffset = 7.dp.toPx()
+                                                val peekInset = 10.dp.toPx()
+                                                val strokeWidth = 1.dp.toPx()
+                                                val radius = 22.dp.toPx()
+
+                                                // Subtle stacked back card peeking above the front capsule
+                                                clipRect(bottom = 0f, top = -peekOffset - strokeWidth) {
+                                                    val backTopLeft = Offset(peekInset, -peekOffset)
+                                                    val backSize = Size(
+                                                        (size.width - peekInset * 2f).coerceAtLeast(0f),
+                                                        size.height + peekOffset,
+                                                    )
+                                                    drawRoundRect(
+                                                        color = Color.White.copy(alpha = 0.03f),
+                                                        topLeft = backTopLeft,
+                                                        size = backSize,
+                                                        cornerRadius = CornerRadius(radius, radius),
+                                                    )
+                                                    drawRoundRect(
+                                                        color = Color.White.copy(alpha = 0.07f),
+                                                        topLeft = backTopLeft,
+                                                        size = backSize,
+                                                        cornerRadius = CornerRadius(radius, radius),
+                                                        style = Stroke(width = strokeWidth),
+                                                    )
+                                                }
+
+                                                // Front translucent capsule (no bottom stroke so it flows into the nav inset)
+                                                val inset = strokeWidth / 2f
+                                                val frontPath = Path().apply {
+                                                    moveTo(inset, size.height)
+                                                    lineTo(inset, inset + radius)
+                                                    arcTo(
+                                                        Rect(inset, inset, inset + radius * 2f, inset + radius * 2f),
+                                                        180f,
+                                                        90f,
+                                                        false,
+                                                    )
+                                                    lineTo(size.width - inset - radius, inset)
+                                                    arcTo(
+                                                        Rect(size.width - inset - radius * 2f, inset, size.width - inset, inset + radius * 2f),
+                                                        -90f,
+                                                        90f,
+                                                        false,
+                                                    )
+                                                    lineTo(size.width - inset, size.height)
+                                                }
+                                                drawPath(frontPath, Color.White.copy(alpha = 0.06f))
+                                                drawPath(frontPath, Color.White.copy(alpha = 0.14f), style = Stroke(width = strokeWidth))
+                                            }
+                                    }
+                                    else -> Modifier.background(Color.Transparent)
                                 },
                             )
                             .clickable(role = Role.Button, onClick = onOpenLyrics)
@@ -1495,7 +1555,12 @@ internal fun MelodicNowPlayingScreen(
                                     },
                                 )
                             }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(
+                                start = 18.dp,
+                                end = 18.dp,
+                                top = if (useStackCard) 8.dp else 12.dp,
+                                bottom = if (useStackCard) 14.dp else 12.dp,
+                            ),
                     ) {
                         val lyricCardStyle = MaterialTheme.typography.copy(
                             titleMedium = MaterialTheme.typography.titleMedium.copy(
@@ -1556,14 +1621,37 @@ internal fun MelodicNowPlayingScreen(
         }
         // Continue the lyric card surface through the navigation inset so it
         // reaches the screen edge without a visible closing stroke.
-        if (p <= 0.5f && q <= 0.5f && lyricsPreview != null) {
+        if (p <= 0.5f && q <= 0.5f && lyricsPreview != null && (spotifyCanvasPresentation || useStackCard)) {
+            val insetAlpha = if (spotifyCanvasPresentation) 0.08f else 0.06f
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .height(with(density) { WindowInsets.navigationBars.getBottom(this).toDp() + 2.dp })
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(Color.White.copy(alpha = insetAlpha))
+                    .then(
+                        if (!spotifyCanvasPresentation && useStackCard) {
+                            Modifier.drawBehind {
+                                val strokeWidth = 1.dp.toPx()
+                                val inset = strokeWidth / 2f
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    start = Offset(inset, 0f),
+                                    end = Offset(inset, size.height),
+                                    strokeWidth = strokeWidth,
+                                )
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    start = Offset(size.width - inset, 0f),
+                                    end = Offset(size.width - inset, size.height),
+                                    strokeWidth = strokeWidth,
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
         }
     }
