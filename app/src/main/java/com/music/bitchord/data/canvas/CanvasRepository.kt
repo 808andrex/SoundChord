@@ -76,11 +76,17 @@ object CanvasRepository {
      */
     suspend fun canvasFor(song: Song): CanvasArtwork? {
         // Only skip when there is no catalogue identity to search on.
-        if (song.videoId.isBlank() && (song.localUri != null || song.localPath != null)) return null
+        if (song.videoId.isBlank() && (song.localUri != null || song.localPath != null)) {
+            android.util.Log.e("SpotifyCanvas", "canvasFor(${song.title}) -> null: local track sin videoId")
+            return null
+        }
 
         val title = song.title.cleaned()
         val artist = song.artist.cleaned()
-        if (title.isBlank() || artist.isBlank()) return null
+        if (title.isBlank() || artist.isBlank()) {
+            android.util.Log.e("SpotifyCanvas", "canvasFor(${song.videoId}) -> null: title/artist vacío (title='$title', artist='$artist')")
+            return null
+        }
         val cleanTitle = title.cleanCanvasTitle()
         val primaryArtist = primaryArtistRaw(artist)
         val hasExtraMetadata = cleanTitle != title || primaryArtist != artist
@@ -92,10 +98,17 @@ object CanvasRepository {
         // stands instead.
         val album = song.albumName
         val activeProviders = activeProviders()
-        if (activeProviders.isEmpty()) return null
+        android.util.Log.e(
+            "SpotifyCanvas",
+            "canvasFor('${song.title}' / '${song.artist}') activeProviders=$activeProviders, enabled=${AppSettings.enabledCanvasProviders.value}, order=${AppSettings.canvasProviderOrder.value}, fullBleed=${AppSettings.fullBleedArtwork.value}, disableSpotify=${AppSettings.disableSpotifyCanvas.value}",
+        )
+        if (activeProviders.isEmpty()) {
+            android.util.Log.e("SpotifyCanvas", "canvasFor -> null: activeProviders está vacío")
+            return null
+        }
         val key = cacheKey("song|${song.videoId}", activeProviders)
 
-        return resolve(key, album != null) {
+        val result = resolve(key, album != null) {
             firstHit(
                 sources = activeProviders.map { provider ->
                     suspend {
@@ -127,6 +140,11 @@ object CanvasRepository {
                 null
             }
         }
+        android.util.Log.e(
+            "SpotifyCanvas",
+            "canvasFor('${song.title}') resultado: ${if (result != null) "source=${result.source}, mp4=${result.url}" else "null (sin coincidencia o todos los proveedores devolvieron null)"}",
+        )
+        return result
     }
 
     /**
@@ -219,11 +237,15 @@ object CanvasRepository {
     }
 
     private fun activeProviders(): List<CanvasProvider> {
-        if (!AppSettings.fullBleedArtwork.value) {
-            return if (AppSettings.disableSpotifyCanvas.value) emptyList() else listOf(CanvasProvider.SPOTIFY)
-        }
         val enabled = AppSettings.enabledCanvasProviders.value
-        return AppSettings.canvasProviderOrder.value.filter { it in enabled }
+        if (!AppSettings.fullBleedArtwork.value || !AppSettings.animatedCanvas.value) {
+            return if (AppSettings.disableSpotifyCanvas.value || CanvasProvider.SPOTIFY !in enabled) {
+                emptyList()
+            } else {
+                listOf(CanvasProvider.SPOTIFY)
+            }
+        }
+        return AppSettings.canvasProviderOrder.value.filter { it in enabled && it != CanvasProvider.TIDAL }
     }
 
     /** Provider settings are part of the question, not just the search order. */
@@ -242,9 +264,14 @@ object CanvasRepository {
                 ) return@withLock it.artwork
             }
         }
+        TidalCanvas.resetRequestStatus()
         val found = withContext(Dispatchers.IO) { lookUp() }
         if (AppSettings.disableSpotifyCanvas.value && found?.source == CanvasSource.SPOTIFY) return@withLock null
-        synchronized(cache) { cache[key] = Entry(found, withAlbum) }
+        // Do not cache null when Tidal failed due to an HTTP/auth/network error (e.g. 401/403/timeout).
+        val skipNegativeCache = found == null && TidalCanvas.lastRequestFailed
+        if (!skipNegativeCache) {
+            synchronized(cache) { cache[key] = Entry(found, withAlbum) }
+        }
         found
     }
 

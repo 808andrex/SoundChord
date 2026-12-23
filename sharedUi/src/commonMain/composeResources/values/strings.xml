@@ -517,4 +517,12 @@
     <string name="offline_state_title">You\'re offline</string>
     <string name="offline_state_subtitle_manual">Turn off offline mode in Settings or tap retry.</string>
     <string name="offline_state_subtitle_network">Turn off Airplane Mode or connect to Wi-Fi.</string>
+    <string name="lyrics_provider_footer">Provider: %1$s</string>
+    <string name="lyrics_provider_local">Local file</string>
+    <string name="lyrics_provider_change">Change</string>
+    <string name="add_lyrics_title">Add lyrics</string>
+    <string name="add_lyrics_hint">A .lrc, .ttml or .txt file</string>
+    <string name="lyrics_sync_word">Word-synced</string>
+    <string name="lyrics_sync_line">Line-synced</string>
+    <string name="lyrics_sync_plain">Plain text</string>
 </resources>

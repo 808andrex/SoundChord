@@ -378,7 +378,7 @@
     <string name="animated_cover_art">Portada animada</string>
     <string name="synced_lyrics">Letras sincronizadas</string>
     <string name="synced_lyrics_subtitle">Ilumina las palabras mientras se cantan</string>
-    <string name="lyrics_sources">Fuentes de letras</string>
+    <string name="lyrics_sources">Proveedores de letras</string>
     <string name="song_cache_limit">Límite de caché de canciones</string>
     <string name="clear_song_cache">Borrar caché de canciones</string>
     <string name="clear_song_cache_subtitle">Libera espacio usado por el audio descargado</string>
@@ -1623,7 +1623,7 @@
 
     <string name="eq_preset_custom">Personalizado</string>
 
-    <string name="translation_language">Traducir Idioma</string>
+    <string name="translation_language">Letra traducida</string>
 
     <string name="translation_language_description">El idioma al que el botón «Traducir» traduce las letras.</string>
 
@@ -2618,7 +2618,15 @@
     <string name="floating_lyrics_subtitle">Muestra una píldora flotante con la letra sobre otras aplicaciones</string>
     <string name="floating_lyrics_permission_title">Permiso de superposición requerido</string>
     <string name="floating_lyrics_permission_message">Para mostrar las letras flotantes sobre otras aplicaciones, permite que SoundChord se muestre encima de otras apps en los ajustes de Android.</string>
+    <string name="floating_lyrics_close">Cerrar</string>
     <string name="open_overlay_settings">Abrir ajustes</string>
     <string name="settings_canvas_and_lyrics">Canvas y letras</string>
-    <string name="melodic_player_style_flow_canvas_note">Muestra portadas animadas (Tidal, Spotify, Apple Music)</string>
+    <string name="canvas_provider_spotify_sign_in_required">Inicia sesión en Spotify para activar</string>
+    <string name="melodic_player_style_flow_canvas_note">Muestra portadas animadas (Spotify, Apple Music)</string>
+    <string name="lyrics_providers_best">Gana la mejor letra</string>
+    <string name="lyrics_providers_order">Decide tu orden</string>
+    <string name="lyrics_provider_paused">Pausado</string>
+    <string name="lyrics_file_added">Letra añadida</string>
+    <string name="lyrics_file_unreadable">No se pudieron leer las letras de este archivo</string>
+    <string name="melodic_player_style_classic_canvas_note">Muestra portadas animadas de Spotify Canvas</string>
 </resources>

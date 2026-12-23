@@ -45,9 +45,11 @@ object TidalCanvas {
             .build()
             .toString()
 
-        val body = canvasGet(url, mapOf("X-Tidal-Token" to EMBED_TOKEN, "User-Agent" to CANVAS_UA))
+        val body = fetchSearchJson(url, "search(title='$title', artist='$artist', album='$album')")
             ?: return null
-        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }
+            .onFailure { Log.w(TAG, "JSON parse failed: ${it.message}") }
+            .getOrNull() ?: return null
 
         // The response carries a section per result type even when only one
         // was asked for — artists, albums and playlists all come back with an
@@ -55,6 +57,7 @@ object TidalCanvas {
         // the first array that fits.
         val items = root["tracks"]?.jsonObject?.get("items")?.jsonArray ?: return null
 
+        var matchedTracks = 0
         for (item in items) {
             val track = item as? JsonObject ?: continue
             val trackTitle = track["title"]?.jsonPrimitive?.contentOrNull ?: continue
@@ -70,6 +73,7 @@ object TidalCanvas {
             // a cover would settle on the wrong track and stop looking — the
             // right one is often further down the list.
             if (!isMatch(trackTitle, artists, title, artist)) continue
+            matchedTracks++
 
             val albumObj = track["album"]?.jsonObject
             val videoCover = albumObj?.get("videoCover")?.jsonPrimitive?.contentOrNull
@@ -103,9 +107,11 @@ object TidalCanvas {
             .build()
             .toString()
 
-        val body = canvasGet(url, mapOf("X-Tidal-Token" to EMBED_TOKEN, "User-Agent" to CANVAS_UA))
+        val body = fetchSearchJson(url, "searchAlbum(album='$album', artist='$artist')")
             ?: return null
-        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }
+            .onFailure { Log.w(TAG, "album JSON parse failed: ${it.message}") }
+            .getOrNull() ?: return null
         val items = root["albums"]?.jsonObject?.get("items")?.jsonArray ?: return null
 
         for (item in items) {
@@ -132,6 +138,30 @@ object TidalCanvas {
             )
         }
         return null
+    }
+
+    @Volatile
+    internal var lastRequestFailed: Boolean = false
+        private set
+
+    internal fun resetRequestStatus() {
+        lastRequestFailed = false
+    }
+
+    private fun fetchSearchJson(url: String, label: String): String? {
+        val (code, body) = canvasGetWithStatus(
+            url,
+            mapOf("X-Tidal-Token" to EMBED_TOKEN, "User-Agent" to CANVAS_UA),
+        )
+        if (code !in 200..299 || body == null) {
+            lastRequestFailed = true
+            if (code >= 400 || code < 0) {
+                Log.w(TAG, "$label HTTP $code")
+            }
+            return null
+        }
+        lastRequestFailed = false
+        return body
     }
 
     /** Exact on the name, and every credited artist we asked for present. */

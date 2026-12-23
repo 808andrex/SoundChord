@@ -135,6 +135,11 @@ import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
+import com.music.bitchord.data.lyrics.LyricsTranslation
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
@@ -1085,6 +1090,20 @@ class PlaybackService : MediaLibraryService() {
     private var serviceLyricsJob: Job? = null
     private var serviceLyrics: List<LyricLine>? = null
     private var floatingLyricsOverlay: FloatingLyricsOverlay? = null
+    @Volatile
+    private var isAppInForeground = true
+    private val appForegroundObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            isAppInForeground = true
+            floatingLyricsOverlay?.resetSessionDismissal()
+            floatingLyricsOverlay?.hide()
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            isAppInForeground = false
+            updateLyricSubtitle()
+        }
+    }
     private var lastPublishedSubtitle: String? = null
     private var lyricsTickerJob: Job? = null
 
@@ -8628,24 +8647,28 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
-            combine(
-                AppSettings.lyricsInNotification,
-                AppSettings.floatingLyrics,
-            ) { inNotification, floating -> inNotification to floating }
-                .distinctUntilChanged()
+            AppSettings.romanizationAsPrimary.drop(1).collect {
+                loadLyricsForCurrentTrack()
+            }
+        }
+        scope.launch {
+            AppSettings.floatingLyrics
                 .drop(1)
-                .collect { (_, floating) ->
+                .collect { floating ->
                     if (!floating) {
                         floatingLyricsOverlay?.hide()
                     }
-                    val needLyrics = AppSettings.syncedLyrics.value &&
-                        (AppSettings.lyricsInNotification.value || AppSettings.floatingLyrics.value)
+                    val needLyrics = AppSettings.syncedLyrics.value && AppSettings.floatingLyrics.value
                     if (needLyrics && serviceLyrics == null) {
                         loadLyricsForCurrentTrack()
                     } else {
                         updateLyricSubtitle()
                     }
                 }
+        }
+        ProcessLifecycleOwner.get().lifecycle.let { lifecycle ->
+            isAppInForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            lifecycle.addObserver(appForegroundObserver)
         }
         scope.launch {
             AppSettings.spatialAudio.collect { applySpatialAudioEnabled() }
@@ -9288,20 +9311,21 @@ class PlaybackService : MediaLibraryService() {
         NerdStats.forgetLastSession()
         localBitrateCache.clear()
         measuredBitrateCache.clear()
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(appForegroundObserver)
         floatingLyricsOverlay?.dismiss()
         floatingLyricsOverlay = null
         super.onDestroy()
     }
 
     private fun loadLyricsForCurrentTrack() {
+        floatingLyricsOverlay?.resetSessionDismissal()
         val currentSong = player?.currentMediaItem?.toSong() ?: run {
             serviceLyrics = null
             stopLyricsTicker()
             return
         }
 
-        val needLyrics = AppSettings.syncedLyrics.value &&
-            (AppSettings.lyricsInNotification.value || AppSettings.floatingLyrics.value)
+        val needLyrics = AppSettings.syncedLyrics.value && AppSettings.floatingLyrics.value
         if (!needLyrics) {
             serviceLyrics = null
             stopLyricsTicker()
@@ -9330,8 +9354,18 @@ class PlaybackService : MediaLibraryService() {
                 )
                 lines = found?.lines?.takeIf(EmbeddedLyrics::isSynced) ?: embedded ?: found?.lines
             }
+            var resolved = lines
+            if (resolved != null && AppSettings.romanizationAsPrimary.value) {
+                val targetLang = AppSettings.translationLanguage.value.ifBlank {
+                    java.util.Locale.getDefault().language.ifBlank { "en" }
+                }
+                when (val rom = LyricsTranslation.romanize(currentSong.videoId, resolved, targetLang)) {
+                    is LyricsTranslation.RomanizationResult.Romanized -> resolved = rom.lines
+                    else -> Unit
+                }
+            }
             withContext(Dispatchers.Main) {
-                serviceLyrics = lines
+                serviceLyrics = resolved
                 if (player?.isPlaying == true) {
                     updateLyricSubtitle()
                 }
@@ -9362,30 +9396,28 @@ class PlaybackService : MediaLibraryService() {
         val lines = serviceLyrics
         val pos = crossfade?.loopPositionMs() ?: exoPlayer.currentPosition
         val syncedEnabled = AppSettings.syncedLyrics.value
-        val activeLineText = if (lines != null && lines.isNotEmpty() && syncedEnabled) {
-            val idx = lines.indexOfLast { it.timeMs <= pos }
-            val currentLine = lines.getOrNull(idx)
-            if (currentLine != null && !currentLine.isGap && currentLine.text.isNotBlank()) {
-                currentLine.text
-            } else {
-                null
-            }
+        val sungLines = if (lines != null && syncedEnabled) {
+            lines.filter { !it.isGap && it.text.isNotBlank() }
         } else {
-            null
+            emptyList()
         }
+        val activeIdx = if (sungLines.isNotEmpty()) sungLines.indexOfLast { it.timeMs <= pos } else -1
+        val activeLineText = sungLines.getOrNull(activeIdx)?.text
+        val nextLineText = if (activeIdx >= 0) sungLines.getOrNull(activeIdx + 1)?.text else sungLines.firstOrNull()?.text
 
-        if (syncedEnabled && AppSettings.floatingLyrics.value && exoPlayer.isPlaying && activeLineText != null) {
+        if (!isAppInForeground && syncedEnabled && AppSettings.floatingLyrics.value && exoPlayer.isPlaying && activeLineText != null) {
             val overlay = floatingLyricsOverlay ?: FloatingLyricsOverlay(this).also { floatingLyricsOverlay = it }
-            overlay.showLine(activeLineText)
+            overlay.show(
+                songId = currentSong.videoId,
+                artworkUrl = currentSong.thumbnailUrl,
+                currentLine = activeLineText,
+                nextLine = nextLineText,
+            )
         } else {
             floatingLyricsOverlay?.hide()
         }
 
-        val subtitleText = if (AppSettings.lyricsInNotification.value && activeLineText != null) {
-            "♪ $activeLineText"
-        } else {
-            currentSong.artist
-        }
+        val subtitleText = currentSong.artist
 
         if (subtitleText != lastPublishedSubtitle) {
             lastPublishedSubtitle = subtitleText

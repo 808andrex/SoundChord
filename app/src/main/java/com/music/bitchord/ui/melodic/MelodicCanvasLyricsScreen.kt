@@ -56,10 +56,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.lyrics.translationLanguageName
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.settings.CanvasProvider
 import com.music.bitchord.data.settings.LyricsAnimationStyle
-import com.music.bitchord.data.settings.LyricsFont
 import com.music.bitchord.ui.components.CanvasProvidersDialog
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.components.LyricsAnimationSheet
+import com.music.bitchord.ui.components.LyricsFontCard
 import com.music.bitchord.ui.components.labelRes
 import com.music.bitchord.ui.icons.SfIcons
 import java.util.Locale
@@ -76,8 +78,6 @@ fun MelodicCanvasLyricsScreen(
     onSpotifyCanvasAuth: () -> Unit,
     onLyricsSources: () -> Unit,
     onTranslationLanguage: () -> Unit,
-    onOpenLyricsFont: () -> Unit,
-    onOpenLyricsAnimation: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -89,7 +89,6 @@ fun MelodicCanvasLyricsScreen(
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val animatedCanvas by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val canvasOverCellular by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
-    val disableSpotifyCanvas by AppSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
     val canvasProviderOrder by AppSettings.canvasProviderOrder.collectAsStateWithLifecycle()
     val enabledCanvasProviders by AppSettings.enabledCanvasProviders.collectAsStateWithLifecycle()
     val sharperAnimatedCovers by AppSettings.sharperAnimatedCovers.collectAsStateWithLifecycle()
@@ -98,17 +97,15 @@ fun MelodicCanvasLyricsScreen(
     val signatureApiUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
 
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
-    val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
     val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
-    val lyricsFont by AppSettings.lyricsFont.collectAsStateWithLifecycle()
     val lyricsAnimationStyle by AppSettings.lyricsAnimationStyle.collectAsStateWithLifecycle()
     val romanizationAsPrimary by AppSettings.romanizationAsPrimary.collectAsStateWithLifecycle()
-    val lyricsInNotification by AppSettings.lyricsInNotification.collectAsStateWithLifecycle()
     val floatingLyrics by AppSettings.floatingLyrics.collectAsStateWithLifecycle()
 
     var showCanvasProvidersDialog by remember { mutableStateOf(false) }
+    var showLyricsAnimationSheet by remember { mutableStateOf(false) }
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     val overlayPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -211,7 +208,7 @@ fun MelodicCanvasLyricsScreen(
                     )
                     CanvasDivider()
                     val canvasProvidersSummary = canvasProviderOrder
-                        .filter { it in enabledCanvasProviders }
+                        .filter { it in enabledCanvasProviders && it != CanvasProvider.TIDAL }
                         .joinToString(" → ") { context.getString(it.labelRes()) }
                         .ifEmpty { stringResource(R.string.no_canvas_providers_enabled) }
                     CanvasActionRow(
@@ -238,17 +235,6 @@ fun MelodicCanvasLyricsScreen(
                     )
                 }
             }
-            CanvasDivider()
-            CanvasSwitchRow(
-                icon = SfIcons.MotionPhotosOff,
-                title = stringResource(R.string.disable_spotify_canvas),
-                subtitle = stringResource(R.string.disable_spotify_canvas_subtitle),
-                checked = disableSpotifyCanvas,
-                onCheckedChange = { checked ->
-                    AppSettings.markFeatureSeen(AppSettings.FEATURE_DISABLE_SPOTIFY_CANVAS)
-                    AppSettings.setDisableSpotifyCanvas(checked)
-                },
-            )
             CanvasDivider()
             CanvasActionRow(
                 icon = SfIcons.Key,
@@ -280,121 +266,95 @@ fun MelodicCanvasLyricsScreen(
         // Group 2 — Lyrics
         CanvasSectionTitle(stringResource(R.string.settings_group_lyrics_translation))
         Spacer(Modifier.height(10.dp))
+        LyricsFontCard()
+        Spacer(Modifier.height(12.dp))
         CanvasCard {
-            val lyricsHidden = hideLyricsPreview || !syncedLyrics
             val setLyricsHidden: (Boolean) -> Unit = { hide ->
                 AppSettings.markFeatureSeen(AppSettings.FEATURE_HIDE_LYRICS_PREVIEW)
                 AppSettings.setHideLyricsPreview(hide)
-                if (!hide && !syncedLyrics) AppSettings.setSyncedLyrics(true)
             }
             CanvasSwitchRow(
                 icon = SfIcons.VisibilityOff,
                 title = stringResource(R.string.hide_lyrics_preview),
                 subtitle = stringResource(R.string.hide_lyrics_preview_subtitle),
-                checked = lyricsHidden,
+                checked = hideLyricsPreview,
                 onCheckedChange = setLyricsHidden,
             )
             CanvasDivider()
             CanvasSwitchRow(
-                icon = SfIcons.Notes,
-                title = stringResource(R.string.synced_lyrics),
-                subtitle = stringResource(R.string.synced_lyrics_subtitle),
-                checked = syncedLyrics,
-                onCheckedChange = AppSettings::setSyncedLyrics,
+                icon = SfIcons.BlurOn,
+                title = stringResource(R.string.blur_unfocused_lyrics),
+                subtitle = stringResource(R.string.blur_unfocused_lyrics_subtitle),
+                checked = lyricsBlur,
+                onCheckedChange = AppSettings::setLyricsBlur,
             )
-            if (syncedLyrics) {
-                CanvasDivider()
-                CanvasSwitchRow(
-                    icon = SfIcons.BlurOn,
-                    title = stringResource(R.string.blur_unfocused_lyrics),
-                    subtitle = stringResource(R.string.blur_unfocused_lyrics_subtitle),
-                    checked = lyricsBlur,
-                    onCheckedChange = AppSettings::setLyricsBlur,
-                )
-                CanvasDivider()
-                CanvasActionRow(
-                    icon = SfIcons.Language,
-                    title = stringResource(R.string.lyrics_sources),
-                    subtitle = lyricsSources
-                        .sortedBy { it.ordinal }
-                        .joinToString(", ") { it.label }
-                        .ifEmpty { stringResource(R.string.no_lyrics_sources_enabled) },
-                    onClick = onLyricsSources,
-                )
-                CanvasDivider()
-                val translationSubtitle = if (translationLanguage.isBlank()) {
-                    stringResource(R.string.translation_language_subtitle)
-                } else {
-                    translationLanguageName(
-                        translationLanguage,
-                        AppCompatDelegate.getApplicationLocales().get(0) ?: Locale.getDefault(),
-                    )
-                }
-                CanvasActionRow(
-                    icon = SfIcons.Translate,
-                    title = stringResource(R.string.translation_language),
-                    subtitle = translationSubtitle,
-                    onClick = onTranslationLanguage,
-                )
-                CanvasDivider()
-                CanvasActionRow(
-                    icon = SfIcons.Appearance,
-                    title = stringResource(R.string.lyrics_font),
-                    subtitle = stringResource(
-                        when (lyricsFont) {
-                            LyricsFont.DEFAULT -> R.string.lyrics_font_default
-                            LyricsFont.CLASSIC -> R.string.lyrics_font_classic
-                            LyricsFont.SERIF -> R.string.lyrics_font_serif
-                            LyricsFont.MONOSPACE -> R.string.lyrics_font_monospace
-                        },
-                    ),
-                    onClick = onOpenLyricsFont,
-                )
-                CanvasDivider()
-                CanvasActionRow(
-                    icon = SfIcons.Animation,
-                    title = stringResource(R.string.lyrics_animation_style),
-                    subtitle = stringResource(
-                        when (lyricsAnimationStyle) {
-                            LyricsAnimationStyle.FLUID -> R.string.lyrics_animation_fluid
-                            LyricsAnimationStyle.GENTLE -> R.string.lyrics_animation_gentle
-                            LyricsAnimationStyle.BASIC -> R.string.lyrics_animation_basic
-                            LyricsAnimationStyle.SIMPLE -> R.string.lyrics_animation_simple
-                        },
-                    ),
-                    onClick = onOpenLyricsAnimation,
-                )
-                CanvasDivider()
-                CanvasSwitchRow(
-                    icon = SfIcons.Translate,
-                    title = stringResource(R.string.romanization_as_primary),
-                    subtitle = stringResource(R.string.romanization_as_primary_subtitle),
-                    checked = romanizationAsPrimary,
-                    onCheckedChange = AppSettings::setRomanizationAsPrimary,
-                )
-                CanvasDivider()
-                CanvasSwitchRow(
-                    icon = SfIcons.Notes,
-                    title = stringResource(R.string.lyrics_in_notification),
-                    subtitle = stringResource(R.string.lyrics_in_notification_subtitle),
-                    checked = lyricsInNotification,
-                    onCheckedChange = AppSettings::setLyricsInNotification,
-                )
-                CanvasDivider()
-                CanvasSwitchRow(
-                    icon = SfIcons.Fullscreen,
-                    title = stringResource(R.string.floating_lyrics),
-                    subtitle = stringResource(R.string.floating_lyrics_subtitle),
-                    checked = floatingLyrics,
-                    onCheckedChange = toggleFloatingLyrics,
+            CanvasDivider()
+            CanvasActionRow(
+                icon = SfIcons.Language,
+                title = stringResource(R.string.lyrics_sources),
+                subtitle = lyricsSources
+                    .sortedBy { it.ordinal }
+                    .joinToString(", ") { it.label }
+                    .ifEmpty { stringResource(R.string.no_lyrics_sources_enabled) },
+                onClick = onLyricsSources,
+            )
+            CanvasDivider()
+            val translationSubtitle = if (translationLanguage.isBlank()) {
+                stringResource(R.string.translation_language_subtitle)
+            } else {
+                translationLanguageName(
+                    translationLanguage,
+                    AppCompatDelegate.getApplicationLocales().get(0) ?: Locale.getDefault(),
                 )
             }
+            CanvasActionRow(
+                icon = SfIcons.Translate,
+                title = stringResource(R.string.translation_language),
+                subtitle = translationSubtitle,
+                onClick = onTranslationLanguage,
+            )
+            CanvasDivider()
+            CanvasActionRow(
+                icon = SfIcons.Animation,
+                title = stringResource(R.string.lyrics_animation_style),
+                subtitle = stringResource(
+                    when (lyricsAnimationStyle) {
+                        LyricsAnimationStyle.FLUID -> R.string.lyrics_animation_fluid
+                        LyricsAnimationStyle.GENTLE -> R.string.lyrics_animation_gentle
+                        LyricsAnimationStyle.BASIC -> R.string.lyrics_animation_basic
+                        LyricsAnimationStyle.SIMPLE -> R.string.lyrics_animation_simple
+                    },
+                ),
+                onClick = { showLyricsAnimationSheet = true },
+            )
+            CanvasDivider()
+            CanvasSwitchRow(
+                icon = SfIcons.Translate,
+                title = stringResource(R.string.romanization_as_primary),
+                subtitle = stringResource(R.string.romanization_as_primary_subtitle),
+                checked = romanizationAsPrimary,
+                onCheckedChange = AppSettings::setRomanizationAsPrimary,
+            )
+            CanvasDivider()
+            CanvasSwitchRow(
+                icon = SfIcons.Fullscreen,
+                title = stringResource(R.string.floating_lyrics),
+                subtitle = stringResource(R.string.floating_lyrics_subtitle),
+                checked = floatingLyrics,
+                onCheckedChange = toggleFloatingLyrics,
+            )
         }
     }
 
     if (showCanvasProvidersDialog) {
         CanvasProvidersDialog(
             onDismiss = { showCanvasProvidersDialog = false },
+        )
+    }
+
+    if (showLyricsAnimationSheet) {
+        LyricsAnimationSheet(
+            onDismiss = { showLyricsAnimationSheet = false },
         )
     }
 

@@ -1017,11 +1017,13 @@ fun NowPlayingScreen(
     // to it, in place of the full-width box at the video's shape.
     val squareVideo = videoMode && VideoThumbnails.square
     val fullBleedArt by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val animatedCanvas by PlayerSettings.animatedCanvas.collectAsStateWithLifecycle()
     val disableSpotifyCanvas by PlayerSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
-    val canvasAllowedForStyle = fullBleedArt || !disableSpotifyCanvas
+    val nonSpotifyCanvasAllowed = fullBleedArt && animatedCanvas
+    val canvasAllowedForStyle = nonSpotifyCanvasAllowed || !disableSpotifyCanvas
     val canvas = if (canvasAllowedForStyle && !videoMode) {
         rememberCanvasArtwork(song)
-            ?.takeIf { fullBleedArt || it.source == CanvasSource.SPOTIFY }
+            ?.takeIf { nonSpotifyCanvasAllowed || it.source == CanvasSource.SPOTIFY }
             ?.let {
                 // Apple's 3:4 rendition runs under the whole phone screen, the way its
                 // own player shows it; the square one stays the fallback.
@@ -2282,7 +2284,7 @@ fun NowPlayingScreen(
                 durationMs = durationMs,
                 lyricsOpen = lyricsOpen,
                 queueOpen = queueOpen,
-                lyrics = lyrics.orEmpty(),
+                lyrics = lyricsTranslation.panelLines,
                 subLines = lyricsTranslation.subLines,
                 lyricsSource = lyricsSource,
                 lyricsProviderStates = lyricsProviderStates,
@@ -4593,6 +4595,8 @@ fun NowPlayingScreen(
                                         picked = lyricPicker.picks,
                                         onPickLine = lyricPicker.pick,
                                         onTogglePick = lyricPicker.toggle,
+                                        lyricsSource = lyricsSource,
+                                        onOpenLyricsProviders = { showLyricsProviders = true },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }

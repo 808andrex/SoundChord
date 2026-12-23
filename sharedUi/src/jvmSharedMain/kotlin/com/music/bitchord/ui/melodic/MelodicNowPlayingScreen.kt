@@ -4,10 +4,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -156,6 +158,7 @@ import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.settings.LyricsAnimationStyle
 import com.music.bitchord.data.settings.MelodicLyricsCardStyle
 import com.music.bitchord.ui.components.ThreeDotsLoadingIndicator
 import com.music.bitchord.playback.PlaybackPosition
@@ -165,10 +168,13 @@ import com.music.bitchord.sharedui.resources.connect
 import com.music.bitchord.sharedui.resources.downloaded
 import com.music.bitchord.sharedui.resources.choose_lyrics_provider
 import com.music.bitchord.sharedui.resources.cancel
+import com.music.bitchord.sharedui.resources.lyrics_provider_change
 import com.music.bitchord.sharedui.resources.lyrics_provider_current
+import com.music.bitchord.sharedui.resources.lyrics_provider_footer
 import com.music.bitchord.sharedui.resources.lyrics_provider_not_found
 import com.music.bitchord.sharedui.resources.lyrics_provider_fetching
 import com.music.bitchord.sharedui.resources.lyrics_provider_found
+import com.music.bitchord.sharedui.resources.lyrics_provider_local
 import com.music.bitchord.sharedui.resources.lyrics_provider_not_fetched
 import com.music.bitchord.sharedui.resources.translate_lyrics
 import com.music.bitchord.sharedui.resources.like
@@ -232,6 +238,7 @@ import com.music.bitchord.ui.player.renderEffectBlurSupported
 import com.music.bitchord.ui.player.revealBacking
 import com.music.bitchord.ui.player.splitQueue
 import com.music.bitchord.ui.player.voiceStyle
+import com.music.bitchord.ui.player.withLyricsFont
 import com.music.bitchord.ui.player.withoutBracketPunctuation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -245,6 +252,8 @@ private val MelodicActionFill = Color.White.copy(alpha = 0.08f)
 private val MelodicControlFill = Color.White.copy(alpha = 0.10f)
 private val MelodicMiniActionFill = Color.White.copy(alpha = 0.10f)
 private val MelodicCollapseFill = Color.White.copy(alpha = 0.22f)
+private val MELODIC_LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.dp, 1.dp, 1.7.dp, 2.4.dp)
+private val MELODIC_LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
 
 private val MelodicLyricsOpenSpring =
     spring<Float>(dampingRatio = 0.92f, stiffness = 260f, visibilityThreshold = 0.0005f)
@@ -349,11 +358,13 @@ internal fun MelodicNowPlayingScreen(
 ) {
     val legacyPalette = rememberArtworkColors(artworkUrl)
     val fullScreenArtwork by PlayerSettings.fullBleedArtwork.collectAsStateWithLifecycle()
+    val animatedCanvas by PlayerSettings.animatedCanvas.collectAsStateWithLifecycle()
     val disableSpotifyCanvas by PlayerSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
-    val canvasAllowedForStyle = fullScreenArtwork || !disableSpotifyCanvas
+    val nonSpotifyCanvasAllowed = fullScreenArtwork && animatedCanvas
+    val canvasAllowedForStyle = nonSpotifyCanvasAllowed || !disableSpotifyCanvas
     val canvas = if (canvasAllowedForStyle && !isVideoMode) {
         rememberCanvasArtwork(song)
-            ?.takeIf { fullScreenArtwork || it.source == CanvasSource.SPOTIFY }
+            ?.takeIf { nonSpotifyCanvasAllowed || it.source == CanvasSource.SPOTIFY }
             ?.let {
                 val tall = it.portraitUrl
                 if (tall != null) it.copy(url = tall, fallbackUrl = it.url, portraitUrl = null) else it
@@ -1194,6 +1205,8 @@ internal fun MelodicNowPlayingScreen(
                                 onScrollingChange = onLyricsScrollingChange,
                                 lyricsVisible = lyricsLayerVisible,
                                 scrollSettled = p >= 0.95f && !isDraggingLyrics,
+                                lyricsSource = lyricsSource,
+                                onOpenLyricsProviders = { showLyricsProviders = true },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
@@ -1688,6 +1701,8 @@ private fun MelodicLyricsBody(
     onScrollingChange: (Boolean) -> Unit,
     lyricsVisible: Boolean = true,
     scrollSettled: Boolean = true,
+    lyricsSource: LyricsSource? = null,
+    onOpenLyricsProviders: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val entries = remember(lyrics, subLines) {
@@ -1737,10 +1752,11 @@ private fun MelodicLyricsBody(
     }
     val scrollLine = activeRows.firstOrNull() ?: -1
 
-    val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
+    val lyricsFont by PlayerSettings.lyricsFont.collectAsStateWithLifecycle()
+    val animationStyle by PlayerSettings.lyricsAnimationStyle.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val blurEnabled = isSynced && lyricsBlur && !reduceDynamicBlur && renderEffectBlurSupported
+    val blurEnabled = isSynced && lyricsBlur && renderEffectBlurSupported
 
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = scrollLine.coerceAtLeast(0),
@@ -1798,22 +1814,22 @@ private fun MelodicLyricsBody(
         fontSize = 28.sp,
         lineHeight = 36.sp,
         fontWeight = FontWeight.Bold,
-    )
+    ).withLyricsFont(lyricsFont)
     val backingBaseStyle = MaterialTheme.typography.titleLarge.copy(
         fontSize = 20.sp,
         lineHeight = 26.sp,
         fontWeight = FontWeight.Bold,
-    )
+    ).withLyricsFont(lyricsFont)
     val subBaseStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 16.sp,
         lineHeight = 22.sp,
         fontWeight = FontWeight.Medium,
-    )
+    ).withLyricsFont(lyricsFont)
     val subBackingBaseStyle = MaterialTheme.typography.bodyMedium.copy(
         fontSize = 13.5.sp,
         lineHeight = 18.sp,
         fontWeight = FontWeight.Medium,
-    )
+    ).withLyricsFont(lyricsFont)
     val lyricRoom = 6.dp
 
     LazyColumn(
@@ -1832,12 +1848,10 @@ private fun MelodicLyricsBody(
 
             val blur by animateDpAsState(
                 targetValue = when {
-                    !blurEnabled || browsing || isActive -> 0.dp
-                    distance == 1 -> 0.8.dp
-                    distance == 2 -> 1.5.dp
-                    else -> 2.4.dp
+                    picking || !blurEnabled || browsing || isActive -> 0.dp
+                    else -> MELODIC_LINE_FALLOFF_BLUR[distance.coerceAtMost(MELODIC_LINE_FALLOFF_BLUR.lastIndex)]
                 },
-                animationSpec = tween(340, easing = FastOutSlowInEasing),
+                animationSpec = tween(400, easing = MELODIC_LYRIC_EASING),
                 label = "melodicLyricBlur",
             )
             val rowAlpha by animateFloatAsState(
@@ -1858,7 +1872,7 @@ private fun MelodicLyricsBody(
                         else -> 0.28f
                     }
                 },
-                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                animationSpec = if (animationStyle == LyricsAnimationStyle.SIMPLE) snap() else tween(320, easing = FastOutSlowInEasing),
                 label = "melodicLyricAlpha",
             )
 
@@ -1918,7 +1932,9 @@ private fun MelodicLyricsBody(
                             onLongClick = { if (canPick) onPickLine(entry.displayIndex) },
                         ),
                 ) {
-                    if (line.isWordSynced) {
+                    val useWordSweep = line.isWordSynced &&
+                        (animationStyle == LyricsAnimationStyle.FLUID || animationStyle == LyricsAnimationStyle.GENTLE)
+                    if (useWordSweep) {
                         val dimAlpha by animateFloatAsState(
                             targetValue = if (sung && !browsing) 1f else 0.35f,
                             animationSpec = tween(260, easing = FastOutSlowInEasing),
@@ -1929,26 +1945,37 @@ private fun MelodicLyricsBody(
                             animationSpec = tween(360, easing = FastOutSlowInEasing),
                             label = "melodicLyricGlow",
                         )
+                        val effectiveGlowAlpha = when (animationStyle) {
+                            LyricsAnimationStyle.FLUID -> glowAlpha
+                            LyricsAnimationStyle.GENTLE -> glowAlpha * 0.45f
+                            LyricsAnimationStyle.BASIC, LyricsAnimationStyle.SIMPLE -> 0f
+                        }
+                        val effectiveRise = !reduceAnimation && animationStyle == LyricsAnimationStyle.FLUID
                         SweptLyricLine(
                             line = line,
                             clock = clock,
                             style = voiceStyle(leadBaseStyle, line.text, alignEnd, hasDuet),
                             dimAlpha = dimAlpha,
-                            glowAlpha = glowAlpha,
+                            glowAlpha = effectiveGlowAlpha,
                             glowRadius = 6.dp,
                             glowRoom = lyricRoom,
                             feather = isActive && !browsing,
-                            rise = !reduceAnimation,
+                            rise = effectiveRise,
                             alignEnd = alignEnd,
                             laneLocked = hasDuet,
                             color = MelodicInk,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else {
+                        val lit by animateFloatAsState(
+                            targetValue = if (!isSynced || sung || isActive) 1f else 0.65f,
+                            animationSpec = if (animationStyle == LyricsAnimationStyle.SIMPLE) snap() else tween(260, easing = FastOutSlowInEasing),
+                            label = "melodicLyricLit",
+                        )
                         Text(
                             text = line.text,
                             style = voiceStyle(leadBaseStyle, line.text, alignEnd, hasDuet),
-                            color = MelodicInk,
+                            color = MelodicInk.copy(alpha = lit),
                             modifier = Modifier.fillMaxWidth().padding(lyricRoom),
                         )
                     }
@@ -1976,7 +2003,9 @@ private fun MelodicLyricsBody(
                             Modifier.fillMaxWidth()
                                 .then(backingOpen?.let { Modifier.revealBacking(it, alignEnd) } ?: Modifier),
                         ) {
-                            if (cleanBacking.isWordSynced) {
+                            val useBackingSweep = cleanBacking.isWordSynced &&
+                                (animationStyle == LyricsAnimationStyle.FLUID || animationStyle == LyricsAnimationStyle.GENTLE)
+                            if (useBackingSweep) {
                                 val backingDim by animateFloatAsState(
                                     targetValue = if (sung && !browsing) 1f else 0.35f,
                                     animationSpec = tween(260, easing = FastOutSlowInEasing),
@@ -2019,6 +2048,39 @@ private fun MelodicLyricsBody(
                                 }
                         }
                     }
+                }
+            }
+        }
+        if (onOpenLyricsProviders != null) {
+            item(key = "melodic_lyrics_provider_footer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = lyricRoom, end = lyricRoom, top = 14.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val providerLabel = lyricsSource?.label ?: stringResource(Res.string.lyrics_provider_local)
+                    Text(
+                        text = stringResource(Res.string.lyrics_provider_footer, providerLabel),
+                        color = MelodicInk.copy(alpha = 0.58f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(Res.string.lyrics_provider_change),
+                        color = MelodicInk.copy(alpha = 0.9f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable(onClick = onOpenLyricsProviders)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
@@ -2670,10 +2732,25 @@ private fun MelodicLyricsProviderSheet(
     onDismiss: () -> Unit,
 ) {
     val savedOrder by PlayerSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
-    val sources = remember(savedOrder) { LyricsSource.ordered(savedOrder) }
+    val ordered = remember(savedOrder) { LyricsSource.ordered(savedOrder) }
+    val sources = remember(ordered, states, currentSource) {
+        val rank = { source: LyricsSource ->
+            when {
+                source == currentSource -> 0
+                states[source] == LyricsProviderState.FOUND -> 1
+                states[source] == LyricsProviderState.NOT_FOUND -> 3
+                else -> 2
+            }
+        }
+        ordered.sortedBy(rank)
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val haptics = rememberHaptics()
+    val pickLyricsFile = PlayerPlatform.host.rememberLyricsFilePicker(onApplied = onDismiss)
 
+    LaunchedEffect(Unit) {
+        PlayerPlatform.host.checkAllLyricsProviders()
+    }
     LaunchedEffect(sheetState) { sheetState.partialExpand() }
 
     ModalBottomSheet(
@@ -2713,7 +2790,12 @@ private fun MelodicLyricsProviderSheet(
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(14.dp.toPx(), 10.dp.toPx())),
                         ),
                     )
-                }.clip(RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 16.dp),
+                }.clip(RoundedCornerShape(18.dp))
+                    .clickable(enabled = pickLyricsFile != null) {
+                        haptics.play(Haptic.Select)
+                        pickLyricsFile?.invoke()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("+", color = Color.White, fontSize = 30.sp, lineHeight = 32.sp, fontWeight = FontWeight.Normal)
@@ -2729,8 +2811,7 @@ private fun MelodicLyricsProviderSheet(
                     state == LyricsProviderState.FOUND && source.wordSynced -> "Por palabra"
                     state == LyricsProviderState.FOUND -> "Por línea"
                     state == LyricsProviderState.NOT_FOUND -> "No encontrada"
-                    state == LyricsProviderState.FETCHING -> "Buscando…"
-                    else -> "Sin consultar"
+                    else -> "Comprobando…"
                 }
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))

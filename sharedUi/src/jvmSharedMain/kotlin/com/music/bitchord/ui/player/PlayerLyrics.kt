@@ -1982,6 +1982,8 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    lyricsSource: LyricsSource? = null,
+    onOpenLyricsProviders: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val panelPlaying = isPlaying && active
@@ -2743,6 +2745,39 @@ internal fun LyricsPanel(
                         }
                     }
                 }
+                }
+            }
+        }
+        if (onOpenLyricsProviders != null) {
+            item(key = "lyrics_provider_footer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = GLOW_ROOM, end = GLOW_ROOM, top = 14.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val providerLabel = lyricsSource?.label ?: stringResource(Res.string.lyrics_provider_local)
+                    Text(
+                        text = stringResource(Res.string.lyrics_provider_footer, providerLabel),
+                        color = Color.White.copy(alpha = 0.58f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(Res.string.lyrics_provider_change),
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable(onClick = onOpenLyricsProviders)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }

@@ -1,35 +1,45 @@
 package com.music.bitchord.ui.components
 
-import com.music.bitchord.R
-
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,123 +47,99 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.R
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.melodic.MelodicSheetPillButton
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
 import com.music.bitchord.ui.player.edgeScrollSpeed
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import dev.chrisbanes.haze.materials.HazeMaterials
 
 /**
- * Which lyric databases the player is allowed to ask.
- *
- * Same frosted iOS alert as [UpdateAvailableDialog], down to the shared
- * [ALERT_WIDTH]/[ALERT_CORNER] metrics and hairline [AlertRule]s, with the
- * action rows swapped for checkable ones. Checkmarks rather than Material
- * checkboxes: that is what a multiple-selection list looks like in this
- * lineage, and a column of square boxes would be the one Material thing left
- * on an otherwise Apple-shaped alert.
- *
- * The order shown is the order they are tried, and it is the user's to set:
- * drag a row by its handle to move it, which reorders independently of
- * whether the row is ticked — priority and participation are different
- * questions, and this is the one dialog for both.
+ * Reorderable, toggleable list of lyric providers presented as a Mochy-Music
+ * style [ModalBottomSheet] consistent across Liquid Glass and Melodic Dark.
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LyricsSourcesDialog(
-    hazeState: HazeState,
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val selected by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val savedOrder by AppSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
     val prioritizeSyllableSync by AppSettings.prioritizeSyllableSync.collectAsStateWithLifecycle()
-    val shape = liquidGlassDialogShape()
+    val palette = rememberMelodicSettingsPalette()
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SCRIM_COLOR)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onDismiss,
-            ),
-        contentAlignment = Alignment.Center,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardBg,
+        contentColor = palette.textPrimary,
+        shape = sheetShape,
+        tonalElevation = 0.dp,
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier
-                .width(ALERT_WIDTH)
-                .liquidGlassDialogSurface(shape = shape, hazeState = hazeState, inOwnWindow = false)
-                // Swallows the tap before it reaches the scrim behind, so
-                // touching the card itself never dismisses it.
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {},
-                ),
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 19.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = stringResource(R.string.lyrics_sources),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = stringResource(R.string.lyrics_sources_order),
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            Text(
+                text = stringResource(R.string.lyrics_sources),
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.lyrics_sources_order),
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
 
-            // Capped and scrolled rather than laid out at full height: there
-            // are enough providers now that the card ran off both ends of a
-            // phone, taking Reset and Done with it. Still a plain Column
-            // inside — the drag measures itself against a fixed row pitch and
-            // a lazy list would recycle the row being dragged out from under
-            // the finger. The cap and its scroll state live inside
-            // [ReorderableSourceList] itself, since the edge auto-scroll needs
-            // both.
+            Spacer(Modifier.height(14.dp))
+
+            LyricsPriorityModeSelector(
+                bestLyricsWin = prioritizeSyllableSync,
+                onSelect = AppSettings::setPrioritizeSyllableSync,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
             ReorderableSourceList(
                 order = savedOrder,
                 selected = selected,
+                reorderEnabled = !prioritizeSyllableSync,
                 onReorder = AppSettings::setLyricsSourceOrder,
                 onToggle = { source ->
                     val checked = source in selected
-                    // The last one standing can't be unchecked — an empty
-                    // list is indistinguishable from switching lyrics off,
-                    // and there is already a switch for that a row above
-                    // this dialog.
                     if (checked && selected.size <= 1) return@ReorderableSourceList
                     AppSettings.setLyricsSources(
                         if (checked) selected - source else selected + source,
@@ -161,142 +147,112 @@ fun LyricsSourcesDialog(
                 },
             )
 
-            AlertRule()
+            Spacer(Modifier.height(16.dp))
 
-            SyllableSyncToggle(
-                checked = prioritizeSyllableSync,
-                onToggle = { AppSettings.setPrioritizeSyllableSync(!prioritizeSyllableSync) },
-            )
-
-            AlertRule()
-            AlertAction(
-                label = stringResource(R.string.reset_to_default),
-                emphasised = false,
-                onClick = AppSettings::resetLyricsSourceSettings,
-            )
-            AlertRule()
-            AlertAction(label = stringResource(R.string.done), emphasised = true, onClick = onDismiss)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (!prioritizeSyllableSync) {
+                    MelodicSheetPillButton(
+                        label = stringResource(R.string.reset_to_default),
+                        palette = palette,
+                        onClick = AppSettings::resetLyricsSourceSettings,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                MelodicSheetPillButton(
+                    label = stringResource(R.string.done),
+                    palette = palette,
+                    primary = true,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
-
 }
 
-/**
- * Whether a merely line-synced answer is good enough on its own, or worth
- * holding out on for a word-synced one further down the priority order —
- * see the note on [AppSettings.prioritizeSyllableSync]. A single row rather
- * than one more entry in the checkable list above: this isn't a source to
- * ask or not, it's a rule about what to do once one has answered.
- */
 @Composable
-private fun SyllableSyncToggle(checked: Boolean, onToggle: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+private fun LyricsPriorityModeSelector(
+    bestLyricsWin: Boolean,
+    onSelect: (Boolean) -> Unit,
+) {
+    val palette = rememberMelodicSettingsPalette()
+    val haptic = LocalHapticFeedback.current
+    val options = listOf(
+        true to stringResource(R.string.lyrics_providers_best),
+        false to stringResource(R.string.lyrics_providers_order),
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = ACTION_HEIGHT)
-            .background(
-                if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else Color.Transparent,
-            )
-            .clickable(
-                indication = null,
-                interactionSource = interactionSource,
-                onClick = onToggle,
-            )
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(42.dp)
+            .clip(CircleShape)
+            .background(palette.rowBg)
+            .border(0.75.dp, palette.border, CircleShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.prioritize_syllable_lyrics),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                color = MaterialTheme.colorScheme.onSurface,
+        options.forEach { (isBest, label) ->
+            val active = isBest == bestLyricsWin
+            val bg by animateColorAsState(
+                targetValue = if (active) palette.pillSelectedBg else Color.Transparent,
+                animationSpec = tween(180),
+                label = "lyricsModeBg",
             )
-            Text(
-                text = stringResource(R.string.prioritize_syllable_lyrics_subtitle),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 15.sp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        if (checked) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = stringResource(R.string.enabled),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(19.dp),
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(bg)
+                    .clickable {
+                        if (isBest != bestLyricsWin) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(isBest)
+                        }
+                    }
+                    .padding(horizontal = 8.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = palette.textPrimary.copy(alpha = if (active) 1f else 0.65f),
+                    fontSize = 12.5.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
-/**
- * The checkable, drag-reorderable list of sources.
- *
- * Reordering is entirely local until a drag ends — [liveOrder] tracks the
- * list as rows are dragged past each other, and only the finished order is
- * written back through [onReorder]. Writing on every intermediate swap would
- * mean [AppSettings] round-tripping the list back down through
- * [savedOrder][AppSettings.lyricsSourceOrder] on every frame of a drag, fighting
- * the gesture that produced it.
- *
- * The drag keeps exactly two numbers: how far the finger has come since it
- * went down ([totalDrag]), and which slot it went down on ([startIndex]).
- * Where to draw the row and which slot it belongs in are both *derived* from
- * those, so neither can drift from the other however many swaps happen on the
- * way. See [SWAP_THRESHOLD] for why the crossing point is past the halfway
- * mark rather than on it.
- *
- * Owns its own cap and scroll here — there are enough providers now that the
- * list runs off both ends of the card on a phone — rather than being scrolled
- * by a wrapper outside it, because the edge auto-scroll below needs the same
- * [ScrollState] the list is drawn with.
- */
 @Composable
 private fun ReorderableSourceList(
     order: List<LyricsSource>,
     selected: Set<LyricsSource>,
+    reorderEnabled: Boolean,
     onReorder: (List<LyricsSource>) -> Unit,
     onToggle: (LyricsSource) -> Unit,
 ) {
+    val palette = rememberMelodicSettingsPalette()
+    val haptic = LocalHapticFeedback.current
     var liveOrder by remember(order) { mutableStateOf(order) }
     var draggedSource by remember { mutableStateOf<LyricsSource?>(null) }
-
-    /** Distance the finger has covered since this gesture began, in pixels. */
-    var totalDrag by remember { mutableStateOf(0f) }
-
-    /** Which slot of [liveOrder] it began on. */
-    var startIndex by remember { mutableStateOf(0) }
-
-    // The distance from one row's top to the next one's — which is the row
-    // *plus* the hairline above it, not the row alone. Measured off a wrapper
-    // holding both, because measuring the row by itself left every swap
-    // short by the width of a rule and the error compounded down the list.
-    //
-    // All the rows are the same height by construction (one line of label,
-    // one of detail, both capped), so whichever reports last is as good as
-    // any other; [lockedPitchPx] then freezes it for the duration of a
-    // gesture, so a relayout mid-drag can't move the boundaries the drag is
-    // being measured against underneath it.
-    var pitchPx by remember { mutableStateOf(0f) }
-    var lockedPitchPx by remember { mutableStateOf(0f) }
+    var totalDrag by remember { mutableFloatStateOf(0f) }
+    var startIndex by remember { mutableIntStateOf(0) }
+    var pitchPx by remember { mutableFloatStateOf(0f) }
+    var lockedPitchPx by remember { mutableFloatStateOf(0f) }
 
     val scrollState = rememberScrollState()
-    var viewportHeightPx by remember { mutableStateOf(0f) }
+    var viewportHeightPx by remember { mutableFloatStateOf(0f) }
     val autoScroll = remember { SourceDragAutoScroll() }
     val density = LocalDensity.current
     val edgeZonePx = with(density) { SOURCE_EDGE_SCROLL_ZONE.toPx() }
     val edgeSpeedPx = with(density) { SOURCE_EDGE_SCROLL_SPEED.toPx() }
 
-    // Because [totalDrag] and [startIndex] are the only state a swap needs
-    // (see the class doc above), scrolling the card by some amount and adding
-    // that same amount to [totalDrag] cancel out exactly: the row's position
-    // relative to the *content* moves with the scroll, but its position in
-    // the *viewport* — which is what the finger is actually holding — does
-    // not. Every pixel the auto-scroll below moves the card is fed back
-    // through here for exactly that reason, the same way a real further drag
-    // would be.
     fun advanceDrag(delta: Float) {
         val source = draggedSource ?: return
         val pitch = lockedPitchPx
@@ -304,35 +260,27 @@ private fun ReorderableSourceList(
         var index = liveOrder.indexOf(source)
         if (index < 0) return
 
-        // Held past either end the row stops there under the finger, rather
-        // than running off the list and having to be dragged all the way back
-        // before it answers again.
         totalDrag = (totalDrag + delta).coerceIn(
             -startIndex * pitch,
             (liveOrder.lastIndex - startIndex) * pitch,
         )
 
-        // A loop, not an `if`: one pointer event — or one frame of
-        // auto-scroll — can cover several rows when it's quick, and settling
-        // one row per event would leave the list trailing behind it.
         while (true) {
             val travelled = totalDrag / pitch
             val moved = (index - startIndex).toFloat()
             if (travelled > moved + SWAP_THRESHOLD && index < liveOrder.lastIndex) {
                 liveOrder = liveOrder.toMutableList().apply { add(index + 1, removeAt(index)) }
                 index++
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             } else if (travelled < moved - SWAP_THRESHOLD && index > 0) {
                 liveOrder = liveOrder.toMutableList().apply { add(index - 1, removeAt(index)) }
                 index--
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             } else {
                 break
             }
         }
 
-        // Read fresh off the same numbers [advanceDrag] just moved, rather
-        // than tracked separately: the row's top in the viewport is its
-        // content position — [startIndex] times the pitch, plus how far it has
-        // travelled — less however far the card itself has scrolled.
         val top = startIndex * pitch + totalDrag - scrollState.value
         val speed = edgeScrollSpeed(
             top = top,
@@ -350,9 +298,6 @@ private fun ReorderableSourceList(
         autoScroll.setSpeed(if (blocked) 0f else speed)
     }
 
-    // Runs only while [autoScroll] is pointed somewhere — see
-    // [rememberQueueDrag] in the main queue for the same shape of loop,
-    // scrolling a different kind of list.
     LaunchedEffect(autoScroll.dir) {
         if (autoScroll.dir == 0) return@LaunchedEffect
         scrollState.scroll {
@@ -371,138 +316,135 @@ private fun ReorderableSourceList(
     Column(
         modifier = Modifier
             .heightIn(max = SOURCES_MAX_HEIGHT)
-            // Measured outside [verticalScroll] on purpose: inside it, this
-            // would report the full, unclipped height of every row stacked up
-            // rather than the capped card height, since verticalScroll gives
-            // its child unbounded height to grow into. That made the bottom
-            // edge of the auto-scroll zone measure against a boundary far
-            // below the real one, so it only ever triggered scrolling toward
-            // the top of the list where the zone is anchored to the fixed 0
-            // rather than to this height.
             .onSizeChanged { viewportHeightPx = it.height.toFloat() }
             .verticalScroll(scrollState),
     ) {
-        liveOrder.forEach { source ->
-            // Without this, Compose matches each row to its slot by position
-            // rather than by which source it is — so the instant a swap moved
-            // a different [LyricsSource] into the slot the finger was on,
-            // that slot's `pointerInput` saw its key change and restarted the
-            // coroutine mid-gesture, which is indistinguishable from letting
-            // go: the touch kept moving but nothing was listening anymore,
-            // and the drag stalled one swap after it started. Keying the
-            // whole row on the value it represents is what keeps *this
-            // composable*, gesture and all, following that value from slot to
-            // slot instead of being torn down and rebuilt in place.
+        liveOrder.forEachIndexed { idx, source ->
             key(source) {
                 val checked = source in selected
-                // The last one enabled can't be unticked — see the guard in
-                // [onToggle] — so it reads the same disabled way the toggle
-                // itself already treats it, rather than looking clickable and
-                // silently doing nothing.
                 val toggleable = !checked || selected.size > 1
                 val dragging = source == draggedSource
-                Column(
+                val dim = !checked
+                val cardShape = RoundedCornerShape(20.dp)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .zIndex(if (dragging) 1f else 0f)
                         .onSizeChanged { pitchPx = it.height.toFloat() }
                         .graphicsLayer {
-                            // Read here rather than in composition: this runs
-                            // once a frame in the draw phase, so a drag moves
-                            // the row without recomposing the list at all.
-                            //
-                            // The row sits wherever the finger has carried it
-                            // from where it was picked up, less whatever the
-                            // swaps have already moved its slot — so a swap
-                            // relocates the slot and shortens this offset by
-                            // exactly as much, and the row does not budge.
                             translationY = if (dragging) {
                                 totalDrag - (liveOrder.indexOf(source) - startIndex) * lockedPitchPx
                             } else {
                                 0f
                             }
-                        },
+                            if (dragging) {
+                                scaleX = 1.02f
+                                scaleY = 1.02f
+                            }
+                        }
+                        .padding(bottom = if (idx < liveOrder.lastIndex) 8.dp else 0.dp),
                 ) {
-                    AlertRule()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = ACTION_HEIGHT)
+                            .clip(cardShape)
+                            .background(palette.rowBg)
+                            .border(0.75.dp, palette.border, cardShape)
                             .clickable(
                                 enabled = toggleable,
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() },
                                 onClick = { onToggle(source) },
                             )
-                            .padding(start = 4.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+                            .padding(start = 12.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DragHandle,
-                            contentDescription = stringResource(R.string.drag_to_reorder),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                        PriorityBadge(position = idx + 1, dim = dim)
+                        Spacer(Modifier.width(10.dp))
+                        ProviderInitialBadge(source = source, dim = dim)
+                        Spacer(Modifier.width(12.dp))
+                        Column(
                             modifier = Modifier
-                                .padding(horizontal = 6.dp)
-                                .size(18.dp)
-                                // A constant key on purpose — see the note above.
-                                // The row this coroutine belongs to is now pinned
-                                // by [key], so nothing about a reorder should ever
-                                // restart it; only the handle's own identity
-                                // (there is exactly one, for its whole lifetime)
-                                // needs to.
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            draggedSource = source
-                                            totalDrag = 0f
-                                            startIndex = liveOrder.indexOf(source)
-                                            lockedPitchPx = pitchPx
-                                            autoScroll.setSpeed(0f)
-                                        },
-                                        onDrag = { change, delta ->
-                                            change.consume()
-                                            advanceDrag(delta.y)
-                                        },
-                                        onDragEnd = {
-                                            draggedSource = null
-                                            totalDrag = 0f
-                                            autoScroll.setSpeed(0f)
-                                            onReorder(liveOrder)
-                                        },
-                                        onDragCancel = {
-                                            draggedSource = null
-                                            totalDrag = 0f
-                                            autoScroll.setSpeed(0f)
-                                            liveOrder = order
-                                        },
-                                    )
-                                },
-                        )
-                        Column(Modifier.weight(1f)) {
+                                .weight(1f)
+                                .alpha(if (dim) 0.55f else 1f),
+                        ) {
                             Text(
                                 text = source.label,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                                color = MaterialTheme.colorScheme.onSurface
-                                    .copy(alpha = if (toggleable) 1f else 0.5f),
+                                color = palette.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = source.detail,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            if (dim) {
+                                Text(
+                                    text = stringResource(R.string.lyrics_provider_paused),
+                                    color = palette.textSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                )
+                            } else {
+                                Text(
+                                    text = source.detail,
+                                    color = palette.textSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            SyncCapabilityBar(
+                                fill = if (dim) 0.2f else if (source.wordSynced) 1f else 0.55f,
+                                active = !dim,
+                                trackColor = palette.border,
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
-                        if (checked) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = stringResource(R.string.enabled),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(19.dp),
-                            )
+                        Spacer(Modifier.width(8.dp))
+                        IosSwitch(
+                            checked = checked,
+                            onCheckedChange = { if (toggleable) onToggle(source) },
+                            enabled = toggleable,
+                        )
+                        if (reorderEnabled) {
+                            Canvas(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                draggedSource = source
+                                                totalDrag = 0f
+                                                startIndex = liveOrder.indexOf(source)
+                                                lockedPitchPx = pitchPx
+                                                autoScroll.setSpeed(0f)
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDrag = { change, delta ->
+                                                change.consume()
+                                                advanceDrag(delta.y)
+                                            },
+                                            onDragEnd = {
+                                                draggedSource = null
+                                                totalDrag = 0f
+                                                autoScroll.setSpeed(0f)
+                                                onReorder(liveOrder)
+                                            },
+                                            onDragCancel = {
+                                                draggedSource = null
+                                                totalDrag = 0f
+                                                autoScroll.setSpeed(0f)
+                                                liveOrder = order
+                                            },
+                                        )
+                                    },
+                            ) {
+                                val w = 18.dp.toPx()
+                                val x0 = (size.width - w) / 2
+                                val c = palette.textPrimary.copy(alpha = 0.78f)
+                                drawLine(c, Offset(x0, size.height / 2 - 3.5.dp.toPx()), Offset(x0 + w, size.height / 2 - 3.5.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+                                drawLine(c, Offset(x0, size.height / 2 + 3.5.dp.toPx()), Offset(x0 + w, size.height / 2 + 3.5.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+                            }
+                        } else {
+                            Spacer(Modifier.width(6.dp))
                         }
                     }
                 }
@@ -511,39 +453,96 @@ private fun ReorderableSourceList(
     }
 }
 
-/**
- * How far past a neighbour the finger has to carry a row before the two trade
- * places, as a share of one row's pitch.
- *
- * Deliberately more than half. At exactly half, a row that has just swapped
- * lands with its offset sitting precisely on the boundary of swapping *back* —
- * so a single pixel of the shake any real finger has flipped it, and the
- * compensating shift put it straight back on the forward boundary again. The
- * row juddered between two slots for as long as it was held near a crossing,
- * which is the "loops up and down in the same position" this fixes. Anything
- * over half opens a gap between the two boundaries; a tenth of a row is enough
- * to swallow the shake without the swap feeling reluctant.
- */
+@Composable
+private fun PriorityBadge(position: Int, dim: Boolean) {
+    val palette = rememberMelodicSettingsPalette()
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(if (dim) palette.textSecondary.copy(alpha = 0.35f) else palette.textPrimary),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = position,
+            transitionSpec = {
+                val up = targetState < initialState
+                (slideInVertically(tween(220)) { if (up) it else -it } + fadeIn(tween(220))) togetherWith
+                    (slideOutVertically(tween(220)) { if (up) -it else it } + fadeOut(tween(160)))
+            },
+            label = "lyricsPriorityBadge",
+        ) { n ->
+            Text(
+                text = "$n",
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                color = palette.background,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderInitialBadge(source: LyricsSource, dim: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .alpha(if (dim) 0.45f else 1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(source.badgeColor()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = source.label.trim().take(1).uppercase(),
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            color = Color.Black.copy(alpha = 0.78f),
+        )
+    }
+}
+
+@Composable
+private fun SyncCapabilityBar(fill: Float, active: Boolean, trackColor: Color) {
+    val fillColor = if (active) Color(0xFF7ADFA0) else Color(0xFF6A6A70)
+    Box(
+        modifier = Modifier
+            .padding(top = 5.dp)
+            .width(72.dp)
+            .height(3.dp)
+            .drawBehind {
+                val r = CornerRadius(size.height / 2)
+                drawRoundRect(trackColor, cornerRadius = r)
+                drawRoundRect(
+                    color = fillColor,
+                    size = Size(size.width * fill.coerceIn(0f, 1f), size.height),
+                    cornerRadius = r,
+                )
+            },
+    )
+}
+
+private fun LyricsSource.badgeColor(): Color = when (this) {
+    LyricsSource.LRC_RED -> Color(0xFFFF8A80)
+    LyricsSource.BINI_LYRICS -> Color(0xFFFFB74D)
+    LyricsSource.BETTER_LYRICS -> Color(0xFF80D8FF)
+    LyricsSource.BETTER_LYRICS_PORTATO -> Color(0xFFB388FF)
+    LyricsSource.LYRICS_PLUS -> Color(0xFF80CBC4)
+    LyricsSource.YOULY_PLUS -> Color(0xFF64FFDA)
+    LyricsSource.APPLE_MUSIC -> Color(0xFFFA586A)
+    LyricsSource.UNISON -> Color(0xFFCE93D8)
+    LyricsSource.YOUTUBE_TRANSCRIPT -> Color(0xFFFFAB91)
+    LyricsSource.YOUTUBE_MUSIC -> Color(0xFFFF8A65)
+    LyricsSource.KUGOU -> Color(0xFF81D4FA)
+    LyricsSource.LRCLIB -> Color(0xFFA5D6A7)
+    LyricsSource.GENIUS -> Color(0xFFFFF59D)
+    LyricsSource.SIMP_MUSIC, LyricsSource.MEGALOBIZ -> Color(0xFFB0BEC5)
+}
+
 private const val SWAP_THRESHOLD = 0.6f
-
-/** How tall the source list may get before it scrolls inside the card. */
-private val SOURCES_MAX_HEIGHT = 340.dp
-
-/**
- * Held within this of the top or bottom edge of the card, the list scrolls
- * itself at up to [SOURCE_EDGE_SCROLL_SPEED] — the same shape of auto-scroll
- * as the main queue's, sized down for a card a few rows tall rather than a
- * screen-filling list.
- */
+private val SOURCES_MAX_HEIGHT = 360.dp
 private val SOURCE_EDGE_SCROLL_ZONE = 28.dp
 private val SOURCE_EDGE_SCROLL_SPEED = 220.dp
 
-/**
- * Which way [ReorderableSourceList] is scrolling its card while a row is held
- * near one of its edges, and how fast — [dir] is state because it is what
- * starts and stops the auto-scroll loop; [speed] deliberately is not, since it
- * changes with every pixel of drag travel and only that loop ever reads it.
- */
 private class SourceDragAutoScroll {
     var dir by mutableIntStateOf(0)
         private set

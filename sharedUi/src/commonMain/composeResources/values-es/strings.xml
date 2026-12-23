@@ -500,4 +500,12 @@
     <string name="offline_state_title">Sin conexión</string>
     <string name="offline_state_subtitle_manual">Desactiva el modo sin conexión en Ajustes o pulsa reintentar.</string>
     <string name="offline_state_subtitle_network">Desactiva Modo de vuelo o conéctate por Wi-Fi.</string>
+    <string name="lyrics_provider_footer">Proveedor: %1$s</string>
+    <string name="lyrics_provider_local">Del sistema</string>
+    <string name="lyrics_provider_change">Cambiar</string>
+    <string name="add_lyrics_title">Añadir letra</string>
+    <string name="add_lyrics_hint">Un archivo .lrc, .ttml o .txt</string>
+    <string name="lyrics_sync_word">Por palabra</string>
+    <string name="lyrics_sync_line">Por línea</string>
+    <string name="lyrics_sync_plain">Texto simple</string>
 </resources>

@@ -1631,7 +1631,7 @@ object AppSettings {
                 prefs.getString(KEY_LAST_PLAYER_SCREEN, null) ?: LastPlayerScreen.MAIN.name,
             )
         }.getOrDefault(LastPlayerScreen.MAIN)
-        syncedLyrics.value = prefs.getBoolean(KEY_SYNCED_LYRICS, true)
+        syncedLyrics.value = true
         lyricsFont.value = runCatching {
             LyricsFont.valueOf(prefs.getString(KEY_LYRICS_FONT, null).orEmpty())
         }.getOrDefault(LyricsFont.DEFAULT)
@@ -2791,17 +2791,18 @@ object AppSettings {
     }
 
     fun resetCanvasProviderSettings() {
-        setCanvasProviderOrder(CanvasProvider.entries)
-        setEnabledCanvasProviders(CanvasProvider.entries.toSet())
+        val active = CanvasProvider.entries.filter { it != CanvasProvider.TIDAL }
+        setCanvasProviderOrder(active)
+        setEnabledCanvasProviders(active.toSet())
     }
 
     private fun readCanvasProviderOrder(): List<CanvasProvider> {
         val stored = prefs.getString(KEY_CANVAS_PROVIDER_ORDER, null)
         if (stored == null) {
             return if (prioritizeSpotifyCanvas.value) {
-                listOf(CanvasProvider.SPOTIFY, CanvasProvider.APPLE, CanvasProvider.TIDAL, CanvasProvider.COMMUNITY)
+                listOf(CanvasProvider.SPOTIFY, CanvasProvider.APPLE, CanvasProvider.COMMUNITY)
             } else {
-                CanvasProvider.entries
+                CanvasProvider.entries.filter { it != CanvasProvider.TIDAL }
             }
         }
         val saved = stored.split(",")
@@ -2812,16 +2813,17 @@ object AppSettings {
     private fun readEnabledCanvasProviders(): Set<CanvasProvider> {
         val stored = prefs.getString(KEY_ENABLED_CANVAS_PROVIDERS, null)
         if (stored == null) {
+            val base = CanvasProvider.entries.toSet() - CanvasProvider.TIDAL
             return if (disableSpotifyCanvas.value) {
-                CanvasProvider.entries.toSet() - CanvasProvider.SPOTIFY
+                base - CanvasProvider.SPOTIFY
             } else {
-                CanvasProvider.entries.toSet()
+                base
             }
         }
         if (stored.isBlank()) return emptySet()
         return stored.split(",")
             .mapNotNull { name -> CanvasProvider.entries.firstOrNull { it.name == name } }
-            .toSet()
+            .toSet() - CanvasProvider.TIDAL
     }
 
     fun setSharperAnimatedCovers(value: Boolean) {

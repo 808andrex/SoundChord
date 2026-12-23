@@ -85,6 +85,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import com.music.bitchord.data.lyrics.translationLanguageName
+import com.music.bitchord.data.settings.CanvasProvider
 import com.music.bitchord.ui.components.CanvasProvidersDialog
 import com.music.bitchord.ui.components.CleanConfirmationAlert
 import com.music.bitchord.ui.components.labelRes
@@ -306,11 +307,9 @@ fun SettingsScreen(
     val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
     val fullBleedDetailArtwork by AppSettings.fullBleedDetailArtwork.collectAsStateWithLifecycle()
     val playerTheme by AppSettings.playerTheme.collectAsStateWithLifecycle()
-    val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
-    val lyricsFont by AppSettings.lyricsFont.collectAsStateWithLifecycle()
     val lyricsAnimationStyle by AppSettings.lyricsAnimationStyle.collectAsStateWithLifecycle()
+    var showLyricsAnimationSheet by remember { mutableStateOf(false) }
     val romanizationAsPrimary by AppSettings.romanizationAsPrimary.collectAsStateWithLifecycle()
-    val lyricsInNotification by AppSettings.lyricsInNotification.collectAsStateWithLifecycle()
     val floatingLyrics by AppSettings.floatingLyrics.collectAsStateWithLifecycle()
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     val overlayPermissionLauncher = rememberLauncherForActivityResult(
@@ -700,8 +699,6 @@ fun SettingsScreen(
             onSpotifyCanvasAuth = onSpotifyCanvasAuth,
             onLyricsSources = onLyricsSources,
             onTranslationLanguage = onTranslationLanguage,
-            onOpenLyricsFont = { onOpenChoice(SettingsChoiceKind.LYRICS_FONT) },
-            onOpenLyricsAnimation = { onOpenChoice(SettingsChoiceKind.LYRICS_ANIMATION_STYLE) },
             contentPadding = contentPadding,
             modifier = modifier,
         )
@@ -1316,7 +1313,7 @@ fun SettingsScreen(
                 }
                 RowDivider()
                 val canvasProvidersSummary = canvasProviderOrder
-                    .filter { it in enabledCanvasProviders }
+                    .filter { it in enabledCanvasProviders && it != CanvasProvider.TIDAL }
                     .joinToString(" → ") { context.getString(it.labelRes()) }
                     .ifEmpty { stringResource(R.string.no_canvas_providers_enabled) }
                 SettingsRow(
@@ -1352,35 +1349,12 @@ fun SettingsScreen(
                     },
                     onClick = { AppSettings.setKeepAnimatedCovers(!keepAnimatedCovers) },
                 )
-                RowDivider()
-                val disableSpotifyCanvasTitle = stringResource(R.string.disable_spotify_canvas)
-                SettingsRow(
-                    icon = SfIcons.MotionPhotosOff,
-                    title = disableSpotifyCanvasTitle,
-                    subtitle = stringResource(R.string.disable_spotify_canvas_subtitle),
-                    badge = stringResource(R.string.settings_badge_new).takeIf { disableSpotifyCanvasIsNew },
-                    trailing = {
-                        IosSwitch(
-                            checked = disableSpotifyCanvas,
-                            onCheckedChange = { checked ->
-                                AppSettings.markFeatureSeen(AppSettings.FEATURE_DISABLE_SPOTIFY_CANVAS)
-                                AppSettings.setDisableSpotifyCanvas(checked)
-                            },
-                        )
-                    },
-                    onClick = {
-                        AppSettings.markFeatureSeen(AppSettings.FEATURE_DISABLE_SPOTIFY_CANVAS)
-                        AppSettings.setDisableSpotifyCanvas(!disableSpotifyCanvas)
-                    },
-                )
             }
 
             SettingsGroup(header = stringResource(R.string.settings_group_lyrics_translation)) {
-                val lyricsHidden = hideLyricsPreview || !syncedLyrics
                 val setLyricsHidden: (Boolean) -> Unit = { hide ->
                     AppSettings.markFeatureSeen(AppSettings.FEATURE_HIDE_LYRICS_PREVIEW)
                     AppSettings.setHideLyricsPreview(hide)
-                    if (!hide && !syncedLyrics) AppSettings.setSyncedLyrics(true)
                 }
                 val hideLyricsTitle = stringResource(R.string.hide_lyrics_preview)
                 SettingsRow(
@@ -1390,23 +1364,14 @@ fun SettingsScreen(
                     badge = stringResource(R.string.settings_badge_new).takeIf { hideLyricsPreviewIsNew },
                     trailing = {
                         IosSwitch(
-                            checked = lyricsHidden,
+                            checked = hideLyricsPreview,
                             onCheckedChange = setLyricsHidden,
                         )
                     },
-                    onClick = { setLyricsHidden(!lyricsHidden) },
+                    onClick = { setLyricsHidden(!hideLyricsPreview) },
                 )
                 RowDivider()
                 SettingsRow(
-                    icon = SfIcons.Notes,
-                    title = stringResource(R.string.synced_lyrics),
-                    subtitle = stringResource(R.string.synced_lyrics_subtitle),
-                    trailing = { IosSwitch(checked = syncedLyrics, onCheckedChange = AppSettings::setSyncedLyrics) },
-                    onClick = { AppSettings.setSyncedLyrics(!syncedLyrics) },
-                )
-                if (syncedLyrics) {
-                    RowDivider()
-                    SettingsRow(
                         icon = SfIcons.BlurOn,
                         title = stringResource(R.string.blur_unfocused_lyrics),
                         subtitle = stringResource(R.string.blur_unfocused_lyrics_subtitle),
@@ -1439,18 +1404,15 @@ fun SettingsScreen(
                         onClick = onTranslationLanguage,
                     )
                     RowDivider()
-                    SettingsRow(
-                        icon = SfIcons.Appearance,
-                        title = stringResource(R.string.lyrics_font),
-                        value = lyricsFont.localizedLabel(),
-                        onClick = { onOpenChoice(SettingsChoiceKind.LYRICS_FONT) },
+                    com.music.bitchord.ui.components.LyricsFontCard(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                     RowDivider()
                     SettingsRow(
                         icon = SfIcons.Animation,
                         title = stringResource(R.string.lyrics_animation_style),
                         value = lyricsAnimationStyle.localizedLabel(),
-                        onClick = { onOpenChoice(SettingsChoiceKind.LYRICS_ANIMATION_STYLE) },
+                        onClick = { showLyricsAnimationSheet = true },
                     )
                     RowDivider()
                     SettingsRow(
@@ -1467,19 +1429,6 @@ fun SettingsScreen(
                     )
                     RowDivider()
                     SettingsRow(
-                        icon = SfIcons.Notes,
-                        title = stringResource(R.string.lyrics_in_notification),
-                        subtitle = stringResource(R.string.lyrics_in_notification_subtitle),
-                        trailing = {
-                            IosSwitch(
-                                checked = lyricsInNotification,
-                                onCheckedChange = AppSettings::setLyricsInNotification,
-                            )
-                        },
-                        onClick = { AppSettings.setLyricsInNotification(!lyricsInNotification) },
-                    )
-                    RowDivider()
-                    SettingsRow(
                         icon = SfIcons.Fullscreen,
                         title = stringResource(R.string.floating_lyrics),
                         subtitle = stringResource(R.string.floating_lyrics_subtitle),
@@ -1491,7 +1440,6 @@ fun SettingsScreen(
                         },
                         onClick = { toggleFloatingLyrics(!floatingLyrics) },
                     )
-                }
             }
         }
         if (section == null && searching) {
@@ -2529,7 +2477,7 @@ fun SettingsScreen(
                 if (fullBleedArtwork) {
                     val canvasProvidersTitle = stringResource(R.string.canvas_providers)
                     val canvasProvidersSummary = canvasProviderOrder
-                        .filter { it in enabledCanvasProviders }
+                        .filter { it in enabledCanvasProviders && it != CanvasProvider.TIDAL }
                         .joinToString(" → ") { context.getString(it.labelRes()) }
                         .ifEmpty { stringResource(R.string.no_canvas_providers_enabled) }
                     row(canvasProvidersTitle, stringResource(R.string.settings_category_player_lyrics), "canvas", "apple", "tidal", "spotify", "community", "provider") {
@@ -2571,28 +2519,6 @@ fun SettingsScreen(
                             onClick = { AppSettings.setKeepAnimatedCovers(!keepAnimatedCovers) },
                         )
                     }
-                }
-                val disableSpotifyCanvasTitle = stringResource(R.string.disable_spotify_canvas)
-                row(disableSpotifyCanvasTitle, stringResource(R.string.settings_category_player_lyrics), "spotify", "canvas", "disable") {
-                    SettingsRow(
-                        icon = SfIcons.MotionPhotosOff,
-                        title = disableSpotifyCanvasTitle,
-                        subtitle = stringResource(R.string.disable_spotify_canvas_subtitle),
-                        badge = stringResource(R.string.settings_badge_new).takeIf { disableSpotifyCanvasIsNew },
-                        trailing = {
-                            IosSwitch(
-                                checked = disableSpotifyCanvas,
-                                onCheckedChange = { checked ->
-                                    AppSettings.markFeatureSeen(AppSettings.FEATURE_DISABLE_SPOTIFY_CANVAS)
-                                    AppSettings.setDisableSpotifyCanvas(checked)
-                                },
-                            )
-                        },
-                        onClick = {
-                            AppSettings.markFeatureSeen(AppSettings.FEATURE_DISABLE_SPOTIFY_CANVAS)
-                            AppSettings.setDisableSpotifyCanvas(!disableSpotifyCanvas)
-                        },
-                    )
                 }
                 val setupSpotifyCanvasTitle = stringResource(R.string.integrate_spotify_canvas)
                 row(setupSpotifyCanvasTitle, stringResource(R.string.settings_category_player_lyrics), "spotify", "canvas", "cookie", "sp_dc", "token") {
@@ -2687,11 +2613,9 @@ fun SettingsScreen(
                 }
             }
             if (showPlayerLyricsInLegacyAppearance) {
-                val lyricsHidden = hideLyricsPreview || !syncedLyrics
                 val setLyricsHidden: (Boolean) -> Unit = { hide ->
                     AppSettings.markFeatureSeen(AppSettings.FEATURE_HIDE_LYRICS_PREVIEW)
                     AppSettings.setHideLyricsPreview(hide)
-                    if (!hide && !syncedLyrics) AppSettings.setSyncedLyrics(true)
                 }
                 val hideLyricsTitle = stringResource(R.string.hide_lyrics_preview)
                 row(hideLyricsTitle, stringResource(R.string.settings_category_player_lyrics), "lyrics", "hide", "preview", "synced", "translation", "lrclib") {
@@ -2702,30 +2626,15 @@ fun SettingsScreen(
                         badge = stringResource(R.string.settings_badge_new).takeIf { hideLyricsPreviewIsNew },
                         trailing = {
                             IosSwitch(
-                                checked = lyricsHidden,
+                                checked = hideLyricsPreview,
                                 onCheckedChange = setLyricsHidden,
                             )
                         },
-                        onClick = { setLyricsHidden(!lyricsHidden) },
-                    )
-                }
-                val syncedLyricsTitle = stringResource(R.string.synced_lyrics)
-                row(syncedLyricsTitle, stringResource(R.string.settings_category_player_lyrics), "lyrics", "translation", "lrclib") {
-                    SettingsRow(
-                        icon = SfIcons.Notes,
-                        title = syncedLyricsTitle,
-                        subtitle = stringResource(R.string.synced_lyrics_subtitle),
-                        trailing = {
-                            IosSwitch(
-                                checked = syncedLyrics,
-                                onCheckedChange = AppSettings::setSyncedLyrics,
-                            )
-                        },
-                        onClick = { AppSettings.setSyncedLyrics(!syncedLyrics) },
+                        onClick = { setLyricsHidden(!hideLyricsPreview) },
                     )
                 }
             }
-            if (showPlayerLyricsInLegacyAppearance && syncedLyrics) {
+            if (showPlayerLyricsInLegacyAppearance) {
                 val lyricsBlurTitle = stringResource(R.string.blur_unfocused_lyrics)
                 row(lyricsBlurTitle, stringResource(R.string.settings_category_player_lyrics), "lyrics", "blur") {
                     SettingsRow(
@@ -2773,11 +2682,8 @@ fun SettingsScreen(
                 }
                 val lyricsFontTitle = stringResource(R.string.lyrics_font)
                 row(lyricsFontTitle, stringResource(R.string.settings_category_player_lyrics), "lyrics", "font", "typography", "serif", "mono") {
-                    SettingsRow(
-                        icon = SfIcons.Appearance,
-                        title = lyricsFontTitle,
-                        value = lyricsFont.localizedLabel(),
-                        onClick = { onOpenChoice(SettingsChoiceKind.LYRICS_FONT) },
+                    com.music.bitchord.ui.components.LyricsFontCard(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
                 val lyricsAnimationTitle = stringResource(R.string.lyrics_animation_style)
@@ -2786,7 +2692,7 @@ fun SettingsScreen(
                         icon = SfIcons.Animation,
                         title = lyricsAnimationTitle,
                         value = lyricsAnimationStyle.localizedLabel(),
-                        onClick = { onOpenChoice(SettingsChoiceKind.LYRICS_ANIMATION_STYLE) },
+                        onClick = { showLyricsAnimationSheet = true },
                     )
                 }
                 val romanizationPrimaryTitle = stringResource(R.string.romanization_as_primary)
@@ -2802,21 +2708,6 @@ fun SettingsScreen(
                             )
                         },
                         onClick = { AppSettings.setRomanizationAsPrimary(!romanizationAsPrimary) },
-                    )
-                }
-                val lyricsInNotificationTitle = stringResource(R.string.lyrics_in_notification)
-                row(lyricsInNotificationTitle, stringResource(R.string.settings_category_player_lyrics), "lyrics", "notification", "media", "subtitle") {
-                    SettingsRow(
-                        icon = SfIcons.Notes,
-                        title = lyricsInNotificationTitle,
-                        subtitle = stringResource(R.string.lyrics_in_notification_subtitle),
-                        trailing = {
-                            IosSwitch(
-                                checked = lyricsInNotification,
-                                onCheckedChange = AppSettings::setLyricsInNotification,
-                            )
-                        },
-                        onClick = { AppSettings.setLyricsInNotification(!lyricsInNotification) },
                     )
                 }
                 val floatingLyricsTitle = stringResource(R.string.floating_lyrics)
@@ -3602,6 +3493,12 @@ fun SettingsScreen(
         }
     }
 
+    if (showLyricsAnimationSheet) {
+        com.music.bitchord.ui.components.LyricsAnimationSheet(
+            onDismiss = { showLyricsAnimationSheet = false },
+        )
+    }
+
 }
 
 /** "3 months of listening" — the unit a backup is actually measured in. */
@@ -3675,42 +3572,12 @@ private fun AppFont.description(): String = stringResource(
 )
 
 @Composable
-private fun LyricsFont.localizedLabel(): String = stringResource(
-    when (this) {
-        LyricsFont.DEFAULT -> R.string.lyrics_font_default
-        LyricsFont.CLASSIC -> R.string.lyrics_font_classic
-        LyricsFont.SERIF -> R.string.lyrics_font_serif
-        LyricsFont.MONOSPACE -> R.string.lyrics_font_monospace
-    },
-)
-
-@Composable
-private fun LyricsFont.description(): String = stringResource(
-    when (this) {
-        LyricsFont.DEFAULT -> R.string.lyrics_font_default_detail
-        LyricsFont.CLASSIC -> R.string.lyrics_font_classic_detail
-        LyricsFont.SERIF -> R.string.lyrics_font_serif_detail
-        LyricsFont.MONOSPACE -> R.string.lyrics_font_monospace_detail
-    },
-)
-
-@Composable
 private fun LyricsAnimationStyle.localizedLabel(): String = stringResource(
     when (this) {
         LyricsAnimationStyle.FLUID -> R.string.lyrics_animation_fluid
         LyricsAnimationStyle.GENTLE -> R.string.lyrics_animation_gentle
         LyricsAnimationStyle.BASIC -> R.string.lyrics_animation_basic
         LyricsAnimationStyle.SIMPLE -> R.string.lyrics_animation_simple
-    },
-)
-
-@Composable
-private fun LyricsAnimationStyle.description(): String = stringResource(
-    when (this) {
-        LyricsAnimationStyle.FLUID -> R.string.lyrics_animation_fluid_detail
-        LyricsAnimationStyle.GENTLE -> R.string.lyrics_animation_gentle_detail
-        LyricsAnimationStyle.BASIC -> R.string.lyrics_animation_basic_detail
-        LyricsAnimationStyle.SIMPLE -> R.string.lyrics_animation_simple_detail
     },
 )
 
@@ -4654,8 +4521,6 @@ enum class SettingsChoiceKind(@param:StringRes val title: Int) {
     FONT(R.string.font),
     ACCENT(R.string.accent_color),
     COVER_ANIMATION(R.string.cover_animation),
-    LYRICS_FONT(R.string.lyrics_font),
-    LYRICS_ANIMATION_STYLE(R.string.lyrics_animation_style),
 }
 
 /**
@@ -4784,34 +4649,6 @@ fun SettingsChoicePage(
                     footer = stringResource(R.string.font_footer),
                 ) { font ->
                     AppSettings.setAppFont(font)
-                    onChosen()
-                }
-            }
-
-            SettingsChoiceKind.LYRICS_FONT -> {
-                val selected by AppSettings.lyricsFont.collectAsStateWithLifecycle()
-                ChoiceGroup(
-                    options = LyricsFont.entries,
-                    selected = selected,
-                    label = { it.localizedLabel() },
-                    detail = { it.description() },
-                    footer = stringResource(R.string.lyrics_font_footer),
-                ) { font ->
-                    AppSettings.setLyricsFont(font)
-                    onChosen()
-                }
-            }
-
-            SettingsChoiceKind.LYRICS_ANIMATION_STYLE -> {
-                val selected by AppSettings.lyricsAnimationStyle.collectAsStateWithLifecycle()
-                ChoiceGroup(
-                    options = LyricsAnimationStyle.entries,
-                    selected = selected,
-                    label = { it.localizedLabel() },
-                    detail = { it.description() },
-                    footer = stringResource(R.string.lyrics_animation_footer),
-                ) { style ->
-                    AppSettings.setLyricsAnimationStyle(style)
                     onChosen()
                 }
             }

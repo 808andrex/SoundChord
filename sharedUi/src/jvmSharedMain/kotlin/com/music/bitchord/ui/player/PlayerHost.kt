@@ -136,6 +136,16 @@ interface PlayerHost {
     /** A short, non-blocking notice — a Toast on the phone. */
     fun showMessage(message: String)
 
+    /**
+     * Opens a system file picker for `.lrc`, `.ttml`, or `.txt` lyrics, parses
+     * the chosen file, and applies it to the currently playing song.
+     */
+    @Composable
+    fun rememberLyricsFilePicker(onApplied: () -> Unit): (() -> Unit)? = null
+
+    /** Queries every offered lyrics provider that has not been checked yet in parallel. */
+    fun checkAllLyricsProviders() = Unit
+
     /** The full signal-chain readout, opened from the output drawer. */
     @Composable
     fun AudioPipelineDialog(hazeState: HazeState, isPlaying: Boolean, onDismiss: () -> Unit)

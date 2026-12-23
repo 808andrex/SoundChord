@@ -196,6 +196,8 @@ object LyricsRepository {
             LyricsSource.BETTER_LYRICS -> BetterLyrics.lyrics(title, artist, durationMs, album)
             LyricsSource.BETTER_LYRICS_PORTATO -> BetterLyrics.portato(title, artist, durationMs, album)
             LyricsSource.LYRICS_PLUS -> LyricsPlus.lyrics(title, artist, durationMs, album, isrc)
+            LyricsSource.YOULY_PLUS -> YouLyPlus.lyrics(title, artist, durationMs, album, isrc)
+            LyricsSource.APPLE_MUSIC -> AppleMusicLyrics.lyrics(title, artist, durationMs, album, isrc, get)
             LyricsSource.BINI_LYRICS ->
                 (hit?.let { BiniLyrics.lyricsFor(it, get) }
                     ?: BiniLyrics.lyrics(title, artist, durationMs, album, isrc, get))

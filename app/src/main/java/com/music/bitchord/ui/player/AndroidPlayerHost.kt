@@ -8,18 +8,24 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.R
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsTranslation
+import com.music.bitchord.data.lyrics.ProviderLyrics
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.LastPlayerScreen
@@ -43,6 +49,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.util.Locale
@@ -122,6 +131,64 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override fun setMixViewOpen(open: Boolean) {
             AppSettings.mixViewOpen.value = open
         }
+    }
+
+    @Volatile
+    var onApplyImportedLyrics: ((List<LyricLine>) -> Unit)? = null
+
+    @Volatile
+    var onCheckAllLyricsProviders: (() -> Unit)? = null
+
+    override fun checkAllLyricsProviders() {
+        onCheckAllLyricsProviders?.invoke()
+    }
+
+    @Composable
+    override fun rememberLyricsFilePicker(onApplied: () -> Unit): () -> Unit {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val lines = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val out = ByteArrayOutputStream()
+                            val buffer = ByteArray(8 * 1024)
+                            while (true) {
+                                val read = stream.read(buffer)
+                                if (read < 0) break
+                                if (out.size() + read > 1_000_000) return@use null
+                                out.write(buffer, 0, read)
+                            }
+                            val raw = decodeLyricsBytes(out.toByteArray())
+                            ProviderLyrics.parse(raw)
+                        }
+                    }.getOrNull()
+                }
+                if (lines.isNullOrEmpty()) {
+                    showMessage(context.getString(R.string.lyrics_file_unreadable))
+                } else {
+                    onApplyImportedLyrics?.invoke(lines)
+                    showMessage(context.getString(R.string.lyrics_file_added))
+                    onApplied()
+                }
+            }
+        }
+        return { picker.launch(arrayOf("*/*")) }
+    }
+
+    private fun decodeLyricsBytes(bytes: ByteArray): String {
+        val text = when {
+            bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+            bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            else -> String(bytes, Charsets.UTF_8)
+        }
+        return text.removePrefix("\uFEFF")
     }
 
     override fun cachedCanvas(song: Song): CanvasArtwork? = CanvasRepository.cached(song)

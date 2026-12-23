@@ -720,6 +720,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Queries every offered provider that has not been fetched yet in parallel. */
+    fun checkAllLyricsProviders() {
+        val request = currentLyricsRequest ?: return
+        val generation = lyricsGeneration
+        val currentStates = _lyricsProviderStates.value
+        LyricsSource.offered.forEach { source ->
+            if ((currentStates[source] ?: LyricsProviderState.NOT_FETCHED) == LyricsProviderState.NOT_FETCHED) {
+                fetchLyricsProvider(request, generation, source)
+            }
+        }
+    }
+
+    /** Applies lyrics imported from a local `.lrc`, `.ttml`, or `.txt` file to the playing track. */
+    fun applyImportedLyrics(lines: List<LyricLine>) {
+        if (lines.isEmpty()) return
+        selectedLyricsSource = null
+        _lyrics.value = lines
+        _lyricsSource.value = null
+        _lyricsChecked.value = true
+    }
+
     private fun showLyricsResult(result: LyricsRepository.Result) {
         _lyrics.value = result.lines
         _lyricsSource.value = result.source
@@ -3052,6 +3073,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         val appContext = getApplication<Application>()
+        (com.music.bitchord.ui.player.PlayerPlatform.host as? com.music.bitchord.ui.player.AndroidPlayerHost)?.let { host ->
+            host.onApplyImportedLyrics = ::applyImportedLyrics
+            host.onCheckAllLyricsProviders = ::checkAllLyricsProviders
+        }
         viewModelScope.launch(Dispatchers.IO) {
             hydrateMelodicCachesFromDisk(appContext)
         }

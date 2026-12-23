@@ -67,6 +67,8 @@ fun CanvasProvidersDialog(
 ) {
     val selected by AppSettings.enabledCanvasProviders.collectAsStateWithLifecycle()
     val savedOrder by AppSettings.canvasProviderOrder.collectAsStateWithLifecycle()
+    val spdcToken by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val hasSpotifySession = spdcToken.isNotBlank()
     val palette = rememberMelodicSettingsPalette()
     val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -102,15 +104,25 @@ fun CanvasProvidersDialog(
 
             Spacer(Modifier.height(14.dp))
 
+            val visibleOrder = savedOrder.filter { it != CanvasProvider.TIDAL }
+            val visibleSelected = if (hasSpotifySession) {
+                selected - CanvasProvider.TIDAL
+            } else {
+                selected - CanvasProvider.TIDAL - CanvasProvider.SPOTIFY
+            }
             ReorderableCanvasProviderList(
-                order = savedOrder,
-                selected = selected,
+                order = visibleOrder,
+                selected = visibleSelected,
+                hasSpotifySession = hasSpotifySession,
                 onReorder = AppSettings::setCanvasProviderOrder,
                 onToggle = { provider ->
-                    val checked = provider in selected
-                    if (checked && selected.size <= 1) return@ReorderableCanvasProviderList
+                    if (provider == CanvasProvider.SPOTIFY && !hasSpotifySession) {
+                        return@ReorderableCanvasProviderList
+                    }
+                    val checked = provider in visibleSelected
+                    if (checked && visibleSelected.size <= 1) return@ReorderableCanvasProviderList
                     AppSettings.setEnabledCanvasProviders(
-                        if (checked) selected - provider else selected + provider,
+                        if (checked) visibleSelected - provider else visibleSelected + provider,
                     )
                 },
             )
@@ -143,6 +155,7 @@ fun CanvasProvidersDialog(
 private fun ReorderableCanvasProviderList(
     order: List<CanvasProvider>,
     selected: Set<CanvasProvider>,
+    hasSpotifySession: Boolean,
     onReorder: (List<CanvasProvider>) -> Unit,
     onToggle: (CanvasProvider) -> Unit,
 ) {
@@ -227,8 +240,9 @@ private fun ReorderableCanvasProviderList(
     ) {
         liveOrder.forEachIndexed { idx, provider ->
             key(provider) {
-                val checked = provider in selected
-                val toggleable = !checked || selected.size > 1
+                val isSpotifyLocked = provider == CanvasProvider.SPOTIFY && !hasSpotifySession
+                val checked = !isSpotifyLocked && (provider in selected)
+                val toggleable = !isSpotifyLocked && (!checked || selected.size > 1)
                 val dragging = provider == draggedProvider
                 Column(
                     modifier = Modifier
@@ -296,15 +310,24 @@ private fun ReorderableCanvasProviderList(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(provider.labelRes()),
-                                color = palette.textPrimary.copy(alpha = if (toggleable) 1f else 0.5f),
+                                color = palette.textPrimary.copy(
+                                    alpha = when {
+                                        isSpotifyLocked -> 0.45f
+                                        !toggleable -> 0.5f
+                                        else -> 1f
+                                    },
+                                ),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = stringResource(provider.detailRes()),
-                                color = palette.textSecondary,
+                                text = stringResource(
+                                    if (isSpotifyLocked) R.string.canvas_provider_spotify_sign_in_required
+                                    else provider.detailRes(),
+                                ),
+                                color = palette.textSecondary.copy(alpha = if (isSpotifyLocked) 0.45f else 1f),
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

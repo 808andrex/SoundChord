@@ -31,6 +31,7 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.music.bitchord.data.canvas.CanvasArtwork
+import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import kotlin.math.abs
@@ -50,13 +51,16 @@ import androidx.compose.runtime.withFrameNanos
 @Composable
 internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
     val canvasEnabled by PlayerSettings.animatedCanvas.collectAsStateWithLifecycle()
+    val disableSpotifyCanvas by PlayerSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
     val canvasOverCellular by PlayerSettings.canvasOverCellular.collectAsStateWithLifecycle()
     val prioritizeSpotifyCanvas by PlayerSettings.prioritizeSpotifyCanvas.collectAsStateWithLifecycle()
     val meteredConnection by PlayerSettings.meteredConnection.collectAsStateWithLifecycle()
-    // The switch turns the feature off outright; this is the narrower "not
-    // over cellular" case — see [PlayerSettings.canvasOverCellular] for why a
-    // clip's own loop makes that worth guarding separately from a still image.
-    val canvasAllowedNow = canvasEnabled && (meteredConnection != true || canvasOverCellular)
+    // Portada animada controls non-Spotify animated covers (Apple Music / Community).
+    // Spotify Canvas remains independent and active as long as disableSpotifyCanvas is off.
+    val connectionAllowed = meteredConnection != true || canvasOverCellular
+    val nonSpotifyAllowedNow = canvasEnabled && connectionAllowed
+    val spotifyAllowedNow = !disableSpotifyCanvas && connectionAllowed
+    val canvasAllowedNow = nonSpotifyAllowedNow || spotifyAllowedNow
     // Keyed on the song's identity rather than its videoId: a version switch
     // swaps the videoId for another cut of the *same* song, and a canvas is
     // searched for by title and artist — resetting here threw the clip out
@@ -65,11 +69,20 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
     // clean; the same-titled-impostor case is guarded where the clip is
     // adopted, by [CanvasArtwork.matches].
     var canvas by remember(song.title, song.artist) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(song.videoId, song.albumName, canvasAllowedNow, prioritizeSpotifyCanvas) {
+    LaunchedEffect(
+        song.videoId,
+        song.albumName,
+        nonSpotifyAllowedNow,
+        spotifyAllowedNow,
+        prioritizeSpotifyCanvas,
+    ) {
         if (!canvasAllowedNow) {
             canvas = null
             return@LaunchedEffect
         }
+        fun CanvasArtwork.isAllowedNow(): Boolean =
+            if (source == CanvasSource.SPOTIFY) spotifyAllowedNow else nonSpotifyAllowedNow
+
         // Anything already settled for this track paints immediately: a
         // reopened player, or a track coming round again in the queue.
         //
@@ -78,8 +91,8 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
         // search, so the same clip — and only while it still *answers* to
         // what is playing: [CanvasArtwork.matches] is what stops a preserved
         // clip from being a different song's that happens to share a title.
-        canvas = PlayerPlatform.host.cachedCanvas(song)
-            ?: canvas?.takeIf { it.matches(song.title, song.artist, song.albumName) }
+        canvas = PlayerPlatform.host.cachedCanvas(song)?.takeIf { it.isAllowedNow() }
+            ?: canvas?.takeIf { it.isAllowedNow() && it.matches(song.title, song.artist, song.albumName) }
 
         // The album name is looked up separately and lands a moment after the
         // player opens, and it is the field that makes the catalogue searches
@@ -90,7 +103,7 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
         if (canvas == null && song.albumName == null) delay(ALBUM_SETTLE_MS)
         // Keep what an earlier pass found if this one comes back empty, rather
         // than pulling a playing clip out from under itself.
-        canvas = PlayerPlatform.host.canvasFor(song) ?: canvas
+        canvas = PlayerPlatform.host.canvasFor(song)?.takeIf { it.isAllowedNow() } ?: canvas
     }
 
     return canvas

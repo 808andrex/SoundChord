@@ -1236,7 +1236,10 @@ private fun MelodicPlayerStylesPager() {
             )
         },
         subtitleOf = { flow ->
-            if (flow) stringResource(R.string.melodic_player_style_flow_canvas_note) else null
+            stringResource(
+                if (flow) R.string.melodic_player_style_flow_canvas_note
+                else R.string.melodic_player_style_classic_canvas_note,
+            )
         },
         onSelect = { AppSettings.setFullBleedArtwork(it) },
     ) { flow ->

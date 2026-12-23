@@ -66,28 +66,28 @@ object SpotifyCanvas {
     private data class TrackHit(val uri: String, val title: String, val artist: String, val album: String?)
 
     suspend fun search(title: String, artist: String, album: String?): CanvasArtwork? {
-        Log.d(TAG, "search start: title='$title', artist='$artist', album='$album'")
+        android.util.Log.e("SpotifyCanvas", "SpotifyCanvas.search start: title='$title', artist='$artist', album='$album'")
         val token = SpotifyToken.accessToken()
+        android.util.Log.e("SpotifyCanvas", "SpotifyToken.accessToken: valid=${token != null}, tokenLen=${token?.length ?: 0}")
         if (token == null) {
-            Log.e(TAG, "accessToken is null (sp_dc unset or WebView harvest failed); aborting")
+            android.util.Log.e("SpotifyCanvas", "SpotifyCanvas.search -> null: accessToken is null (sp_dc unset or WebView harvest failed)")
             return null
         }
-        Log.d(TAG, "accessToken ready (len=${token.length})")
 
         val hit = searchViaPathfinder(title, artist, album, token)
             ?: searchViaRest(title, artist, album, token)
         if (hit == null) {
-            Log.e(TAG, "no matching Spotify trackId/uri found for '$title' by '$artist'")
+            android.util.Log.e("SpotifyCanvas", "SpotifyCanvas.search -> null: no matching Spotify trackId/uri found for '$title' by '$artist'")
             return null
         }
-        Log.d(TAG, "track matched: uri=${hit.uri}, title='${hit.title}', artist='${hit.artist}'")
+        android.util.Log.e("SpotifyCanvas", "SpotifyCanvas track matched: uri=${hit.uri}, title='${hit.title}', artist='${hit.artist}'")
 
         val canvasUrl = fetchCanvasUrl(hit.uri, token)
         if (canvasUrl == null) {
-            Log.e(TAG, "no playable .mp4 canvas URL for ${hit.uri} ('${hit.title}')")
+            android.util.Log.e("SpotifyCanvas", "SpotifyCanvas.search -> null: no playable .mp4 canvas URL for ${hit.uri} ('${hit.title}')")
             return null
         }
-        Log.d(TAG, "resolved final canvas URL for '${hit.title}': $canvasUrl")
+        android.util.Log.e("SpotifyCanvas", "SpotifyCanvas.search -> OK mp4='$canvasUrl' for '${hit.title}'")
         return CanvasArtwork(
             url = canvasUrl,
             title = hit.title,
@@ -143,6 +143,7 @@ object SpotifyCanvas {
             "User-Agent" to CANVAS_UA,
         )
         val (code, body) = canvasGetWithStatus(url, headers)
+        android.util.Log.e("SpotifyCanvas", "pathfinder searchTracks http=$code, hasBody=${body != null}")
         if (body == null) {
             Log.w(TAG, "pathfinder search failed, http $code")
             return null
@@ -178,6 +179,7 @@ object SpotifyCanvas {
             .toString()
 
         val (code, body) = canvasGetWithStatus(url, authHeaders(token))
+        android.util.Log.e("SpotifyCanvas", "REST searchTracks http=$code, hasBody=${body != null}")
         if (body == null) {
             Log.w(TAG, "search request failed, http $code")
             return null
@@ -333,21 +335,21 @@ object SpotifyCanvas {
             Http.client.newCall(request).execute().use { response ->
                 val ct = response.header("Content-Type")
                 val raw = response.body?.string()
-                Log.d(TAG, "pathfinder canvas response: http=${response.code}, contentType=$ct, bodyLen=${raw?.length ?: 0}")
+                android.util.Log.e("SpotifyCanvas", "pathfinder canvas response: http=${response.code}, contentType=$ct, bodyLen=${raw?.length ?: 0}")
                 if (!response.isSuccessful) {
-                    Log.e(TAG, "pathfinder canvas HTTP ${response.code}: ${raw?.take(250)}")
+                    android.util.Log.e("SpotifyCanvas", "pathfinder canvas HTTP ${response.code}: ${raw?.take(250)}")
                 }
                 response.code to if (response.isSuccessful) raw else null
             }
         }.getOrElse {
-            Log.e(TAG, "pathfinder canvas request threw: ${it.message}")
+            android.util.Log.e("SpotifyCanvas", "pathfinder canvas request threw: ${it.message}")
             return SpotifyCanvasQuery.Answer.Failed("request threw: ${it.message}")
         }
         if (body == null) return SpotifyCanvasQuery.Answer.Failed("http $code")
 
         val answer = SpotifyCanvasQuery.parse(body)
         if (answer !is SpotifyCanvasQuery.Answer.Found) {
-            Log.e(TAG, "pathfinder canvas non-Found ($answer) raw=${body.take(300)}")
+            android.util.Log.e("SpotifyCanvas", "pathfinder canvas non-Found ($answer) raw=${body.take(300)}")
         }
         // A rebuilt web player retires the old hash: look it up again once.
         if (answer is SpotifyCanvasQuery.Answer.Failed && answer.staleHash && !isRetry) {
@@ -409,14 +411,14 @@ object SpotifyCanvas {
         val bytes = runCatching {
             Http.client.newCall(request).execute().use { response ->
                 val ct = response.header("Content-Type")
-                Log.d(TAG, "canvaz-cache [${profile.appPlatform}] response: http=${response.code}, contentType=$ct for $trackUri")
+                android.util.Log.e("SpotifyCanvas", "canvaz-cache [${profile.appPlatform}] response: http=${response.code}, contentType=$ct for $trackUri")
                 if (!response.isSuccessful) {
                     val err = runCatching { response.body?.string()?.take(250) }.getOrNull()
-                    Log.e(TAG, "canvaz-cache [${profile.appPlatform}] HTTP ${response.code} for $trackUri: $err")
+                    android.util.Log.e("SpotifyCanvas", "canvaz-cache [${profile.appPlatform}] HTTP ${response.code} for $trackUri: $err")
                 }
                 if (response.isSuccessful) response.body?.bytes() else null
             }
-        }.onFailure { Log.e(TAG, "canvaz-cache [${profile.appPlatform}] request threw: ${it.message}") }.getOrNull() ?: return null
+        }.onFailure { android.util.Log.e("SpotifyCanvas", "canvaz-cache [${profile.appPlatform}] request threw: ${it.message}") }.getOrNull() ?: return null
 
         val hits = decodeCanvasResponse(bytes)
         val hex = if (hits.isEmpty()) " hex=${bytes.take(32).joinToString(" ") { "%02x".format(it) }}" else ""

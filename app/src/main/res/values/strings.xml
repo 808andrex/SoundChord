@@ -737,7 +737,7 @@
     <string name="artist_signatures_test_failed">Could not reach the API at that URL</string>
     <string name="synced_lyrics">Synced lyrics</string>
     <string name="synced_lyrics_subtitle">Lights up the words on the player as they’re sung</string>
-    <string name="lyrics_sources">Lyrics sources</string>
+    <string name="lyrics_sources">Lyrics providers</string>
     <string name="song_cache_limit">Song cache limit</string>
     <string name="clear_song_cache">Clear song cache</string>
     <string name="clear_song_cache_subtitle">Frees space used by downloaded audio</string>
@@ -828,7 +828,7 @@
     <string name="back_in_future_version">Back in a future version</string>
     <string name="buttons">Buttons</string>
     <string name="clear_name">Clear name</string>
-    <string name="translation_language">Translation language</string>
+    <string name="translation_language">Translated lyrics</string>
     <string name="translation_language_description">The language the translate button turns lyrics into.</string>
     <string name="translation_language_app_default">App language</string>
     <string name="translation_language_subtitle">Follows the app language</string>
@@ -2494,7 +2494,15 @@
     <string name="floating_lyrics_subtitle">Display a floating lyric pill over other apps during playback</string>
     <string name="floating_lyrics_permission_title">Overlay permission required</string>
     <string name="floating_lyrics_permission_message">To display floating lyrics over other apps, allow SoundChord to draw over other apps in Android settings.</string>
+    <string name="floating_lyrics_close">Close</string>
     <string name="open_overlay_settings">Open settings</string>
     <string name="settings_canvas_and_lyrics">Canvas &amp; lyrics</string>
-    <string name="melodic_player_style_flow_canvas_note">Shows animated covers (Tidal, Spotify, Apple Music)</string>
+    <string name="canvas_provider_spotify_sign_in_required">Sign in to Spotify to enable</string>
+    <string name="melodic_player_style_flow_canvas_note">Shows animated artwork (Spotify, Apple Music)</string>
+    <string name="lyrics_providers_best">Best lyrics win</string>
+    <string name="lyrics_providers_order">Your order decides</string>
+    <string name="lyrics_provider_paused">Paused</string>
+    <string name="lyrics_file_added">Lyrics added</string>
+    <string name="lyrics_file_unreadable">Could not read lyrics from this file</string>
+    <string name="melodic_player_style_classic_canvas_note">Shows Spotify Canvas animated artwork</string>
 </resources>
