@@ -202,6 +202,7 @@ interface PlayerHost {
 private val NoCast = MutableStateFlow(CastUi())
 
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
+private val DefaultZeroInt = MutableStateFlow(0)
 
 private val NoVideoQuality = MutableStateFlow(MusicVideoQualityUi())
 
@@ -289,6 +290,7 @@ interface PlayerSettingsSource {
     val audioQualityWifi: StateFlow<AudioQuality>
     val canvasOverCellular: StateFlow<Boolean>
     val disableSpotifyCanvas: StateFlow<Boolean>
+    val canvasProvidersVersion: StateFlow<Int> get() = DefaultZeroInt
     val fullBleedArtwork: StateFlow<Boolean>
     val showTotalDuration: StateFlow<Boolean>
     val showPlayerShuffleRepeatButtons: StateFlow<Boolean>
@@ -318,6 +320,7 @@ interface PlayerSettingsSource {
     val coverSlideAnimation: StateFlow<Boolean>
     val coverFluidAnimation: StateFlow<Boolean>
     val coverMixOnlyEffects: StateFlow<Boolean>
+    val coverTransitionDurationMs: StateFlow<Int>
     val reduceDynamicBlur: StateFlow<Boolean>
     /** Turns [LocalPlayerChrome] off: glyphs and text over the artwork in plain white. */
     val disableBlendEffects: StateFlow<Boolean>

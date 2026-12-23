@@ -54,6 +54,7 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
     val disableSpotifyCanvas by PlayerSettings.disableSpotifyCanvas.collectAsStateWithLifecycle()
     val canvasOverCellular by PlayerSettings.canvasOverCellular.collectAsStateWithLifecycle()
     val prioritizeSpotifyCanvas by PlayerSettings.prioritizeSpotifyCanvas.collectAsStateWithLifecycle()
+    val canvasProvidersVersion by PlayerSettings.canvasProvidersVersion.collectAsStateWithLifecycle()
     val meteredConnection by PlayerSettings.meteredConnection.collectAsStateWithLifecycle()
     // Portada animada controls non-Spotify animated covers (Apple Music / Community).
     // Spotify Canvas remains independent and active as long as disableSpotifyCanvas is off.
@@ -68,13 +69,14 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
     // which is the flicker. A different song keys differently and starts
     // clean; the same-titled-impostor case is guarded where the clip is
     // adopted, by [CanvasArtwork.matches].
-    var canvas by remember(song.title, song.artist) { mutableStateOf<CanvasArtwork?>(null) }
+    var canvas by remember(song.title, song.artist, canvasProvidersVersion) { mutableStateOf<CanvasArtwork?>(null) }
     LaunchedEffect(
         song.videoId,
         song.albumName,
         nonSpotifyAllowedNow,
         spotifyAllowedNow,
         prioritizeSpotifyCanvas,
+        canvasProvidersVersion,
     ) {
         if (!canvasAllowedNow) {
             canvas = null
@@ -304,6 +306,7 @@ internal fun rememberArtworkDissolve(
     val coverSlide by PlayerSettings.coverSlideAnimation.collectAsStateWithLifecycle()
     val coverFluid by PlayerSettings.coverFluidAnimation.collectAsStateWithLifecycle()
     val coverMixOnly by PlayerSettings.coverMixOnlyEffects.collectAsStateWithLifecycle()
+    val coverTransitionDurationMs by PlayerSettings.coverTransitionDurationMs.collectAsStateWithLifecycle()
     val dissolve = remember { ArtworkDissolve(art) }
     dissolve.fluidWanted = coverFluid
     remember(art) {
@@ -321,10 +324,6 @@ internal fun rememberArtworkDissolve(
     val mixingNow by rememberUpdatedState(mixing)
     val skipFadeNow by rememberUpdatedState(skipFadeMs)
     val mixOnlyNow by rememberUpdatedState(coverMixOnly)
-    val mixArtworkProgress = remember(dissolve) { Animatable(0f) }
-    LaunchedEffect(dissolve, mixArtworkProgress) {
-        snapshotFlow { mixArtworkProgress.value }.collect { dissolve.progress = it }
-    }
     LaunchedEffect(dissolve, art) {
         if (dissolve.outgoing == null) {
             if (dissolve.cutHold) {
@@ -334,54 +333,34 @@ internal fun rememberArtworkDissolve(
             }
             return@LaunchedEffect
         }
-        withTimeoutOrNull(ART_DISSOLVE_WAIT_MS) { snapshotFlow { art.loaded }.first { it } }
+        val loadWaitMs = if (mixingNow && skipFadeNow <= 0L) MIX_ART_DISSOLVE_WAIT_MS else ART_DISSOLVE_WAIT_MS
+        withTimeoutOrNull(loadWaitMs) { snapshotFlow { art.loaded }.first { it } }
         withFrameNanos { }
         withFrameNanos { }
-        if (mixingNow && skipFadeNow <= 0L) {
-            // Keep the outgoing sleeve in place until the mixer reaches its
-            // midpoint, then begin the still-art dissolve for the second half.
-            combine(
-                PlayerSettings.crossfadeProgress,
-                snapshotFlow { mixingNow },
-            ) { progress, active -> progress to active }
-                .first { (progress, active) -> progress >= 0.5f || !active }
-        }
         dissolve.light = mixOnlyNow && (!mixingNow || skipFadeNow > 0L)
+        val configuredDurationMs = coverTransitionDurationMs.coerceIn(500, 3_000)
         val duration = when {
-            // A manual next/previous cover follows the audio fade duration.
-            mixingNow && skipFadeNow > 0L -> {
-                val manualDuration = skipFadeNow.toFloat() * if (transitionDirection < 0f) 1.15f else 1f
-                manualDuration.toInt().coerceIn(400, 6_000)
-            }
-            mixingNow && mixFadeMs > 0L -> (mixFadeMs / 2L).coerceAtMost(3_200L).coerceAtLeast(2_400L).toInt()
-            mixingNow -> MIX_DISSOLVE_MS
+            mixingNow && skipFadeNow <= 0L && mixFadeMs > 0L ->
+                (mixFadeMs * 0.88).toInt().coerceIn(800, 60_000)
+            mixingNow && skipFadeNow <= 0L -> MIX_DISSOLVE_MS
             dissolve.light -> LIGHT_DISSOLVE_MS
-            dissolve.fluid -> FLUID_DISSOLVE_MS
-            else -> SKIP_DISSOLVE_MS
+            else -> configuredDurationMs
         }
-        if (mixingNow && skipFadeNow <= 0L) {
-            // Keep the cover motion continuous and independent from the mixer's
-            // periodic progress ticks. The audio blend and its indicator retain
-            // their own timing; this visual dissolve gets a slightly longer pace.
-            mixArtworkProgress.snapTo(0f)
-            mixArtworkProgress.animateTo(
-                1f,
-                animationSpec = tween(
-                    durationMillis = duration,
-                    easing = if (dissolve.fluid) FLUID_EASING else ARTWORK_FLOW_EASING,
-                ),
-            )
-            dissolve.finish()
-            return@LaunchedEffect
-        } else {
-            animate(0f, 1f, animationSpec = tween(duration, easing = if (dissolve.fluid) FLUID_EASING else ARTWORK_FLOW_EASING)) { value, _ -> dissolve.progress = value }
-        }
+        animate(
+            0f,
+            1f,
+            animationSpec = tween(
+                durationMillis = duration,
+                easing = if (dissolve.fluid) FLUID_EASING else ARTWORK_FLOW_EASING,
+            ),
+        ) { value, _ -> dissolve.progress = value }
         dissolve.finish()
     }
     return dissolve
 }
 
 private const val ART_DISSOLVE_WAIT_MS = 2_500L
+private const val MIX_ART_DISSOLVE_WAIT_MS = 250L
 private const val MIX_DISSOLVE_MS = 1_800
 private const val SKIP_DISSOLVE_MS = 950
 private const val FLUID_DISSOLVE_MS = 1_000

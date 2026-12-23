@@ -207,11 +207,13 @@ import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.LyricsProviderState
 import com.music.bitchord.ui.player.ART_PX
 import com.music.bitchord.ui.player.ArtistCreditsMarquee
+import com.music.bitchord.ui.player.ArtworkDissolve
 import com.music.bitchord.ui.player.CanvasArtworkPlayer
 import com.music.bitchord.ui.player.CanvasContentMode
 import com.music.bitchord.ui.player.LyricPlayhead
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.MusicVideoSurface
+import com.music.bitchord.ui.player.PlayerArtwork
 import com.music.bitchord.ui.player.rememberArtworkColors
 import com.music.bitchord.ui.player.rememberCanvasArtwork
 import com.music.bitchord.ui.player.NerdStatsLines
@@ -282,6 +284,8 @@ private data class MelodicLyricEntry(
 internal fun MelodicNowPlayingScreen(
     song: Song,
     artworkUrl: String?,
+    art: PlayerArtwork,
+    dissolve: ArtworkDissolve,
     artistName: String,
     radioTrackTitle: String?,
     originText: String?,
@@ -508,9 +512,18 @@ internal fun MelodicNowPlayingScreen(
             .background(Color(0xFF121212)),
     ) {
         if (!spotifyCanvasPresentation || lyricsOpen || queueOpen) {
+            val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
+            val mixFadeMs by PlayerSettings.mixFadeMs.collectAsStateWithLifecycle()
+            val skipCrossfadeMs by PlayerSettings.skipCrossfadeMs.collectAsStateWithLifecycle()
+            val colorFadeMillis = if (mixing && skipCrossfadeMs <= 0L && mixFadeMs > 0L) {
+                (mixFadeMs * 0.88).toInt().coerceIn(1_400, 60_000)
+            } else {
+                1_400
+            }
             MeshGradientBackground(
                 palette = legacyPalette,
                 trackKey = song.videoId,
+                colorFadeMillis = colorFadeMillis,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1311,28 +1324,116 @@ internal fun MelodicNowPlayingScreen(
                                 else -> (1f - canvasCover).coerceIn(0f, 1f)
                             }
                             if (stillFadeAlpha > 0.005f) {
+                                val coverAlignment = if (fullScreenArtwork && !spotifyCanvasPresentation && p < 0.5f) {
+                                    Alignment.TopCenter
+                                } else {
+                                    Alignment.Center
+                                }
                                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = stillFadeAlpha }) {
                                     val fallbackRowUrl = remember(artworkUrl, song.thumbnailUrl) {
                                         (artworkUrl ?: song.thumbnailUrl)?.artworkAt(ROW_ART_PX)
                                     }
-                                    if (fallbackRowUrl != null && fallbackRowUrl != artworkUrl) {
+                                    if (fallbackRowUrl != null && fallbackRowUrl != artworkUrl &&
+                                        dissolve.outgoing == null && !art.loaded
+                                    ) {
                                         AsyncImage(
                                             model = fallbackRowUrl,
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
+                                            alignment = coverAlignment,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
                                     AsyncImage(
-                                        model = artworkUrl,
+                                        model = art.request,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        alignment = if (fullScreenArtwork && !spotifyCanvasPresentation && p < 0.5f) {
-                                            Alignment.TopCenter
-                                        } else {
-                                            Alignment.Center
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
+                                        alignment = coverAlignment,
+                                        onState = art::onState,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val left = 1f - dissolve.progress
+                                                val eased = left * left
+                                                val fluid = dissolve.fluid && !dissolve.light && dissolve.outgoing != null
+                                                scaleX = 1f + (if (fluid) 0.045f else 0.12f) * dissolve.punch * eased
+                                                scaleY = 1f + (if (fluid) 0.045f else 0.12f) * dissolve.punch * eased
+                                                translationX = if (dissolve.outgoing != null && !fluid && !dissolve.light) {
+                                                    dissolve.direction * dissolve.punch * size.width * 0.05f * eased
+                                                } else 0f
+                                                renderEffect = if (fluid) {
+                                                    dissolve.shaderIn.effect(
+                                                        true,
+                                                        dissolve.progress,
+                                                        dissolve.direction,
+                                                        dissolve.punch,
+                                                        dissolve.seed,
+                                                        size.width,
+                                                        size.height,
+                                                    )
+                                                } else null
+                                            },
+                                    )
+                                    AsyncImage(
+                                        model = dissolve.held.request,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = coverAlignment,
+                                        onState = dissolve.held::onState,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val active = dissolve.outgoing != null
+                                                val t = dissolve.progress
+                                                val fluid = active && dissolve.fluid && !dissolve.light
+                                                alpha = when {
+                                                    active && fluid -> 1f
+                                                    active && dissolve.light -> 1f - smootherStep(t)
+                                                    active -> 1f - smootherStep(((t - 0.62f) / 0.38f).coerceIn(0f, 1f))
+                                                    dissolve.cutHold -> 1f
+                                                    else -> 0f
+                                                }
+                                                translationX = if (active && !fluid && !dissolve.light) {
+                                                    -dissolve.direction * size.width * 0.30f * t
+                                                } else 0f
+                                                scaleX = if (active) 1f - 0.08f * t else 1f
+                                                scaleY = if (active) 1f - 0.08f * t else 1f
+                                                renderEffect = if (fluid) {
+                                                    dissolve.shaderOut.effect(
+                                                        false,
+                                                        t,
+                                                        dissolve.direction,
+                                                        dissolve.punch,
+                                                        dissolve.seed,
+                                                        size.width,
+                                                        size.height,
+                                                    )
+                                                } else null
+                                                compositingStrategy = if (active) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                                            }
+                                            .drawWithContent {
+                                                drawContent()
+                                                if (dissolve.outgoing != null && !dissolve.fluid && !dissolve.light) {
+                                                    val edge = size.width * if (dissolve.direction > 0f) {
+                                                        1f - dissolve.progress
+                                                    } else {
+                                                        dissolve.progress
+                                                    }
+                                                    val stops = if (dissolve.direction > 0f) {
+                                                        arrayOf(0f to Color.Black, 0.65f to Color.Black, 1f to Color.Transparent)
+                                                    } else {
+                                                        arrayOf(0f to Color.Transparent, 0.35f to Color.Black, 1f to Color.Black)
+                                                    }
+                                                    drawRect(
+                                                        brush = Brush.horizontalGradient(
+                                                            colorStops = stops,
+                                                            startX = edge - size.width * 0.35f,
+                                                            endX = edge + size.width * 0.35f,
+                                                        ),
+                                                        blendMode = BlendMode.DstIn,
+                                                    )
+                                                }
+                                            },
                                     )
                                 }
                             }

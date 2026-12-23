@@ -41,21 +41,22 @@ object CommunityCanvas {
         val index = manifest().ifEmpty { return null }
 
         val wantTitle = title.normalizeForMatch()
-        val wantArtist = artist.normalizeForMatch()
+        val wantArtists = splitArtists(artist)
+        val wantPrimary = wantArtists.firstOrNull() ?: return null
         val wantAlbum = album?.normalizeForMatch()
 
         // Contributors write titles as they please — "Song" against "Song
         // (Official Video)" — so this side matches on containment rather than
-        // equality. That is looser than the catalogue providers get, and the
-        // album check is what keeps it honest when we know one.
+        // equality. That is looser than the catalogue providers get, so require
+        // the primary artist to match to reject solo/cover tracks by secondary
+        // featured artists.
         val hit = index.firstOrNull { entry ->
             val song = entry.song.normalizeForMatch()
-            val credited = entry.artist.normalizeForMatch()
+            val creditedArtists = splitArtists(entry.artist)
             val listed = entry.album.normalizeForMatch()
             val titleOk = song.isNotBlank() &&
                 (wantTitle.contains(song) || song.contains(wantTitle))
-            val artistOk = credited.isNotBlank() &&
-                (wantArtist.contains(credited) || credited.contains(wantArtist))
+            val artistOk = creditedArtists.isNotEmpty() && creditedArtists.any { it == wantPrimary }
             val albumOk = listed.isBlank() || wantAlbum.isNullOrBlank() || listed == wantAlbum
             titleOk && artistOk && albumOk
         } ?: return null
@@ -78,14 +79,13 @@ object CommunityCanvas {
         val index = manifest().ifEmpty { return null }
 
         val wantAlbum = album.normalizeForMatch()
-        val wantArtist = artist.normalizeForMatch()
+        val wantPrimary = splitArtists(artist).firstOrNull() ?: return null
         if (wantAlbum.isBlank()) return null
 
         val hit = index.firstOrNull { entry ->
             val listed = entry.album.normalizeForMatch()
-            val credited = entry.artist.normalizeForMatch()
-            listed == wantAlbum && credited.isNotBlank() &&
-                (wantArtist.contains(credited) || credited.contains(wantArtist))
+            val creditedArtists = splitArtists(entry.artist)
+            listed == wantAlbum && creditedArtists.any { it == wantPrimary }
         } ?: return null
 
         Log.d(TAG, "manifest hit for album '${hit.album}' by '${hit.artist}'")

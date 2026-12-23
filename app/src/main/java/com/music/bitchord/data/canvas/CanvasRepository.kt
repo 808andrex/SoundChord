@@ -65,6 +65,11 @@ object CanvasRepository {
     // answered from the cache instead of fetched again.
     private val lock = Mutex()
 
+    /** Drops all cached Canvas lookups (e.g. when provider order or toggles change). */
+    fun clearCache() {
+        synchronized(cache) { cache.clear() }
+    }
+
     /**
      * The canvas for [song], or null when there isn't one. Never throws.
      *

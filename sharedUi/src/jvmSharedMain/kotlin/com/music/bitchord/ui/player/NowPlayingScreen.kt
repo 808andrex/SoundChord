@@ -372,9 +372,18 @@ private fun LegacyMeshBackdrop(
     trackKey: String,
     modifier: Modifier,
 ) {
+    val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
+    val mixFadeMs by PlayerSettings.mixFadeMs.collectAsStateWithLifecycle()
+    val skipCrossfadeMs by PlayerSettings.skipCrossfadeMs.collectAsStateWithLifecycle()
+    val colorFadeMillis = if (mixing && skipCrossfadeMs <= 0L && mixFadeMs > 0L) {
+        (mixFadeMs * 0.88).toInt().coerceIn(1_400, 60_000)
+    } else {
+        1_400
+    }
     MeshGradientBackground(
         palette = rememberArtworkColors(imageUrl, canvasFrame()),
         trackKey = trackKey,
+        colorFadeMillis = colorFadeMillis,
         modifier = modifier,
     )
 }
@@ -1584,8 +1593,9 @@ fun NowPlayingScreen(
     // never fires again. Keyed on the cover there is nothing to reset: the
     // bitmap really is still loaded, so the state stays true.
     var heldIncomingArtworkId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(crossfading, mixIncomingArtId, song.videoId) {
-        if (crossfading) {
+    val mixTransitionActive = mixing || crossfading
+    LaunchedEffect(mixTransitionActive, mixIncomingArtId, song.videoId) {
+        if (mixTransitionActive) {
             mixIncomingArtId?.let { incomingId ->
                 heldIncomingArtworkId = incomingId
             }
@@ -1612,7 +1622,8 @@ fun NowPlayingScreen(
     val keepHandedOffArtwork = heldIncomingArtworkId != null &&
         mixIncomingArtId == heldIncomingArtworkId
     val incomingArtForCurrentTransition = mixIncomingArt?.takeIf {
-        crossfading || keepHandedOffArtwork || (mixIncomingArtId != null && mixIncomingArtId == song.videoId)
+        (mixTransitionActive || keepHandedOffArtwork) &&
+            (mixIncomingArtId == null || mixIncomingArtId != song.videoId)
     }
     val art = rememberPlayerArtwork(incomingArtForCurrentTransition ?: remoteArt)
     PrefetchNeighbourArtwork(queue, queueIndex)
@@ -2263,7 +2274,9 @@ fun NowPlayingScreen(
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             MelodicNowPlayingScreen(
                 song = song,
-                artworkUrl = remoteArt,
+                artworkUrl = art.url,
+                art = art,
+                dissolve = dissolve,
                 artistName = radioTrackTitle ?: song.artist,
                 radioTrackTitle = radioTrackTitle,
                 originText = if (hideSongStatus) null else playbackOriginText(song, playedBy),

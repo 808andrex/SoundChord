@@ -621,6 +621,7 @@ object AppSettings {
     val coverSlideAnimation = MutableStateFlow(false)
     val coverFluidAnimation = MutableStateFlow(false)
     val coverMixOnlyEffects = MutableStateFlow(false)
+    val coverTransitionDurationMs = MutableStateFlow(1200)
 
     /**
      * Whether the welcome pages (party name, then YouTube sign-in) have been
@@ -843,6 +844,9 @@ object AppSettings {
 
     /** Enabled providers for animated cover art / Canvas lookup. */
     val enabledCanvasProviders = MutableStateFlow(CanvasProvider.entries.toSet())
+
+    /** Bumped whenever Canvas provider order or toggles change so active players re-query. */
+    val canvasProvidersVersion = MutableStateFlow(0)
 
     /** Forces ExoPlayer to select the highest supported resolution/bitrate for Canvas clips. */
     val sharperAnimatedCovers = MutableStateFlow(false)
@@ -1515,6 +1519,7 @@ object AppSettings {
         coverSlideAnimation.value = prefs.getBoolean(KEY_COVER_SLIDE_ANIMATION, false)
         coverFluidAnimation.value = prefs.getBoolean(KEY_COVER_FLUID_ANIMATION, false)
         coverMixOnlyEffects.value = prefs.getBoolean(KEY_COVER_MIX_ONLY_EFFECTS, false)
+        coverTransitionDurationMs.value = prefs.getInt(KEY_COVER_TRANSITION_DURATION_MS, 1200).coerceIn(500, 3000)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         onboardingArtists.value = runCatching {
             val array = JSONArray(prefs.getString(KEY_ONBOARDING_ARTISTS, "[]"))
@@ -2277,6 +2282,12 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_COVER_MIX_ONLY_EFFECTS, value).apply()
     }
 
+    fun setCoverTransitionDurationMs(value: Int) {
+        val clamped = value.coerceIn(500, 3000)
+        coverTransitionDurationMs.value = clamped
+        prefs.edit().putInt(KEY_COVER_TRANSITION_DURATION_MS, clamped).apply()
+    }
+
     fun setOnboardingComplete() {
         onboardingComplete.value = true
         prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, true).apply()
@@ -2744,6 +2755,8 @@ object AppSettings {
             prefs.edit().putString(KEY_ENABLED_CANVAS_PROVIDERS, updatedEnabled.joinToString(",") { it.name }).apply()
         }
         updateEffectiveSpotifyCanvasSettings()
+        com.music.bitchord.data.canvas.CanvasRepository.clearCache()
+        canvasProvidersVersion.value++
         prefs.edit().putBoolean(KEY_DISABLE_SPOTIFY_CANVAS, value).apply()
     }
 
@@ -2762,6 +2775,8 @@ object AppSettings {
             currentOrder.filter { it != CanvasProvider.SPOTIFY } + CanvasProvider.SPOTIFY
         }
         canvasProviderOrder.value = updatedOrder
+        com.music.bitchord.data.canvas.CanvasRepository.clearCache()
+        canvasProvidersVersion.value++
         prefs.edit().putString(KEY_CANVAS_PROVIDER_ORDER, updatedOrder.joinToString(",") { it.name }).apply()
         updateEffectiveSpotifyCanvasSettings()
         prefs.edit().putBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, value).apply()
@@ -2773,6 +2788,8 @@ object AppSettings {
         val spotifyFirst = normalized.firstOrNull() == CanvasProvider.SPOTIFY
         prioritizeSpotifyCanvas.value = spotifyFirst
         updateEffectiveSpotifyCanvasSettings()
+        com.music.bitchord.data.canvas.CanvasRepository.clearCache()
+        canvasProvidersVersion.value++
         prefs.edit()
             .putString(KEY_CANVAS_PROVIDER_ORDER, normalized.joinToString(",") { it.name })
             .putBoolean(KEY_PRIORITIZE_SPOTIFY_CANVAS, spotifyFirst)
@@ -2784,6 +2801,8 @@ object AppSettings {
         val spotifyDisabled = CanvasProvider.SPOTIFY !in value
         disableSpotifyCanvas.value = spotifyDisabled
         updateEffectiveSpotifyCanvasSettings()
+        com.music.bitchord.data.canvas.CanvasRepository.clearCache()
+        canvasProvidersVersion.value++
         prefs.edit()
             .putString(KEY_ENABLED_CANVAS_PROVIDERS, value.joinToString(",") { it.name })
             .putBoolean(KEY_DISABLE_SPOTIFY_CANVAS, spotifyDisabled)
@@ -3606,6 +3625,7 @@ object AppSettings {
     private const val KEY_COVER_SLIDE_ANIMATION = "cover_slide_animation"
     private const val KEY_COVER_FLUID_ANIMATION = "cover_fluid_animation"
     private const val KEY_COVER_MIX_ONLY_EFFECTS = "cover_mix_only_effects"
+    private const val KEY_COVER_TRANSITION_DURATION_MS = "cover_transition_duration_ms"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
     private const val KEY_ONBOARDING_ARTISTS = "onboarding_artists"
     private const val KEY_DIWALI_GREETING_SHOWN = "diwali_greeting_2026_shown"

@@ -7169,8 +7169,23 @@ class PlaybackService : MediaLibraryService() {
 
                 override fun learnedStartLatencyMs(): Double? = crossmixStartLatencyMs
 
-                override fun onMixingChanged(mixing: Boolean, beatMs: Float) {
+                override fun onMixingChanged(
+                    mixing: Boolean,
+                    beatMs: Float,
+                    incomingItem: MediaItem?,
+                    fadeDurationMs: Long,
+                ) {
                     AppSettings.smartMixInProgress.value = mixing
+                    AppSettings.crossfadeRunning.value = mixing
+                    if (mixing) {
+                        if (fadeDurationMs > 0L) AppSettings.mixFadeMs.value = fadeDurationMs
+                        AppSettings.mixIncomingArtworkUrl.value = incomingItem?.mediaMetadata?.artworkUri?.toString()
+                        AppSettings.mixIncomingArtworkMediaId.value = incomingItem?.mediaId
+                        AppSettings.mixIncomingArtworkDirection.value = 1f
+                    } else {
+                        AppSettings.mixIncomingArtworkUrl.value = null
+                        AppSettings.mixIncomingArtworkMediaId.value = null
+                    }
                     AppSettings.smartMixBlend.value = if (mixing) {
                         MixBlend(
                             beatMs = beatMs.coerceIn(250f, 1500f),

@@ -52,7 +52,12 @@ class CrossmixDirector(
         suspend fun lyrics(item: MediaItem): String? = null
         /** Listener's own speed and pitch to return to after the mix. */
         fun baseParameters(): PlaybackParameters
-        fun onMixingChanged(mixing: Boolean, beatMs: Float = 500f) {}
+        fun onMixingChanged(
+            mixing: Boolean,
+            beatMs: Float = 500f,
+            incomingItem: MediaItem? = null,
+            fadeDurationMs: Long = 0L,
+        ) {}
         fun onStatus(status: String) {}
         /** Album identifier/title for detecting continuous gapless albums. */
         fun albumOf(index: Int): String?
@@ -425,7 +430,12 @@ class CrossmixDirector(
 
         host.promote(incoming, outgoing)
         incoming.play()
-        host.onMixingChanged(true, plan.outBeatMs.toFloat().coerceIn(250f, 1500f))
+        host.onMixingChanged(
+            mixing = true,
+            beatMs = plan.outBeatMs.toFloat().coerceIn(250f, 1500f),
+            incomingItem = incoming.currentMediaItem,
+            fadeDurationMs = (plan.outReleaseMs - outgoing.currentPosition).coerceAtLeast(0L),
+        )
         report("Mixing · ${plan.displayLabel}")
         session.lastSetSpeed = incoming.playbackParameters.speed
 

@@ -149,24 +149,33 @@ object SpotifyCanvas {
             return null
         }
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
-        val firstItem = root?.get("data")?.jsonObject
+        val items = root?.get("data")?.jsonObject
             ?.get("searchV2")?.jsonObject
             ?.get("tracksV2")?.jsonObject
             ?.get("items")?.jsonArray
-            ?.firstOrNull()
-            ?.jsonObject?.get("item")?.jsonObject
-            ?.get("data")?.jsonObject
-        if (firstItem == null) {
+        if (items.isNullOrEmpty()) {
             Log.w(TAG, "pathfinder response had no hit (http $code): ${body.take(200)}")
             return null
         }
-        val uri = firstItem["uri"]?.jsonPrimitive?.contentOrNull
-            ?: firstItem["id"]?.jsonPrimitive?.contentOrNull?.let { "spotify:track:$it" }
-        if (uri == null) {
-            Log.w(TAG, "pathfinder hit had neither uri nor id")
-            return null
+
+        for (entry in items) {
+            val data = entry.jsonObject["item"]?.jsonObject?.get("data")?.jsonObject ?: continue
+            val uri = data["uri"]?.jsonPrimitive?.contentOrNull
+                ?: data["id"]?.jsonPrimitive?.contentOrNull?.let { "spotify:track:$it" }
+                ?: continue
+            val trackTitle = data["name"]?.jsonPrimitive?.contentOrNull
+            val trackArtists = data["artists"]?.jsonObject?.get("items")?.jsonArray
+                ?.mapNotNull { it.jsonObject["profile"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull }
+                .orEmpty()
+            val albumName = data["albumOfTrack"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull
+            if (trackTitle != null && trackArtists.isNotEmpty()) {
+                if (!isMatch(trackTitle, trackArtists, title, artist)) continue
+                return TrackHit(uri, trackTitle, trackArtists.joinToString(", "), albumName ?: album)
+            }
+            return TrackHit(uri, title, artist, album)
         }
-        return TrackHit(uri, title, artist, album)
+        Log.w(TAG, "pathfinder had no matching track for '$title' by '$artist'")
+        return null
     }
 
     private fun searchViaRest(title: String, artist: String, album: String?, token: String): TrackHit? {
@@ -278,11 +287,12 @@ object SpotifyCanvas {
     }
 
     private fun isMatch(gotName: String, gotArtists: List<String>, wantName: String, wantArtist: String): Boolean {
-        if (gotName.normalizeForMatch() != wantName.normalizeForMatch()) return false
+        if (gotName.cleanCanvasTitle().normalizeForMatch() != wantName.cleanCanvasTitle().normalizeForMatch()) return false
         val wanted = splitArtists(wantArtist)
         val credited = gotArtists.map { it.normalizeForMatch() }.filter { it.isNotBlank() }
         if (wanted.isEmpty() || credited.isEmpty()) return false
-        return wanted.all { want -> credited.any { it == want } }
+        val primary = wanted.first()
+        return credited.any { it == primary }
     }
 
     // ---- Pathfinder: the `canvas` GraphQL query ------------------------

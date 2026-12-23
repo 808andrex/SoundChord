@@ -788,6 +788,7 @@
     <string name="fluid_cover_effect_subtitle">The cover melts and morphs organically into the new song</string>
     <string name="animate_only_during_mix">Animate only during mix</string>
     <string name="animate_only_during_mix_subtitle">Cover animation plays only at the end of a song, during Automix or crossfade</string>
+    <string name="cover_transition_duration">Transition duration</string>
     <string name="play_animated_cover_over_cellular">Play animated cover over cellular</string>
     <string name="play_animated_cover_over_cellular_subtitle">Allow animated cover art videos to stream over mobile data</string>
     <string name="spotify_canvas_section">SPOTIFY CANVAS</string>

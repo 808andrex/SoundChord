@@ -74,6 +74,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val audioQualityWifi get() = AppSettings.audioQualityWifi
         override val canvasOverCellular get() = AppSettings.canvasOverCellular
         override val disableSpotifyCanvas get() = AppSettings.disableSpotifyCanvas
+        override val canvasProvidersVersion get() = AppSettings.canvasProvidersVersion
         override val fullBleedArtwork get() = AppSettings.fullBleedArtwork
         override val showTotalDuration get() = AppSettings.showTotalDuration
         override val showPlayerShuffleRepeatButtons get() = AppSettings.showPlayerShuffleRepeatButtons
@@ -99,6 +100,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val coverSlideAnimation get() = AppSettings.coverSlideAnimation
         override val coverFluidAnimation get() = AppSettings.coverFluidAnimation
         override val coverMixOnlyEffects get() = AppSettings.coverMixOnlyEffects
+        override val coverTransitionDurationMs get() = AppSettings.coverTransitionDurationMs
         override val reduceDynamicBlur get() = AppSettings.reduceDynamicBlur
         override val disableBlendEffects get() = AppSettings.disableBlendEffects
         override val showNerdStats get() = AppSettings.showNerdStats

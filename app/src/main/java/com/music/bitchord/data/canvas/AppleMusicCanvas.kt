@@ -230,7 +230,7 @@ object AppleMusicCanvas {
             hitTitle.contains(wantTitle) || wantTitle.contains(hitTitle) -> 7
             // Same artist, different song. Apple returns these freely and
             // they are exactly the mismatch that has to be kept out.
-            else -> -10
+            else -> return null
         }
 
         if (!album.isNullOrBlank() && hitAlbum.isNotBlank()) {

@@ -4320,13 +4320,18 @@ internal fun SliderRow(
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
     subtitle: String? = null,
+    enabled: Boolean = true,
 ) {
     val colors = SliderDefaults.colors(
         thumbColor = MaterialTheme.colorScheme.primary,
         activeTrackColor = MaterialTheme.colorScheme.primary,
         inactiveTrackColor = MaterialTheme.colorScheme.outline,
     )
-    Column(Modifier.padding(start = ROW_INSET, end = ROW_INSET, top = 12.dp, bottom = 4.dp)) {
+    Column(
+        Modifier
+            .padding(start = ROW_INSET, end = ROW_INSET, top = 12.dp, bottom = 4.dp)
+            .alpha(if (enabled) 1f else 0.45f),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = icon,
@@ -4362,6 +4367,7 @@ internal fun SliderRow(
                 onValueChange = onSliderValue,
                 valueRange = valueRange,
                 steps = steps,
+                enabled = enabled,
                 activeColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = ICON_SIZE + ICON_GAP),
             )
@@ -4371,6 +4377,7 @@ internal fun SliderRow(
                 onValueChange = onSliderValue,
                 valueRange = valueRange,
                 steps = steps,
+                enabled = enabled,
                 colors = colors,
                 // Bare track: the step ticks and the end-stop dot are noise when the
                 // value is already spelled out on the line above.
@@ -4662,6 +4669,7 @@ fun SettingsChoicePage(
                 val slide by AppSettings.coverSlideAnimation.collectAsStateWithLifecycle()
                 val fluid by AppSettings.coverFluidAnimation.collectAsStateWithLifecycle()
                 val mixOnly by AppSettings.coverMixOnlyEffects.collectAsStateWithLifecycle()
+                val durationMs by AppSettings.coverTransitionDurationMs.collectAsStateWithLifecycle()
                 SettingsGroup(header = stringResource(R.string.cover_transition_section), topSpacing = 0.dp) {
                     CoverAnimationToggle(
                         icon = SfIcons.Animation,
@@ -4701,6 +4709,20 @@ fun SettingsChoicePage(
                             AppSettings.markFeatureSeen(AppSettings.FEATURE_COVER_ANIM_AUTOMIX)
                             AppSettings.setCoverMixOnlyEffects(it)
                         },
+                    )
+                    RowDivider()
+                    SliderRow(
+                        icon = SfIcons.Animation,
+                        title = stringResource(R.string.cover_transition_duration),
+                        value = String.format(java.util.Locale.US, "%.1f s", durationMs / 1000f),
+                        sliderValue = durationMs.toFloat(),
+                        onSliderValue = { raw ->
+                            val snapped = (kotlin.math.round(raw / 500f) * 500f).toInt().coerceIn(500, 3000)
+                            AppSettings.setCoverTransitionDurationMs(snapped)
+                        },
+                        valueRange = 500f..3000f,
+                        steps = 4,
+                        enabled = slide,
                     )
                 }
             }
