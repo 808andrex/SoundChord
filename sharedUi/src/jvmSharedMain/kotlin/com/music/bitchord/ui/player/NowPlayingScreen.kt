@@ -1135,6 +1135,69 @@ fun NowPlayingScreen(
     val pastRestartPoint by remember(position) {
         derivedStateOf { position.positionMs > BACK_RESTARTS_AFTER_MS }
     }
+    var pendingSkipTargetId by remember { mutableStateOf<String?>(null) }
+    var pendingSkipSong by remember { mutableStateOf<Song?>(null) }
+    var skippedFromId by remember { mutableStateOf<String?>(null) }
+    var confirmedTargetReached by remember { mutableStateOf(false) }
+    var skipLockVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(song.videoId, pendingSkipTargetId) {
+        val targetId = pendingSkipTargetId ?: return@LaunchedEffect
+        if (song.videoId == targetId) {
+            confirmedTargetReached = true
+        } else if (confirmedTargetReached && song.videoId != skippedFromId) {
+            // An unrelated track was started manually (e.g. from queue/search)
+            pendingSkipTargetId = null
+            pendingSkipSong = null
+            skippedFromId = null
+            confirmedTargetReached = false
+        }
+    }
+    LaunchedEffect(skipLockVersion) {
+        if (skipLockVersion == 0 || pendingSkipTargetId == null) return@LaunchedEffect
+        val version = skipLockVersion
+        delay(5_000L)
+        if (skipLockVersion == version) {
+            pendingSkipTargetId = null
+            pendingSkipSong = null
+            skippedFromId = null
+            confirmedTargetReached = false
+        }
+    }
+    val displayedSong = if (pendingSkipTargetId != null && song.videoId != pendingSkipTargetId) {
+        pendingSkipSong ?: song
+    } else {
+        song
+    }
+    val handleNext: () -> Unit = {
+        val baseIdx = pendingSkipTargetId?.let { id ->
+            queue.indexOfFirst { it.videoId == id }.takeIf { it >= 0 }
+        } ?: queueIndex
+        val nextSong = queue.getOrNull(baseIdx + 1)
+        if (nextSong != null) {
+            if (pendingSkipTargetId == null) skippedFromId = song.videoId
+            pendingSkipTargetId = nextSong.videoId
+            pendingSkipSong = nextSong
+            confirmedTargetReached = false
+            skipLockVersion++
+        }
+        onNext()
+    }
+    val handlePrevious: () -> Unit = {
+        if (!pastRestartPoint) {
+            val baseIdx = pendingSkipTargetId?.let { id ->
+                queue.indexOfFirst { it.videoId == id }.takeIf { it >= 0 }
+            } ?: queueIndex
+            val prevSong = queue.getOrNull(baseIdx - 1)
+            if (prevSong != null) {
+                if (pendingSkipTargetId == null) skippedFromId = song.videoId
+                pendingSkipTargetId = prevSong.videoId
+                pendingSkipSong = prevSong
+                confirmedTargetReached = false
+                skipLockVersion++
+            }
+        }
+        onPrevious()
+    }
     // The queue lives inside the player, Apple-style, rather than in a sheet.
     // Read once when this expanded-player instance is created. Every change is
     // written below, so reopening the player (and a process restart) returns to
@@ -1631,7 +1694,27 @@ fun NowPlayingScreen(
         (mixTransitionActive || keepHandedOffArtwork) &&
             (mixIncomingArtId == null || mixIncomingArtId != song.videoId)
     }
-    val art = rememberPlayerArtwork(incomingArtForCurrentTransition ?: remoteArt)
+    val rawArtUrl = incomingArtForCurrentTransition ?: remoteArt
+    val rawArtMediaId = if (incomingArtForCurrentTransition != null) {
+        mixIncomingArtId ?: song.videoId
+    } else {
+        song.videoId
+    }
+    var settledArtUrl by remember { mutableStateOf(rawArtUrl) }
+    var settledArtMediaId by remember { mutableStateOf(rawArtMediaId) }
+    LaunchedEffect(rawArtMediaId, rawArtUrl, mixTransitionActive, incomingArtForCurrentTransition != null) {
+        if (mixTransitionActive && incomingArtForCurrentTransition != null) {
+            settledArtUrl = rawArtUrl
+            settledArtMediaId = rawArtMediaId
+            return@LaunchedEffect
+        }
+        if (settledArtMediaId != rawArtMediaId) {
+            delay(380L)
+        }
+        settledArtUrl = rawArtUrl
+        settledArtMediaId = rawArtMediaId
+    }
+    val art = rememberPlayerArtwork(settledArtUrl, mediaId = settledArtMediaId)
     PrefetchNeighbourArtwork(queue, queueIndex)
     val dissolve = rememberArtworkDissolve(
         art = art,
@@ -1849,11 +1932,11 @@ fun NowPlayingScreen(
                     controlsLocked -> if (crossed) onBlockedControl()
                     total <= -swipeThreshold -> {
                         haptics.play(Haptic.SkipNext)
-                        onNext()
+                        handleNext()
                     }
                     total >= swipeThreshold -> {
                         haptics.play(Haptic.SkipPrevious)
-                        onPrevious()
+                        handlePrevious()
                     }
                 }
                 setSwipeOffset(0f)
@@ -2279,13 +2362,13 @@ fun NowPlayingScreen(
             val versionAligning by PlayerSettings.versionAlignmentInProgress.collectAsStateWithLifecycle()
             val transitionWindow by PlayerSettings.smartTransitionWindow.collectAsStateWithLifecycle()
             MelodicNowPlayingScreen(
-                song = song,
+                song = displayedSong,
                 artworkUrl = art.url,
                 art = art,
                 dissolve = dissolve,
-                artistName = radioTrackTitle ?: song.artist,
+                artistName = radioTrackTitle ?: displayedSong.artist,
                 radioTrackTitle = radioTrackTitle,
-                originText = if (hideSongStatus) null else playbackOriginText(song, playedBy),
+                originText = if (hideSongStatus) null else playbackOriginText(displayedSong, playedBy),
                 likeStatus = likeStatus,
                 downloaded = downloaded,
                 isPlaying = isPlaying,
@@ -2377,9 +2460,9 @@ fun NowPlayingScreen(
                 onOpenMenu = onOpenMenu,
                 onToggleShuffle = onToggleShuffle,
                 onCycleRepeat = onCycleRepeat,
-                onPrevious = onPrevious,
+                onPrevious = handlePrevious,
                 onPlayPause = onPlayPause,
-                onNext = onNext,
+                onNext = handleNext,
                 onBlockedControl = onBlockedControl,
                 onOpenLyrics = toggleLyrics,
                 onOpenOutput = openAudioOutput,
@@ -2656,9 +2739,9 @@ fun NowPlayingScreen(
                                     previousEnabled = !controlsLocked &&
                                         (hasPrevious || pastRestartPoint),
                                     nextEnabled = !controlsLocked && hasNext,
-                                    onPrevious = onPrevious,
+                                    onPrevious = handlePrevious,
                                     onPlayPause = onPlayPause,
-                                    onNext = onNext,
+                                    onNext = handleNext,
                                     compact = compact,
                                     radioPlaying = radioPlaying,
                                     showShuffleRepeat = showPlayerShuffleRepeatButtons,
@@ -2814,8 +2897,8 @@ fun NowPlayingScreen(
                     repeatMode = repeatMode,
                     controlsLocked = controlsLocked,
                     onPlayPause = onPlayPause,
-                    onNext = onNext,
-                    onPrevious = onPrevious,
+                    onNext = handleNext,
+                    onPrevious = handlePrevious,
                     onToggleShuffle = onToggleShuffle,
                     onCycleRepeat = onCycleRepeat,
                     onBlockedControl = onBlockedControl,
@@ -4437,7 +4520,7 @@ fun NowPlayingScreen(
                                 // snapping while the rest of the switch moves around
                                 // it.
                                 TrackTextSwitch(
-                                    song = song,
+                                    song = displayedSong,
                                     modifier = Modifier.fillMaxWidth().additiveChrome(LocalPlayerChrome.current),
                                 ) { currentSong ->
                                     val scrolling = scrolls()
@@ -4903,9 +4986,9 @@ fun NowPlayingScreen(
                             previousEnabled = !controlsLocked &&
                                 (hasPrevious || pastRestartPoint),
                             nextEnabled = !controlsLocked && hasNext,
-                            onPrevious = onPrevious,
+                            onPrevious = handlePrevious,
                             onPlayPause = onPlayPause,
-                            onNext = onNext,
+                            onNext = handleNext,
                             radioPlaying = radioPlaying,
                             showShuffleRepeat = showPlayerShuffleRepeatButtons,
                             shuffleEnabled = shuffleEnabled,

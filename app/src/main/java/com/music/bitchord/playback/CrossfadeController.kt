@@ -528,6 +528,9 @@ class CrossfadeController(
     private var manualDirection = 1f
     private var manualQueueReplacement = false
     private var manualFallback: (() -> Unit)? = null
+    private var outStartVolume = 1f
+    private var skipDebounceJob: Job? = null
+    private var pendingSkipTarget: Int? = null
 
     /** True while an explicit queue replacement is being faded in on standby. */
     val manualQueueSelectionInFlight: Boolean
@@ -855,6 +858,9 @@ class CrossfadeController(
      * player this class has finished with.
      */
     fun onSkipRequested() {
+        skipDebounceJob?.cancel()
+        skipDebounceJob = null
+        pendingSkipTarget = null
         if (manualFade && phase == Phase.ARMING) {
             abandonManual()
             return
@@ -873,45 +879,109 @@ class CrossfadeController(
         AppSettings.crossfadeOnSkip.value || AppSettings.transportFadeSkipBlend.value
 
     fun trySkipWithCrossfade(forward: Boolean): Boolean {
-        if (phase != Phase.IDLE) {
+        if (!isSkipBlendEnabled()) {
             onSkipRequested()
             return false
         }
-        if (!isSkipBlendEnabled()) return false
-        if (versionSwapActive() || ListenTogether.state.value.inParty) return false
-        if (BitPerfectOutput.status.value.active) return false
+        if (versionSwapActive() || ListenTogether.state.value.inParty) {
+            onSkipRequested()
+            return false
+        }
+        if (BitPerfectOutput.status.value.active) {
+            onSkipRequested()
+            return false
+        }
+        val previousPending = pendingSkipTarget
+        val inFlightTarget = if (phase != Phase.IDLE && !handedOff) {
+            incoming?.currentMediaItemIndex?.takeIf { it != C.INDEX_UNSET }
+        } else {
+            null
+        }
+        skipDebounceJob?.cancel()
+        skipDebounceJob = null
+        if (phase != Phase.IDLE) {
+            val currentVol = active().volume.coerceIn(0.20f, 1f)
+            if (manualFade && phase == Phase.ARMING) {
+                abandonManual()
+            } else {
+                bail()
+            }
+            active().volume = currentVol
+            outStartVolume = currentVol
+        }
         val out = active()
-        if (!out.isPlaying) return false
-        val target = if (forward) {
+        if (!out.isPlaying) {
+            outStartVolume = 1f
+            out.volume = 1f
+            pendingSkipTarget = null
+            return false
+        }
+        val baseIndex = previousPending ?: inFlightTarget
+        val target = if (baseIndex != null) {
+            val candidate = baseIndex + if (forward) 1 else -1
+            if (candidate in 0 until out.mediaItemCount) candidate else C.INDEX_UNSET
+        } else if (forward) {
             out.nextMediaItemIndex
         } else {
-            if (out.currentPosition > out.maxSeekToPreviousPosition) return false
+            if (out.currentPosition > out.maxSeekToPreviousPosition) {
+                outStartVolume = 1f
+                out.volume = 1f
+                pendingSkipTarget = null
+                return false
+            }
             out.previousMediaItemIndex
         }
-        if (target == C.INDEX_UNSET) return false
+        if (target == C.INDEX_UNSET) {
+            outStartVolume = 1f
+            out.volume = 1f
+            pendingSkipTarget = null
+            return false
+        }
         if (AppSettings.albumGaplessPlayback.value || AppSettings.keepGaplessAlbums.value) {
             val currentItem = out.currentMediaItem
             val targetItem = out.getMediaItemAt(target)
             if (currentItem != null && isAlbumGaplessTransition(currentItem.toSong(), targetItem.toSong())) {
+                outStartVolume = 1f
+                out.volume = 1f
+                pendingSkipTarget = null
                 return false
             }
         }
-        val duration = out.duration
-        val remaining = duration.takeIf { it != C.TIME_UNSET && it > 0L }?.minus(out.currentPosition)
-        val fade = skipFadeMs().let { configured ->
-            if (remaining != null && duration != C.TIME_UNSET && duration > 0L) {
-                minOf(configured, remaining, duration / 3)
-            } else {
-                configured
+        pendingSkipTarget = target
+        skipDebounceJob = scope.launch {
+            delay(SKIP_DEBOUNCE_MS)
+            val settledTarget = pendingSkipTarget ?: return@launch
+            pendingSkipTarget = null
+            val player = active()
+            if (!player.isPlaying) {
+                outStartVolume = 1f
+                player.volume = 1f
+                return@launch
             }
+            val duration = player.duration
+            val remaining = duration.takeIf { it != C.TIME_UNSET && it > 0L }?.minus(player.currentPosition)
+            val fade = skipFadeMs().let { configured ->
+                if (remaining != null && duration != C.TIME_UNSET && duration > 0L) {
+                    minOf(configured, remaining, duration / 3)
+                } else {
+                    configured
+                }
+            }
+            if (fade < SKIP_FADE_MIN_MS ||
+                !begin(fade = fade, endMs = player.currentPosition + fade, smart = false, targetIndex = settledTarget)
+            ) {
+                outStartVolume = 1f
+                player.volume = 1f
+                player.seekTo(settledTarget, 0L)
+                player.play()
+                return@launch
+            }
+            manualFade = true
+            manualForward = forward
+            manualDirection = if (forward) 1f else -1f
+            armDeadline = SystemClock.elapsedRealtime() + SKIP_ARM_TIMEOUT_MS
+            AppSettings.skipCrossfadeMs.value = fade
         }
-        if (fade < SKIP_FADE_MIN_MS) return false
-        if (!begin(fade = fade, endMs = out.currentPosition + fade, smart = false, targetIndex = target)) return false
-        manualFade = true
-        manualForward = forward
-        manualDirection = if (forward) 1f else -1f
-        armDeadline = SystemClock.elapsedRealtime() + SKIP_ARM_TIMEOUT_MS
-        AppSettings.skipCrossfadeMs.value = fade
         return true
     }
 
@@ -2129,7 +2199,7 @@ class CrossfadeController(
         val rise = mixRise(progress)
         val fall = mixFall(progress)
         player.volume = rise
-        out.volume = if (ranOn(out)) 0f else fall
+        out.volume = if (ranOn(out)) 0f else (fall * outStartVolume).coerceIn(0f, 1f)
         onBlendHeadroom(
             headroomFor(mixRise(outgoingAt), outgoingLevel(elapsed / wallSpan + tracks.outgoingLeadMs() / span.toFloat(), wallSpan)),
         )
@@ -3329,6 +3399,7 @@ class CrossfadeController(
         onBlendHeadroom(1f)
         render = Render()
         nudgeUntil = 0L
+        outStartVolume = 1f
 
         if (handedOff) {
             // The roles have already traded: the incoming player is the session
@@ -4196,6 +4267,7 @@ class CrossfadeController(
         const val SKIP_FADE_MAX_MS = 5_000L
         const val SKIP_FADE_MIN_MS = 400L
         const val SKIP_ARM_TIMEOUT_MS = 1_800L
+        const val SKIP_DEBOUNCE_MS = 260L
         /** How much of each track either side of the overlap the mix popup shows, as a fraction of the overlap. */
         const val MIX_VIEW_CONTEXT = 0.24
 

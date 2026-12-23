@@ -118,7 +118,11 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
  * Everything here is keyed on the cover's [url] — see [rememberPlayerArtwork].
  */
 @Stable
-internal class PlayerArtwork(val url: String?, private val context: PlatformContext) {
+internal class PlayerArtwork(
+    val url: String?,
+    private val context: PlatformContext,
+    val mediaId: String? = null,
+) {
     /**
      * Whether the cover is on screen. Keyed on the artwork rather than on the
      * track, because that is what it actually describes and because only Coil
@@ -194,10 +198,10 @@ internal class PlayerArtwork(val url: String?, private val context: PlatformCont
 }
 
 @Composable
-internal fun rememberPlayerArtwork(remoteArt: String?): PlayerArtwork {
+internal fun rememberPlayerArtwork(remoteArt: String?, mediaId: String? = null): PlayerArtwork {
     val context = LocalPlatformContext.current
     val artUrl = remoteArt?.artworkAt(ART_PX)
-    val art = remember(artUrl) { PlayerArtwork(artUrl, context) }
+    val art = remember(artUrl, mediaId) { PlayerArtwork(artUrl, context, mediaId) }
     LaunchedEffect(artUrl, art.failed) {
         // A track with no artwork at all fails immediately and would fail
         // identically three more times: there is no request to make, so there is
@@ -261,7 +265,11 @@ internal class ArtworkDissolve(first: PlayerArtwork) {
         seed = (((next.url?.hashCode() ?: 0) and Int.MAX_VALUE) % 1000) / 100f
         direction = if (queueIndex >= 0 && lastQueueIndex >= 0 && queueIndex < lastQueueIndex) -1f else 1f
         val inFlight = outgoing
-        val visible = if (inFlight != null && progress < RETARGET_KEEP_PROGRESS) inFlight else old
+        val visible = when {
+            inFlight != null && old.loaded -> old
+            inFlight != null && progress < RETARGET_KEEP_PROGRESS -> inFlight
+            else -> old
+        }
         val onScreen = if (cutHold) held else old
         if (enabled && next.url != null && visible.url != null) {
             held = visible
@@ -325,10 +333,12 @@ internal fun rememberArtworkDissolve(
     SideEffect { dissolve.lastQueueIndex = queueIndex }
     val mixingNow by rememberUpdatedState(mixing)
     val skipFadeNow by rememberUpdatedState(skipFadeMs)
+    val currentMediaId by rememberUpdatedState(art.mediaId)
     LaunchedEffect(dissolve, art) {
         if (dissolve.outgoing == null) {
             if (dissolve.cutHold) {
                 withTimeoutOrNull(ART_DISSOLVE_WAIT_MS) { snapshotFlow { art.loaded || art.failed }.first { it } }
+                if (art.mediaId != currentMediaId) return@LaunchedEffect
                 withFrameNanos { }
                 dissolve.finish()
             }
@@ -336,8 +346,10 @@ internal fun rememberArtworkDissolve(
         }
         val loadWaitMs = if (mixingNow && skipFadeNow <= 0L) MIX_ART_DISSOLVE_WAIT_MS else ART_DISSOLVE_WAIT_MS
         withTimeoutOrNull(loadWaitMs) { snapshotFlow { art.loaded }.first { it } }
+        if (art.mediaId != currentMediaId) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
+        if (art.mediaId != currentMediaId) return@LaunchedEffect
         dissolve.light = false
         val manualDurationMs = (transportFadeSeconds * 1000f).toInt().coerceIn(500, 5_000)
         val duration = when {
@@ -354,13 +366,19 @@ internal fun rememberArtworkDissolve(
                 durationMillis = duration,
                 easing = if (dissolve.fluid) FLUID_EASING else ARTWORK_FLOW_EASING,
             ),
-        ) { value, _ -> dissolve.progress = value }
-        dissolve.finish()
+        ) { value, _ ->
+            if (art.mediaId == currentMediaId) {
+                dissolve.progress = value
+            }
+        }
+        if (art.mediaId == currentMediaId) {
+            dissolve.finish()
+        }
     }
     return dissolve
 }
 
-private const val ART_DISSOLVE_WAIT_MS = 2_500L
+private const val ART_DISSOLVE_WAIT_MS = 1_200L
 private const val MIX_ART_DISSOLVE_WAIT_MS = 250L
 private const val MIX_DISSOLVE_MS = 1_800
 private const val SKIP_DISSOLVE_MS = 950

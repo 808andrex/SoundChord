@@ -9924,11 +9924,12 @@ class PlaybackService : MediaLibraryService() {
             if (locked()) return
             onAutoMixInterruptingIntent()
             if (cast.active) {
+                crossfade.onSkipRequested()
                 castPrevious()
                 return
             }
-            crossfade.onSkipRequested()
             if (crossfade.trySkipWithCrossfade(forward = false)) return
+            crossfade.onSkipRequested()
             super.seekToPrevious()
         }
 
@@ -10103,28 +10104,29 @@ class PlaybackService : MediaLibraryService() {
         override fun seekToPreviousMediaItem() {
             if (locked()) return
             onUserIntent()
-            crossfade.onSkipRequested()
             if (cast.active) {
+                crossfade.onSkipRequested()
                 castPrevious()
                 return
             }
             if (crossfade.trySkipWithCrossfade(forward = false)) return
+            crossfade.onSkipRequested()
             wrappedPlayer.seekToPrevious()
         }
 
         override fun seekToNextMediaItem() {
             if (locked()) return
             onUserIntent()
-            crossfade.onSkipRequested()
             if (crossfade.trySkipWithCrossfade(forward = true)) return
+            crossfade.onSkipRequested()
             wrappedPlayer.seekToNextMediaItem()
         }
 
         override fun seekToNext() {
             if (locked()) return
             onUserIntent()
-            crossfade.onSkipRequested()
             if (crossfade.trySkipWithCrossfade(forward = true)) return
+            crossfade.onSkipRequested()
             wrappedPlayer.seekToNext()
         }
     }
