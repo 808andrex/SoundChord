@@ -41,7 +41,7 @@
 
 #### Playback & Audio
 - **High-Fidelity Streaming & USB DAC** — Search and stream from YouTube Music with support for lossless audio formats (FLAC / Lossless / DSD), bit-perfect USB DAC output with per-device volume memory, and Bluetooth lossless codecs (LDAC, LHDC, aptX Lossless).
-- **Global Radio & Custom Stations** — Browse radio stations organized by genre and country with vibrant Apple Music-inspired gradients, automatic mirror server rotation, custom stations, *Liquid Glass* context menus, and recent playback history.
+- **Global Radio & Custom Stations** — Browse radio stations organized by genre and country with vibrant Apple Music-inspired gradients, automatic mirror server rotation, custom stations, *Liquid Glass* context menus, and smooth, conflict-free search scrolling.
 - **AutoMix & Gapless Playback** — Intelligent DJ mixes matching tempo (BPM) and harmonic key with an animated progress bar, crossfade on next/previous track, and automatic pause for albums to preserve original transitions.
 - **Music Recognition (Shazam) + History** — Real-time song identification via microphone with persistent local history, instant search, and direct playback.
 - **Listen Together Sessions & Google Drive Backups** — Real-time remote playback control across devices and optional cloud backup for your *Replay* history, saved playlists, and settings on Google Drive.
@@ -51,11 +51,11 @@
     <td width="50%" valign="top">
 
 #### Experience & Interface
-- **Hybrid Editorial Home & Apple Music Integration** — Room-cached hybrid Home screen featuring an animated Hero carousel (*Favorites Mix*, *New Music*, *Personal & Discovery Stations*), daypart editorial shelves, one-tap Apple Music playlist importing, and a live toggle to switch between Editorial and Classic layouts.
-- **Dedicated Charts & Moods Explorer** — Country-aware *Explore* tab with *Everyone's Listening To*, *Daily Top 100*, *City Charts*, and dedicated screens for live **Charts** and **Moods & Genres**.
+- **Hybrid Editorial Home & SWR-Cached Explore** — Instant, flicker-free loading backed by Room and *Stale-While-Revalidate* caching, featuring an animated Hero carousel (*Replay '26*, *Favorites Mix*, *New Music*, *Personal & Discovery Stations*), country-aware *Explore* shelves, and dedicated **Charts** and **Moods & Genres** screens.
+- **Dual Library Layouts (Apple Music & Classic)** — Live toggle in Settings to switch between SoundChord's classic Library and a clean Apple Music-style Library with categorized navigation, *Liquid Glass* quick actions (create playlist & Spotify/Apple Music import), and a chronological *Recently Added* grid.
+- **SoundChord Replay '26 & Year-in-Review** — Interactive annual summary with an animated Hero card, dedicated Replay 2026 screen (*Golden Hour*, top songs, real individual artist photos), and one-tap saving to Library & Drive with static or animated covers.
 - **"Liquid Glass" Design & iOS-Style Physics** — Translucent floating cards adaptive to Light and Dark themes, edge-to-edge full-screen album/playlist artwork, animated playlist covers, AGSL shared element transitions, and Spotify Canvas support.
-- **Home Screen Widgets & Replay Insights** — Redesigned Apple Music / iOS-style widgets and *Summary / Replay* statistics with multi-period filtering (*Weekly*, *Monthly*, *Yearly*, *All Time*).
-- **Fast Queue & Playlist Management** — Create and edit playlists with custom cover art picker, unified `+` / `✓` saving with curator preservation, multi-select and swipe gestures in the queue, and circular Shuffle/Autoplay status badge.
+- **Fast Queue & Drag-and-Drop Playlist Management** — Create, edit, and reorder songs via drag-and-drop in user playlists, filter official audio tracks when adding songs, and save playlists with unified `+` / `✓` controls.
 - **Time-Synced Lyrics & Verified OTA Updater** — Apple Music-style word-by-word lyrics (LRCLIB, BiniLyrics, Genius) and automatic GitHub Releases update checker with SHA-256 verification and bilingual release notes.
 
     </td>
@@ -72,11 +72,11 @@
 
 </div>
 
-- **Hybrid Home Screen with Apple Music Editorial Integration:** New Room-cached hybrid Home architecture combining your library and YouTube Music shelves with dynamic daypart shelves, an animated *Top Picks for You* Hero carousel, *Stations for You*, *Playlists for You*, *Essentials*, and a live **Editorial Sections** toggle in Settings to switch between the Editorial and Classic v1.3 layouts without restarting.
-- **Redesigned Explore, Live Charts & Moods/Genres Screens:** Country-aware editorial shelves (*Everyone's Listening To*, *Daily Top 100*, *City Charts*, *Updated Playlists*, *Latest Releases*) plus a new *More to Explore* menu leading to dedicated **Charts** (Top 50 Songs, City Charts, Today's Top 100, Top 30 Albums) and **Moods & Genres** screens.
-- **Apple Music Playlist Import, Animated Artwork & Unified Library Saving:** Direct search and import of Apple Music editorial playlists with accurate track matching, animated covers and related sections (*Videos*, *More by Artist*, *Featured On*, *You Might Also Like*) on album and playlist views, and quick `+` / `✓` saving with Google Drive backup.
-- **Summary / Replay Period Selector & Cleaner Defaults:** Reactive period switching (*Weekly*, *Monthly*, *Yearly*, *All Time*) in *Summary / Replay* excluding live radio and music videos from listening totals, alongside **Full-Screen Album/Playlist Cover** enabled by default for an edge-to-edge layout.
-- **Audio Stability, USB DAC & Security (*BitChord v1.10.1*):** Unified external playback controls without queue rebuilds, improved USB DAC buffer underrun recovery and per-device volume memory, Bluetooth lossless codec support, durable download recovery, offline scrobbling queue, and SHA-256 update verification.
+- **SoundChord Replay '26 (Interactive Year-in-Review):** Debuts an animated *Replay '26* Hero card on Home and Explore with daily rotation, a quick-access Home pill, remote feature-flag control, a dedicated Replay 2026 screen (*Golden Hour*, personal rankings, and *Top Songs of 2026*), and one-tap saving to Library & Google Drive with static or animated covers.
+- **Alternative Apple Music-Style Library Layout:** New live toggle in Settings to switch in real time between the Classic SoundChord Library and an Apple Music-style layout featuring a clean vertical category list, conditional rows (*Spotify*, *Cached*, *Favorite Stations*), *Liquid Glass* quick action buttons, and a chronological *Recently Added* grid.
+- **Persistent SWR Caching & Better Artwork Resolution:** Added *Stale-While-Revalidate* caching for instantaneous **Explore** loading, dynamic daily ordering in *Daily Top 100*, complete song *Mixes*, real individual artist photos in Replay's *Top Artists*, and strict official artwork/curator preservation on featured Hero playlists.
+- **Drag-and-Drop Playlist Reordering & Cleaner Track Picker:** Connected the dedicated drag-and-drop **Reorder Songs** screen for user playlists, restricted the **Add to Playlist** picker to editable user-owned lists, hid edit options on read-only playlists (*Replay '26* and *Apple Music*), and filtered out music videos in **Add Songs**.
+- **UI Responsiveness & Radio Search Scroll Fixes:** Eliminated UI freezes (*ANR*) in the new Apple Music-style Library by moving disk I/O and state assembly off the main thread, and removed the *Pull-to-Refresh* gesture conflict when scrolling through **Radio** search results.
 
 ---
 
