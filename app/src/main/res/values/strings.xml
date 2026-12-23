@@ -785,10 +785,9 @@
     <string name="cover_animation_enabled">Cover transition</string>
     <string name="cover_animation_enabled_subtitle">Visual effect when changing songs (next/previous) and during AutoMix or crossfade</string>
     <string name="fluid_cover_effect">Fluid cover effect</string>
-    <string name="fluid_cover_effect_subtitle">The cover melts and morphs organically into the new song</string>
-    <string name="animate_only_during_mix">Animate only during mix</string>
-    <string name="animate_only_during_mix_subtitle">Cover animation plays only at the end of a song, during Automix or crossfade</string>
-    <string name="cover_transition_duration">Transition duration</string>
+    <string name="fluid_cover_effect_subtitle">Applies the fluid, organic transition only during mixes (AutoMix / CrossMix).</string>
+    <string name="animate_only_during_mix">Track change transition</string>
+    <string name="animate_only_during_mix_subtitle">Applies the smooth, fluid animation when skipping forward or back manually.</string>
     <string name="play_animated_cover_over_cellular">Play animated cover over cellular</string>
     <string name="play_animated_cover_over_cellular_subtitle">Allow animated cover art videos to stream over mobile data</string>
     <string name="spotify_canvas_section">SPOTIFY CANVAS</string>
@@ -2269,9 +2268,9 @@
     <string name="transition_transport_heading">Pause, play, forward and back transitions</string>
     <string name="transition_fade_title">Enable fade</string>
     <string name="transition_skip_blend">Blend skips</string>
-    <string name="transition_skip_blend_subtitle">Crossfade into the next or previous track when skipping manually.</string>
+    <string name="transition_skip_blend_subtitle">Crossfade when skipping forward or back manually using the selected duration.</string>
     <string name="transition_fade_duration">Duration</string>
-    <string name="transition_fade_duration_subtitle">Length of the fade on pause, play and manual skip transitions.</string>
+    <string name="transition_fade_duration_subtitle">Fade duration when pausing, resuming, skipping forward, or going back (max 5 s).</string>
     <string name="transition_layered_effect">Layered effect</string>
     <string name="transition_layered_effect_subtitle">Optional effect overlaid onto the pause fade-out.</string>
     <string name="transition_effect_none">None</string>

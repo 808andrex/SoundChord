@@ -515,10 +515,16 @@ internal fun MelodicNowPlayingScreen(
             val mixing by PlayerSettings.smartMixInProgress.collectAsStateWithLifecycle()
             val mixFadeMs by PlayerSettings.mixFadeMs.collectAsStateWithLifecycle()
             val skipCrossfadeMs by PlayerSettings.skipCrossfadeMs.collectAsStateWithLifecycle()
-            val colorFadeMillis = if (mixing && skipCrossfadeMs <= 0L && mixFadeMs > 0L) {
-                (mixFadeMs * 0.88).toInt().coerceIn(1_400, 60_000)
-            } else {
-                1_400
+            val coverSlide by PlayerSettings.coverSlideAnimation.collectAsStateWithLifecycle()
+            val coverFluid by PlayerSettings.coverFluidAnimation.collectAsStateWithLifecycle()
+            val coverManualSkip by PlayerSettings.coverMixOnlyEffects.collectAsStateWithLifecycle()
+            val transportFadeSeconds by PlayerSettings.transportFadeSeconds.collectAsStateWithLifecycle()
+            val colorFadeMillis = when {
+                coverSlide && coverFluid && mixing && skipCrossfadeMs <= 0L && mixFadeMs > 0L ->
+                    (mixFadeMs * 0.88).toInt().coerceIn(1_400, 60_000)
+                coverSlide && coverManualSkip && (!mixing || skipCrossfadeMs > 0L) ->
+                    (transportFadeSeconds * 1000f).toInt().coerceIn(500, 5_000)
+                else -> 1_400
             }
             MeshGradientBackground(
                 palette = legacyPalette,

@@ -100,7 +100,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val coverSlideAnimation get() = AppSettings.coverSlideAnimation
         override val coverFluidAnimation get() = AppSettings.coverFluidAnimation
         override val coverMixOnlyEffects get() = AppSettings.coverMixOnlyEffects
-        override val coverTransitionDurationMs get() = AppSettings.coverTransitionDurationMs
+        override val transportFadeSeconds get() = AppSettings.transportFadeSeconds
         override val reduceDynamicBlur get() = AppSettings.reduceDynamicBlur
         override val disableBlendEffects get() = AppSettings.disableBlendEffects
         override val showNerdStats get() = AppSettings.showNerdStats

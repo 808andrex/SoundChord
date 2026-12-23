@@ -621,7 +621,6 @@ object AppSettings {
     val coverSlideAnimation = MutableStateFlow(false)
     val coverFluidAnimation = MutableStateFlow(false)
     val coverMixOnlyEffects = MutableStateFlow(false)
-    val coverTransitionDurationMs = MutableStateFlow(1200)
 
     /**
      * Whether the welcome pages (party name, then YouTube sign-in) have been
@@ -1412,7 +1411,7 @@ object AppSettings {
         keepGaplessAlbums.value = prefs.getBoolean(KEY_KEEP_GAPLESS_ALBUMS, true)
         transportFadeEnabled.value = prefs.getBoolean(KEY_TRANSPORT_FADE_ENABLED, true)
         transportFadeSkipBlend.value = prefs.getBoolean(KEY_TRANSPORT_FADE_SKIP_BLEND, false)
-        transportFadeSeconds.value = prefs.getFloat(KEY_TRANSPORT_FADE_SECONDS, 1.5f).coerceIn(0.5f, 10f)
+        transportFadeSeconds.value = prefs.getFloat(KEY_TRANSPORT_FADE_SECONDS, 1.5f).coerceIn(0.5f, 5f)
         transportFadeEffect.value = runCatching {
             TransportFadeEffect.valueOf(prefs.getString(KEY_TRANSPORT_FADE_EFFECT, null) ?: "OFF")
         }.getOrDefault(TransportFadeEffect.OFF)
@@ -1519,7 +1518,6 @@ object AppSettings {
         coverSlideAnimation.value = prefs.getBoolean(KEY_COVER_SLIDE_ANIMATION, false)
         coverFluidAnimation.value = prefs.getBoolean(KEY_COVER_FLUID_ANIMATION, false)
         coverMixOnlyEffects.value = prefs.getBoolean(KEY_COVER_MIX_ONLY_EFFECTS, false)
-        coverTransitionDurationMs.value = prefs.getInt(KEY_COVER_TRANSITION_DURATION_MS, 1200).coerceIn(500, 3000)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         onboardingArtists.value = runCatching {
             val array = JSONArray(prefs.getString(KEY_ONBOARDING_ARTISTS, "[]"))
@@ -1926,7 +1924,7 @@ object AppSettings {
     }
 
     fun setTransportFadeSeconds(value: Float) {
-        val clamped = (kotlin.math.round(value.coerceIn(0.5f, 10f) * 2f) / 2f).coerceIn(0.5f, 10f)
+        val clamped = (kotlin.math.round(value.coerceIn(0.5f, 5f) * 2f) / 2f).coerceIn(0.5f, 5f)
         transportFadeSeconds.value = clamped
         prefs.edit().putFloat(KEY_TRANSPORT_FADE_SECONDS, clamped).apply()
     }
@@ -2280,12 +2278,6 @@ object AppSettings {
     fun setCoverMixOnlyEffects(value: Boolean) {
         coverMixOnlyEffects.value = value
         prefs.edit().putBoolean(KEY_COVER_MIX_ONLY_EFFECTS, value).apply()
-    }
-
-    fun setCoverTransitionDurationMs(value: Int) {
-        val clamped = value.coerceIn(500, 3000)
-        coverTransitionDurationMs.value = clamped
-        prefs.edit().putInt(KEY_COVER_TRANSITION_DURATION_MS, clamped).apply()
     }
 
     fun setOnboardingComplete() {
@@ -3625,7 +3617,6 @@ object AppSettings {
     private const val KEY_COVER_SLIDE_ANIMATION = "cover_slide_animation"
     private const val KEY_COVER_FLUID_ANIMATION = "cover_fluid_animation"
     private const val KEY_COVER_MIX_ONLY_EFFECTS = "cover_mix_only_effects"
-    private const val KEY_COVER_TRANSITION_DURATION_MS = "cover_transition_duration_ms"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
     private const val KEY_ONBOARDING_ARTISTS = "onboarding_artists"
     private const val KEY_DIWALI_GREETING_SHOWN = "diwali_greeting_2026_shown"

@@ -320,7 +320,7 @@ interface PlayerSettingsSource {
     val coverSlideAnimation: StateFlow<Boolean>
     val coverFluidAnimation: StateFlow<Boolean>
     val coverMixOnlyEffects: StateFlow<Boolean>
-    val coverTransitionDurationMs: StateFlow<Int>
+    val transportFadeSeconds: StateFlow<Float>
     val reduceDynamicBlur: StateFlow<Boolean>
     /** Turns [LocalPlayerChrome] off: glyphs and text over the artwork in plain white. */
     val disableBlendEffects: StateFlow<Boolean>

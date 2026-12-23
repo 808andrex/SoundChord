@@ -305,25 +305,26 @@ internal fun rememberArtworkDissolve(
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val coverSlide by PlayerSettings.coverSlideAnimation.collectAsStateWithLifecycle()
     val coverFluid by PlayerSettings.coverFluidAnimation.collectAsStateWithLifecycle()
-    val coverMixOnly by PlayerSettings.coverMixOnlyEffects.collectAsStateWithLifecycle()
-    val coverTransitionDurationMs by PlayerSettings.coverTransitionDurationMs.collectAsStateWithLifecycle()
+    val coverManualSkip by PlayerSettings.coverMixOnlyEffects.collectAsStateWithLifecycle()
+    val transportFadeSeconds by PlayerSettings.transportFadeSeconds.collectAsStateWithLifecycle()
     val dissolve = remember { ArtworkDissolve(art) }
-    dissolve.fluidWanted = coverFluid
+    val isMixTransition = mixing && skipFadeMs <= 0L
+    val transitionEnabled = !reduceAnimation && coverSlide && if (isMixTransition) coverFluid else coverManualSkip
+    dissolve.fluidWanted = transitionEnabled
     remember(art) {
-        dissolve.punch = if (mixing && skipFadeMs <= 0L) 0.35f else 1f
-        dissolve.light = coverMixOnly && (!mixing || skipFadeMs > 0L)
+        dissolve.punch = if (isMixTransition) 0.35f else 1f
+        dissolve.light = false
         dissolve.retarget(
             next = art,
-            enabled = !reduceAnimation && coverSlide,
+            enabled = transitionEnabled,
             queueIndex = queueIndex,
-            holdOld = reduceAnimation || !coverSlide,
+            holdOld = !transitionEnabled,
         )
     }
     if (mixing && skipFadeMs > 0L) dissolve.setTransitionDirection(transitionDirection)
     SideEffect { dissolve.lastQueueIndex = queueIndex }
     val mixingNow by rememberUpdatedState(mixing)
     val skipFadeNow by rememberUpdatedState(skipFadeMs)
-    val mixOnlyNow by rememberUpdatedState(coverMixOnly)
     LaunchedEffect(dissolve, art) {
         if (dissolve.outgoing == null) {
             if (dissolve.cutHold) {
@@ -337,14 +338,14 @@ internal fun rememberArtworkDissolve(
         withTimeoutOrNull(loadWaitMs) { snapshotFlow { art.loaded }.first { it } }
         withFrameNanos { }
         withFrameNanos { }
-        dissolve.light = mixOnlyNow && (!mixingNow || skipFadeNow > 0L)
-        val configuredDurationMs = coverTransitionDurationMs.coerceIn(500, 3_000)
+        dissolve.light = false
+        val manualDurationMs = (transportFadeSeconds * 1000f).toInt().coerceIn(500, 5_000)
         val duration = when {
             mixingNow && skipFadeNow <= 0L && mixFadeMs > 0L ->
                 (mixFadeMs * 0.88).toInt().coerceIn(800, 60_000)
             mixingNow && skipFadeNow <= 0L -> MIX_DISSOLVE_MS
-            dissolve.light -> LIGHT_DISSOLVE_MS
-            else -> configuredDurationMs
+            mixingNow && skipFadeNow > 0L -> skipFadeNow.toInt().coerceIn(500, 5_000)
+            else -> manualDurationMs
         }
         animate(
             0f,

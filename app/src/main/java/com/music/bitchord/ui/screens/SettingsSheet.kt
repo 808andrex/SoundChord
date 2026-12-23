@@ -1786,230 +1786,18 @@ fun SettingsScreen(
                     )
                 }
             }
-            // Automix decides its own length from each pair of tracks —
-            // tempo, key, structure — so it replaces the manual slider rather
-            // than needing it set to anything first.
-            if (!smartFade) {
-                val crossfadeTitle = stringResource(R.string.crossfade)
-                row(crossfadeTitle, "fade", "gapless") {
-                    BypassedByBitPerfect(bitPerfectReady) {
-                        SliderRow(
-                            icon = SfIcons.Waves,
-                            title = crossfadeTitle,
-                            subtitle = stringResource(R.string.crossfade_subtitle),
-                            value = if (crossfade == 0) stringResource(R.string.off) else "${crossfade}s",
-                            sliderValue = crossfade.toFloat(),
-                            onSliderValue = { AppSettings.setCrossfadeSeconds(it.roundToInt()) },
-                            valueRange = 0f..12f,
-                            steps = 11,
-                        )
-                    }
-                }
-            }
-            val crossfadeOnSkipTitle = stringResource(R.string.crossfade_on_skip)
-            row(crossfadeOnSkipTitle, "crossfade", "skip", "next", "previous") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        icon = SfIcons.Waves,
-                        title = crossfadeOnSkipTitle,
-                        subtitle = stringResource(R.string.crossfade_on_skip_subtitle),
-                        trailing = {
-                            IosSwitch(
-                                checked = crossfadeOnSkip,
-                                onCheckedChange = {
-                                    AppSettings.markFeatureSeen(AppSettings.FEATURE_CROSSFADE_ON_NEXT)
-                                    AppSettings.setCrossfadeOnSkip(it)
-                                },
-                            )
-                        },
-                        badge = stringResource(R.string.settings_badge_new).takeIf { crossfadeOnNextIsNew },
-                        onClick = {
-                            AppSettings.markFeatureSeen(AppSettings.FEATURE_CROSSFADE_ON_NEXT)
-                            AppSettings.setCrossfadeOnSkip(!crossfadeOnSkip)
-                        },
-                    )
-                }
-            }
-            val automixTitle = stringResource(R.string.automix)
-            row(automixTitle, "crossfade", "smart fade", "mix") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        iconPainter = painterResource(R.drawable.automix_icon),
-                        title = automixTitle,
-                        subtitle = stringResource(
-                            if (smartFade) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle,
-                        ),
-                        trailing = {
-                            IosSwitch(
-                                checked = smartFade,
-                                onCheckedChange = { on ->
-                                    if (on) AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                                    AppSettings.setSmartFadeEnabled(on)
-                                },
-                            )
-                        },
-                        onClick = {
-                            val next = !smartFade
-                            if (next) AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                            AppSettings.setSmartFadeEnabled(next)
-                        },
-                    )
-                }
-            }
-            val albumGaplessTitle = stringResource(R.string.album_gapless_playback)
-            row(albumGaplessTitle, "album", "gapless", "automix", "crossfade") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        icon = SfIcons.Album,
-                        title = albumGaplessTitle,
-                        subtitle = stringResource(R.string.album_gapless_playback_subtitle),
-                        badge = stringResource(R.string.settings_badge_new).takeIf { albumGaplessPlaybackIsNew },
-                        trailing = {
-                            IosSwitch(
-                                checked = albumGaplessPlayback,
-                                onCheckedChange = { on ->
-                                    AppSettings.markFeatureSeen(AppSettings.FEATURE_ALBUM_GAPLESS_PLAYBACK)
-                                    AppSettings.setAlbumGaplessPlayback(on)
-                                },
-                            )
-                        },
-                        onClick = {
-                            AppSettings.markFeatureSeen(AppSettings.FEATURE_ALBUM_GAPLESS_PLAYBACK)
-                            AppSettings.setAlbumGaplessPlayback(!albumGaplessPlayback)
-                        },
-                    )
-                }
-            }
-            // The weights Automix analyses with live outside the APK (see
-            // AutomixModels): switching Automix on fetches them by itself,
-            // and this row lets them be fetched ahead of time, retried after
-            // a failure, or removed to free the space.
-            val automixModelTitle = stringResource(R.string.automix_model)
-            row(automixModelTitle, "automix", "model", "download", "storage", "free space") {
-                val modelMb = (AutomixModels.totalBytes / 1_000_000).toInt()
-                val badgeNew = stringResource(R.string.settings_badge_new).takeIf { automixModelIsNew }
-                when (val model = automixModels) {
-                    is AutomixModels.State.Downloading -> SettingsRow(
-                        icon = SfIcons.Download,
-                        title = automixModelTitle,
-                        badge = badgeNew,
-                        subtitle = stringResource(
-                            R.string.automix_models_downloading,
-                            modelMb,
-                            (model.fraction * 100).toInt(),
-                        ),
-                    )
-                    AutomixModels.State.Failed -> SettingsRow(
-                        icon = SfIcons.Download,
-                        title = automixModelTitle,
-                        badge = badgeNew,
-                        subtitleContent = {
-                            SubtitleWithAction(
-                                stringResource(R.string.automix_models_failed),
-                                stringResource(R.string.retry),
-                            )
-                        },
-                        onClick = {
-                            AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                            AutomixModels.download()
-                        },
-                        trailing = {},
-                    )
-                    AutomixModels.State.Ready -> SettingsRow(
-                        icon = SfIcons.Downloaded,
-                        title = automixModelTitle,
-                        badge = badgeNew,
-                        subtitleContent = {
-                            SubtitleWithAction(
-                                stringResource(R.string.automix_model_ready, modelMb),
-                                stringResource(R.string.delete),
-                                actionColor = MaterialTheme.colorScheme.error,
-                            )
-                        },
-                        onClick = {
-                            AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                            confirmDeleteAutomixModel = true
-                        },
-                        trailing = {},
-                    )
-                    AutomixModels.State.Missing -> SettingsRow(
-                        icon = SfIcons.Download,
-                        title = automixModelTitle,
-                        badge = badgeNew,
-                        subtitleContent = {
-                            SubtitleWithAction(
-                                stringResource(R.string.automix_model_missing),
-                                stringResource(R.string.automix_model_download, modelMb),
-                            )
-                        },
-                        onClick = {
-                            AppSettings.markFeatureSeen(AppSettings.FEATURE_AUTOMIX_MODEL)
-                            AutomixModels.download()
-                        },
-                        trailing = {},
-                    )
-                }
-            }
-            val automixPerformanceTitle = stringResource(R.string.automix_performance)
-            row(automixPerformanceTitle, "cpu", "battery") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        icon = SfIcons.Tune,
-                        title = automixPerformanceTitle,
-                        subtitle = stringResource(R.string.automix_performance_subtitle),
-                        value = automixPerformance.localizedLabel(),
-                        onClick = { onOpenChoice(SettingsChoiceKind.AUTOMIX_PERFORMANCE) },
-                    )
-                }
-            }
-            val skipSilenceTitle = stringResource(R.string.skip_silence)
-            row(skipSilenceTitle, "silence") {
-                BypassedByBitPerfect(bitPerfectReady) {
-                    SettingsRow(
-                        icon = SfIcons.VolumeOff,
-                        title = skipSilenceTitle,
-                        // Silence skipping is Media3's own processor, and
-                        // `DefaultAudioSink.configure` appends that processor list
-                        // only on its 16-bit branch — the float branch gets the
-                        // format converter and nothing else. So on a float track
-                        // this switch really does nothing, and the row says so
-                        // rather than letting someone toggle it and wonder. The
-                        // equaliser is unaffected: it runs upstream of that sink.
-                        subtitle = if (outputStatus.actualEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                            stringResource(R.string.skip_silence_float_subtitle)
-                        } else {
-                            stringResource(R.string.skip_silence_subtitle)
-                        },
-                        trailing = {
-                            IosSwitch(
-                                checked = skipSilence,
-                                onCheckedChange = AppSettings::setSkipSilence,
-                            )
-                        },
-                        onClick = { AppSettings.setSkipSilence(!skipSilence) },
-                    )
-                }
-            }
-            val sleepTimerFadeOutTitle = stringResource(R.string.sleep_timer_fade_out)
-            row(sleepTimerFadeOutTitle, "sleep", "timer", "fade") {
+            val transitionTitle = stringResource(R.string.melodic_sound_engine_transition)
+            row(transitionTitle, "transition", "crossfade", "automix", "crossmix", "gapless", "fade", "silence", "sleep", "timer") {
                 SettingsRow(
-                    icon = SfIcons.SleepTimer,
-                    title = sleepTimerFadeOutTitle,
-                    subtitle = stringResource(R.string.sleep_timer_fade_out_subtitle),
-                    badge = stringResource(R.string.settings_badge_new).takeIf { sleepTimerFadeOutIsNew },
-                    trailing = {
-                        IosSwitch(
-                            checked = sleepTimerFadeOut,
-                            onCheckedChange = {
-                                AppSettings.markFeatureSeen(AppSettings.FEATURE_SLEEP_TIMER_FADE_OUT)
-                                AppSettings.setSleepTimerFadeOut(it)
-                            },
-                        )
+                    icon = SfIcons.Waves,
+                    title = transitionTitle,
+                    subtitle = stringResource(R.string.transition_transport_heading),
+                    value = when {
+                        smartFade -> stringResource(R.string.crossmix)
+                        crossfade > 0 -> "${crossfade}s"
+                        else -> stringResource(R.string.transition_gapless_short)
                     },
-                    onClick = {
-                        AppSettings.markFeatureSeen(AppSettings.FEATURE_SLEEP_TIMER_FADE_OUT)
-                        AppSettings.setSleepTimerFadeOut(!sleepTimerFadeOut)
-                    },
+                    onClick = { onOpenSection(SettingsCategory.MELODIC_TRANSITION) },
                 )
             }
             val spatialAudioTitle = stringResource(R.string.spatial_audio)
@@ -4669,7 +4457,6 @@ fun SettingsChoicePage(
                 val slide by AppSettings.coverSlideAnimation.collectAsStateWithLifecycle()
                 val fluid by AppSettings.coverFluidAnimation.collectAsStateWithLifecycle()
                 val mixOnly by AppSettings.coverMixOnlyEffects.collectAsStateWithLifecycle()
-                val durationMs by AppSettings.coverTransitionDurationMs.collectAsStateWithLifecycle()
                 SettingsGroup(header = stringResource(R.string.cover_transition_section), topSpacing = 0.dp) {
                     CoverAnimationToggle(
                         icon = SfIcons.Animation,
@@ -4709,20 +4496,6 @@ fun SettingsChoicePage(
                             AppSettings.markFeatureSeen(AppSettings.FEATURE_COVER_ANIM_AUTOMIX)
                             AppSettings.setCoverMixOnlyEffects(it)
                         },
-                    )
-                    RowDivider()
-                    SliderRow(
-                        icon = SfIcons.Animation,
-                        title = stringResource(R.string.cover_transition_duration),
-                        value = String.format(java.util.Locale.US, "%.1f s", durationMs / 1000f),
-                        sliderValue = durationMs.toFloat(),
-                        onSliderValue = { raw ->
-                            val snapped = (kotlin.math.round(raw / 500f) * 500f).toInt().coerceIn(500, 3000)
-                            AppSettings.setCoverTransitionDurationMs(snapped)
-                        },
-                        valueRange = 500f..3000f,
-                        steps = 4,
-                        enabled = slide,
                     )
                 }
             }

@@ -35,8 +35,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -552,7 +550,6 @@ fun MelodicCoverTransitionScreen(
     val slide by AppSettings.coverSlideAnimation.collectAsStateWithLifecycle()
     val fluid by AppSettings.coverFluidAnimation.collectAsStateWithLifecycle()
     val mixOnly by AppSettings.coverMixOnlyEffects.collectAsStateWithLifecycle()
-    val durationMs by AppSettings.coverTransitionDurationMs.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier
@@ -639,66 +636,6 @@ fun MelodicCoverTransitionScreen(
                     AppSettings.setCoverMixOnlyEffects(it)
                 },
             )
-            CanvasDivider()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (slide) 1f else 0.45f)
-                    .padding(top = 12.dp, bottom = 4.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(palette.iconCircleBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = SfIcons.Animation,
-                            contentDescription = null,
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Text(
-                        text = stringResource(R.string.cover_transition_duration),
-                        color = palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = String.format(Locale.US, "%.1f s", durationMs / 1000f),
-                        color = palette.textSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Slider(
-                    value = durationMs.toFloat(),
-                    onValueChange = { raw ->
-                        val snapped = (kotlin.math.round(raw / 500f) * 500f).toInt().coerceIn(500, 3000)
-                        AppSettings.setCoverTransitionDurationMs(snapped)
-                    },
-                    valueRange = 500f..3000f,
-                    steps = 4,
-                    enabled = slide,
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.textPrimary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = palette.textPrimary.copy(alpha = 0.16f),
-                    ),
-                    modifier = Modifier.padding(start = 52.dp),
-                )
-            }
         }
     }
 }

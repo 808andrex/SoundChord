@@ -451,8 +451,8 @@ fun MelodicTransitionScreen(
                                 "${"%.1f".format(transportFadeSeconds)} s"
                             },
                             value = transportFadeSeconds,
-                            valueRange = 0.5f..10f,
-                            steps = 18,
+                            valueRange = 0.5f..5f,
+                            steps = 8,
                             enabled = !bitPerfectReady,
                             onValueChange = AppSettings::setTransportFadeSeconds,
                         )

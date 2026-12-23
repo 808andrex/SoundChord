@@ -821,8 +821,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun isCrossmixActiveMode(): Boolean =
-        AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
-            AppSettings.smartFadeEnabled.value
+        AppSettings.smartFadeEnabled.value
 
     /** Automix's DSP analyzer — see [com.music.bitchord.playback.smart.TrackAnalyzer]. */
     private val trackAnalyzer = com.music.bitchord.playback.smart.TrackAnalyzer(this, AudioCache)

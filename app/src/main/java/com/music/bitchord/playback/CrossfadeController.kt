@@ -870,9 +870,7 @@ class CrossfadeController(
      * caller responsible for performing its ordinary seek.
      */
     private fun isSkipBlendEnabled(): Boolean =
-        AppSettings.crossfadeOnSkip.value ||
-            (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
-                AppSettings.transportFadeSkipBlend.value)
+        AppSettings.crossfadeOnSkip.value || AppSettings.transportFadeSkipBlend.value
 
     fun trySkipWithCrossfade(forward: Boolean): Boolean {
         if (phase != Phase.IDLE) {
@@ -891,7 +889,7 @@ class CrossfadeController(
             out.previousMediaItemIndex
         }
         if (target == C.INDEX_UNSET) return false
-        if (AppSettings.albumGaplessPlayback.value) {
+        if (AppSettings.albumGaplessPlayback.value || AppSettings.keepGaplessAlbums.value) {
             val currentItem = out.currentMediaItem
             val targetItem = out.getMediaItemAt(target)
             if (currentItem != null && isAlbumGaplessTransition(currentItem.toSong(), targetItem.toSong())) {
@@ -983,10 +981,15 @@ class CrossfadeController(
         return true
     }
 
-    private fun skipFadeMs(): Long = configuredFadeMs()
-        .takeIf { it > 0L }
-        ?.coerceAtMost(SKIP_FADE_MAX_MS)
-        ?: SKIP_FADE_DEFAULT_MS
+    private fun skipFadeMs(): Long {
+        if (AppSettings.transportFadeSkipBlend.value) {
+            return (AppSettings.transportFadeSeconds.value * 1000f).toLong().coerceIn(500L, 5_000L)
+        }
+        return configuredFadeMs()
+            .takeIf { it > 0L }
+            ?.coerceAtMost(SKIP_FADE_MAX_MS)
+            ?: SKIP_FADE_DEFAULT_MS
+    }
 
     private fun driveManualArming() {
         val out = outgoing ?: return abandonManual()
@@ -1082,7 +1085,7 @@ class CrossfadeController(
      * playing is left for the playing path to decide.
      */
     private fun refreshMarkerWhilePaused(player: ExoPlayer) {
-        if (AppSettings.albumGaplessPlayback.value) {
+        if (AppSettings.albumGaplessPlayback.value || AppSettings.keepGaplessAlbums.value) {
             val item = player.currentMediaItem
             val nextIndex = player.nextMediaItemIndex
             val nextItem = if (nextIndex != C.INDEX_UNSET) player.getMediaItemAt(nextIndex) else null
@@ -1091,9 +1094,7 @@ class CrossfadeController(
                 return
             }
         }
-        if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
-            AppSettings.smartFadeEnabled.value
-        ) {
+        if (AppSettings.smartFadeEnabled.value) {
             AppSettings.smartTransitionWindow.value = null
             return
         }
@@ -1228,9 +1229,7 @@ class CrossfadeController(
         // an unlooped queue would have had it measured minutes earlier. The
         // measurement is the same either way, so it may as well be made during
         // the loop rather than after it.
-        if (AppSettings.visualTheme.value == com.music.bitchord.ui.theme.AppVisualTheme.MELODIC_DARK &&
-            AppSettings.smartFadeEnabled.value
-        ) {
+        if (AppSettings.smartFadeEnabled.value) {
             AppSettings.smartTransitionWindow.value = null
             return
         }

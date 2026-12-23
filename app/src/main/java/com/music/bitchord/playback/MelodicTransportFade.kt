@@ -33,8 +33,7 @@ internal class MelodicTransportFade(
     private enum class Phase { IDLE, PAUSING, RESUMING }
 
     fun shouldUseFade(): Boolean =
-        AppSettings.visualTheme.value == AppVisualTheme.MELODIC_DARK &&
-            AppSettings.transportFadeEnabled.value &&
+        AppSettings.transportFadeEnabled.value &&
             !isCrossfadeBusy() &&
             !SleepTimer.afterTrack.value
 
@@ -55,7 +54,7 @@ internal class MelodicTransportFade(
 
         job?.cancel()
         phase = Phase.PAUSING
-        val durationMs = (AppSettings.transportFadeSeconds.value * 1000f).toLong().coerceIn(500L, 10_000L)
+        val durationMs = (AppSettings.transportFadeSeconds.value * 1000f).toLong().coerceIn(500L, 5_000L)
         val effect = AppSettings.transportFadeEffect.value
         val startVol = player.volume.coerceIn(0f, 1f)
         val baseParams = baseParametersProvider()
@@ -115,7 +114,7 @@ internal class MelodicTransportFade(
         immediatePlay()
 
         phase = Phase.RESUMING
-        val durationMs = (AppSettings.transportFadeSeconds.value * 1000f).toLong().coerceIn(500L, 10_000L)
+        val durationMs = (AppSettings.transportFadeSeconds.value * 1000f).toLong().coerceIn(500L, 5_000L)
         job = scopeProvider().launch {
             val startAt = SystemClock.elapsedRealtime()
             try {

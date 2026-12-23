@@ -424,10 +424,9 @@
     <string name="cover_animation_enabled">Transición de portada</string>
     <string name="cover_animation_enabled_subtitle">Efecto visual al cambiar de canción (siguiente/anterior) y durante AutoMix o crossfade</string>
     <string name="fluid_cover_effect">Efecto fluido de portada</string>
-    <string name="fluid_cover_effect_subtitle">La portada se funde y transforma orgánicamente en la nueva canción</string>
-    <string name="animate_only_during_mix">Animar solo durante la mezcla</string>
-    <string name="animate_only_during_mix_subtitle">La animación de portada se reproduce solo al final de una canción, durante AutoMix o crossfade</string>
-    <string name="cover_transition_duration">Duración de la transición</string>
+    <string name="fluid_cover_effect_subtitle">Aplica la transición fluida y orgánica únicamente durante las mezclas (AutoMix / CrossMix).</string>
+    <string name="animate_only_during_mix">Transición al cambiar de pista</string>
+    <string name="animate_only_during_mix_subtitle">Aplica la animación fluida y suave al avanzar o retroceder manualmente entre canciones.</string>
     <string name="play_animated_cover_over_cellular">Reproducir portada animada con datos móviles</string>
     <string name="play_animated_cover_over_cellular_subtitle">Permite cargar videos de portada animada usando datos móviles</string>
     <string name="spotify_canvas_section">SPOTIFY CANVAS</string>
@@ -2393,9 +2392,9 @@
     <string name="transition_transport_heading">Transiciones al pausar, reproducir, avanzar y retroceder</string>
     <string name="transition_fade_title">Activar fundido</string>
     <string name="transition_skip_blend">Mezclar al saltar</string>
-    <string name="transition_skip_blend_subtitle">Hace un fundido cruzado hacia la siguiente o anterior pista al saltar manualmente.</string>
+    <string name="transition_skip_blend_subtitle">Hace un fundido cruzado al avanzar o retroceder manualmente usando la duración seleccionada.</string>
     <string name="transition_fade_duration">Duración</string>
-    <string name="transition_fade_duration_subtitle">Duración del fundido al pausar, reproducir o saltar de pista.</string>
+    <string name="transition_fade_duration_subtitle">Duración del fundido al pausar, reanudar, avanzar o retroceder de pista (máx. 5 s).</string>
     <string name="transition_layered_effect">Efecto en capas</string>
     <string name="transition_layered_effect_subtitle">Efecto opcional superpuesto al fundido de salida al pausar.</string>
     <string name="transition_effect_none">Ninguno</string>
