@@ -1,0 +1,45 @@
+name: Reportar un error (Bug)
+description: Avisa sobre un fallo, cierre inesperado o comportamiento incorrecto en SoundChord.
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por ayudar a mejorar **SoundChord**. Completa los datos para poder reproducir y arreglar el problema más rápido.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de SoundChord
+      placeholder: ej. 1.3.2 / 1.4.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Dispositivo y versión de Android
+      placeholder: ej. Honor X7c · Android 14
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: ¿Qué pasó?
+      description: Describe brevemente el error.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. Ir a '...'
+        2. Tocar en '...'
+        3. Ver el error
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Capturas o logs (opcional)
+      description: Pega capturas de pantalla o el error si lo tienes.
