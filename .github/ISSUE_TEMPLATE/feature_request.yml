@@ -1,0 +1,35 @@
+name: Sugerir una función
+description: Propón una nueva característica o mejora para SoundChord.
+title: "[FEAT] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ¿Tienes una idea para mejorar **SoundChord**? Cuéntanos de qué se trata.
+  - type: textarea
+    id: problem
+    attributes:
+      label: ¿Qué problema resuelve o qué mejora aporta?
+      placeholder: ej. Me gustaría poder...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: ¿Cómo te gustaría que funcionara?
+      description: Describe la idea con el detalle que prefieras (y si tienes capturas o referencias, agrégalas).
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Parte de la app
+      options:
+        - Reproductor / Audio
+        - Ajustes / Interfaz
+        - Biblioteca / Playlists
+        - Explorar / Radio
+        - Android TV / Otro
+    validations:
+      required: false
