@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,7 +182,7 @@ fun MelodicCanvasLyricsScreen(
                 },
             )
             CanvasActionRow(
-                icon = SfIcons.Animation,
+                iconRes = R.drawable.ic_lucide_gallery_horizontal_end,
                 title = stringResource(R.string.cover_animation),
                 subtitle = coverAnimationValue,
                 onClick = {
@@ -420,11 +422,12 @@ private fun CanvasDivider() {
 
 @Composable
 private fun CanvasSwitchRow(
-    icon: ImageVector,
     title: String,
     subtitle: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector? = null,
+    @DrawableRes iconRes: Int? = null,
     enabled: Boolean = true,
 ) {
     val palette = rememberMelodicSettingsPalette()
@@ -443,12 +446,20 @@ private fun CanvasSwitchRow(
                 .background(palette.iconCircleBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = palette.textPrimary,
-                modifier = Modifier.size(19.dp),
-            )
+            when {
+                iconRes != null -> Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(19.dp),
+                )
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -481,10 +492,11 @@ private fun CanvasSwitchRow(
 
 @Composable
 private fun CanvasActionRow(
-    icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    icon: ImageVector? = null,
+    @DrawableRes iconRes: Int? = null,
 ) {
     val palette = rememberMelodicSettingsPalette()
     Row(
@@ -501,12 +513,20 @@ private fun CanvasActionRow(
                 .background(palette.iconCircleBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = palette.textPrimary,
-                modifier = Modifier.size(19.dp),
-            )
+            when {
+                iconRes != null -> Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(19.dp),
+                )
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -599,7 +619,7 @@ fun MelodicCoverTransitionScreen(
         Spacer(Modifier.height(10.dp))
         CanvasCard {
             CanvasSwitchRow(
-                icon = SfIcons.Animation,
+                iconRes = R.drawable.ic_lucide_gallery_horizontal_end,
                 title = stringResource(R.string.cover_animation_enabled),
                 subtitle = stringResource(R.string.cover_animation_enabled_subtitle),
                 checked = slide,
@@ -625,7 +645,7 @@ fun MelodicCoverTransitionScreen(
             }
             CanvasDivider()
             CanvasSwitchRow(
-                icon = SfIcons.AutoAwesome,
+                iconRes = R.drawable.ic_lucide_gallery_horizontal,
                 title = stringResource(R.string.animate_only_during_mix),
                 subtitle = stringResource(if (slide) R.string.animate_only_during_mix_subtitle else R.string.cover_fluid_locked),
                 checked = mixOnly,

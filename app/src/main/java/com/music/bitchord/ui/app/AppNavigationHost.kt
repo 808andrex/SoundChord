@@ -93,6 +93,7 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.ShelfLayout
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickKind
@@ -150,9 +151,12 @@ import com.music.bitchord.ui.screens.ReplayYearBadge
 import com.music.bitchord.ui.screens.AboutScreen
 import com.music.bitchord.ui.screens.AccountAndScrobblingScreen
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
+import com.music.bitchord.ui.melodic.MelodicProfileScreen
 import com.music.bitchord.ui.screens.DetailScreen
 import com.music.bitchord.ui.screens.DevSpaceScreen
+import com.music.bitchord.ui.screens.HomeContentSettingsScreen
 import com.music.bitchord.ui.screens.LicensesScreen
+import com.music.bitchord.ui.screens.SettingsChoiceKind
 import com.music.bitchord.ui.screens.DiscordDialog
 import com.music.bitchord.ui.screens.DiscordScreen
 import com.music.bitchord.ui.screens.EqualizerPresetPage
@@ -2194,6 +2198,7 @@ internal fun AppNavigationHost(
                     },
                     contentPadding = states.listPadding,
                     onEditServer = actions.onEditingPartyServer,
+                    onBack = { navigator.pop() },
                 )
             } else if (pageRoute == AppRoute.Equalizer) {
                 com.music.bitchord.ui.melodic.MelodicEqualizerScreen(
@@ -2224,6 +2229,75 @@ internal fun AppNavigationHost(
                     contentPadding = states.listPadding,
                     onBack = { navigator.pop() },
                 )
+            } else if (pageRoute == AppRoute.HomeContentSettings) {
+                HomeContentSettingsScreen(
+                    contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
+                )
+            } else if (pageRoute == AppRoute.MelodicProfile) {
+                val libraryPage = (states.libraryState as? UiState.Success)?.data
+                val shelves = libraryPage?.shelves.orEmpty()
+                val rawPlaylistsShelf = shelves.firstOrNull { it.title == YtMusicRepository.PLAYLISTS_SHELF }
+                    ?: HomeShelf(
+                        title = YtMusicRepository.PLAYLISTS_SHELF,
+                        items = emptyList(),
+                        layout = ShelfLayout.CARDS,
+                    )
+                val filteredPlaylists = rawPlaylistsShelf.items.filterNot { item ->
+                    val id = item.browseId?.trim()?.removePrefix("VL").orEmpty()
+                    val titleLower = item.title.trim().lowercase()
+                    id.equals(YtMusicRepository.LIKED_MUSIC.removePrefix("VL"), ignoreCase = true) ||
+                        id.equals("SE", ignoreCase = true) ||
+                        titleLower == "nuevos episodios" ||
+                        titleLower == "new episodes" ||
+                        titleLower == "música que me gusta" ||
+                        titleLower == "liked music"
+                }
+                val playlistsShelf = rawPlaylistsShelf.copy(items = filteredPlaylists)
+                val albumsShelf = shelves.firstOrNull { it.title == YtMusicRepository.ALBUMS_SHELF }
+                    ?: HomeShelf(
+                        title = YtMusicRepository.ALBUMS_SHELF,
+                        items = emptyList(),
+                        layout = ShelfLayout.CARDS,
+                    )
+                val artistsShelf = shelves.firstOrNull { it.title == YtMusicRepository.ARTISTS_SHELF }
+                    ?: HomeShelf(
+                        title = YtMusicRepository.ARTISTS_SHELF,
+                        items = emptyList(),
+                        layout = ShelfLayout.CARDS,
+                    )
+                val likedCount = libraryPage?.likedSongs?.size ?: 0
+                val likedTitle = stringResource(R.string.auto_liked)
+                MelodicProfileScreen(
+                    account = states.account,
+                    playlists = filteredPlaylists,
+                    likedSongsCount = likedCount,
+                    albumsCount = albumsShelf.items.size,
+                    artistsCount = artistsShelf.items.size,
+                    contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
+                    onOpenPlaylists = { navigator.push(AppRoute.LibraryShowAll(playlistsShelf)) },
+                    onOpenPlaylistDetail = { item ->
+                        viewModel.openDetail(
+                            browseId = item.browseId.orEmpty(),
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            thumbnailUrl = item.thumbnailUrl,
+                            type = BrowseType.PLAYLIST,
+                        )
+                    },
+                    onOpenLikedSongs = {
+                        viewModel.openDetail(
+                            browseId = YtMusicRepository.LIKED_MUSIC,
+                            title = likedTitle,
+                            subtitle = "",
+                            thumbnailUrl = null,
+                            type = BrowseType.PLAYLIST,
+                        )
+                    },
+                    onOpenAlbums = { navigator.push(AppRoute.LibraryShowAll(albumsShelf)) },
+                    onOpenArtists = { navigator.push(AppRoute.LibraryShowAll(artistsShelf)) },
+                )
             } else if (pageRoute is AppRoute.SettingsChoice) {
                 SettingsChoicePage(
                     choice = pageRoute.choice,
@@ -2240,6 +2314,9 @@ internal fun AppNavigationHost(
                     section = (pageRoute as? AppRoute.SettingsSection)?.category,
                     onOpenSection = { navigator.push(AppRoute.SettingsSection(it)) },
                     onOpenAbout = { navigator.push(AppRoute.About) },
+                    onOpenHomeContent = { navigator.push(AppRoute.HomeContentSettings) },
+                    onOpenDeviceConnection = { navigator.push(AppRoute.ListenTogether) },
+                    onOpenMelodicProfile = { navigator.push(AppRoute.MelodicProfile) },
                     onOpenChoice = { navigator.push(AppRoute.SettingsChoice(it)) },
                     onBack = { navigator.pop() },
                     windowWidth = states.windowWidth,
@@ -3069,8 +3146,8 @@ internal fun AppNavigationHost(
                         quickPicksItems = if (isMelodicDark) melodicQuickPicks else emptyList(),
                         recommendedAlbumItems = if (isMelodicDark) melodicRecommendedAlbums else emptyList(),
                         latestVideoItems = if (isMelodicDark) melodicLatestVideos else emptyList(),
-                        featuredPlaylists = if (isMelodicDark) melodicFeaturedPlaylists else emptyList(),
-                        communityPlaylists = if (isMelodicDark) melodicCommunityPlaylists else emptyList(),
+                        featuredPlaylists = if (isMelodicDark && !hideHomeEditorial) melodicFeaturedPlaylists else emptyList(),
+                        communityPlaylists = if (isMelodicDark && !hideHomeEditorial) melodicCommunityPlaylists else emptyList(),
                         savedPlaylistKeys = if (isMelodicDark) melodicSavedPlaylistKeys else emptySet(),
                         onOpenFeaturedPlaylist = { card ->
                             viewModel.openDetail(

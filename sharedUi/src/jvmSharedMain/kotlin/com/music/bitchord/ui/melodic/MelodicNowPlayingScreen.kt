@@ -59,6 +59,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import com.music.bitchord.ui.components.VideoThumbnails
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -789,7 +790,7 @@ internal fun MelodicNowPlayingScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .aspectRatio(16f / 9f)
+                                            .aspectRatio(if (VideoThumbnails.square) 1f else 16f / 9f)
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(Color.Black),
                                     ) {
@@ -798,7 +799,7 @@ internal fun MelodicNowPlayingScreen(
                                         }
                                         MusicVideoSurface(
                                             videoId = song.videoId,
-                                            fit = true,
+                                            fit = !VideoThumbnails.square,
                                             onRenderedChanged = onVideoRenderedChanged,
                                             modifier = Modifier.fillMaxSize(),
                                         )

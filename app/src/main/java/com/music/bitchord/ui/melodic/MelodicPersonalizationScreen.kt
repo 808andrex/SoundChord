@@ -89,6 +89,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.AppIcon
 import com.music.bitchord.R
+import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.data.settings.AccentColor
 import com.music.bitchord.data.settings.AppFont
 import com.music.bitchord.data.settings.AppSettings
@@ -121,8 +122,10 @@ private val IconTileRingPicked = Color.White.copy(alpha = 0.9f)
  */
 @Composable
 fun MelodicPersonalizationScreen(
+    signedIn: Boolean,
     onBack: () -> Unit,
     onOpenGestures: () -> Unit,
+    onOpenHomeContent: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -282,7 +285,7 @@ fun MelodicPersonalizationScreen(
                 Spacer(Modifier.height(14.dp))
                 MelodicHideVolumeBarCard()
                 Spacer(Modifier.height(14.dp))
-                MelodicLiquidPlayerTogglesCard()
+                MelodicLiquidPlayerTogglesCard(signedIn = signedIn)
                 Spacer(Modifier.height(14.dp))
                 MelodicAppleMusicLibraryCard()
             }
@@ -323,6 +326,12 @@ fun MelodicPersonalizationScreen(
 
         Box(modifier = Modifier.padding(horizontal = 20.dp)) {
             MelodicGesturesEntryCard(onClick = onOpenGestures)
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            MelodicHomeContentEntryCard(onClick = onOpenHomeContent)
         }
     }
 }
@@ -2145,6 +2154,64 @@ private fun MelodicGesturesEntryCard(onClick: () -> Unit) {
 }
 
 @Composable
+private fun MelodicHomeContentEntryCard(onClick: () -> Unit) {
+    val cardShape = RoundedCornerShape(24.dp)
+    val palette = rememberMelodicSettingsPalette()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.cardBg)
+            .border(0.75.dp, palette.border, cardShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = SfIcons.LibraryMusic,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.home_content_settings_title),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.home_content_settings_subtitle),
+                fontSize = 12.sp,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.textSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
 private fun MelodicThemeModeCard() {
     val themeMode by AppSettings.themeMode.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
@@ -2857,7 +2924,7 @@ private fun MelodicShuffleRepeatCard() {
 }
 
 @Composable
-private fun MelodicLiquidPlayerTogglesCard() {
+private fun MelodicLiquidPlayerTogglesCard(signedIn: Boolean) {
     val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
     val bestPart by AppSettings.showBestPart.collectAsStateWithLifecycle()
     val palette = rememberMelodicSettingsPalette()
@@ -2872,8 +2939,12 @@ private fun MelodicLiquidPlayerTogglesCard() {
     ) {
         MelodicPlayerSwitchRow(
             title = stringResource(R.string.show_listen_together_button),
-            subtitle = stringResource(R.string.show_listen_together_button_subtitle),
-            checked = listenTogetherButton,
+            subtitle = stringResource(
+                if (signedIn) R.string.show_listen_together_button_subtitle
+                else R.string.show_listen_together_button_sign_in_subtitle,
+            ),
+            checked = signedIn && listenTogetherButton,
+            enabled = signedIn,
             onCheckedChange = AppSettings::setShowListenTogetherButton,
         )
         HorizontalDivider(
@@ -3289,13 +3360,14 @@ private fun MelodicPlayerSwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     val palette = rememberMelodicSettingsPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable {
+            .clickable(enabled = enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
             }
@@ -3305,7 +3377,8 @@ private fun MelodicPlayerSwitchRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 14.dp),
+                .padding(end = 14.dp)
+                .alpha(if (enabled) 1f else 0.5f),
         ) {
             Text(
                 text = title,
@@ -3323,6 +3396,7 @@ private fun MelodicPlayerSwitchRow(
         }
         IosSwitch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = { next ->
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(next)

@@ -1993,6 +1993,8 @@
     <string name="download_addon_needs_lossless_output">%1$s solo sirve música con auriculares con cable, USB o de clase LDAC conectados. Las descargas lo omiten hasta que conectes unos, así que tus canciones se guardan desde tus otras fuentes.</string>
     <string name="show_listen_together_button">Mostrar botón de Escuchar juntos</string>
     <string name="show_listen_together_button_subtitle">Si está desactivado, el reproductor solo muestra el botón de salida de audio entre la letra y la cola</string>
+    <string name="show_listen_together_button_sign_in_subtitle">Inicia sesión en YouTube para activar y mostrar el botón de Escuchar juntos</string>
+    <string name="settings_device_connection">Conexión de dispositivos</string>
     <string name="font">Fuente</string>
     <string name="font_default">Predeterminada</string>
     <string name="font_legacy">Clásica</string>
@@ -2124,6 +2126,11 @@
     <string name="queue_playlist_partial">%1$s (%2$d incompatibles, %3$d ya estaban, %4$d fallaron)</string>
     <string name="settings_home_editorial">Secciones editoriales</string>
     <string name="settings_home_editorial_subtitle">Mostrar listas editoriales y Top 100 de Apple Music en Inicio</string>
+    <string name="home_content_settings_title">Inicio y contenido</string>
+    <string name="home_content_settings_subtitle">Portadas, videos y secciones de Inicio</string>
+    <string name="home_content_group_media">Contenido y portadas</string>
+    <string name="melodic_settings_no_results">No se encontraron ajustes</string>
+    <string name="melodic_profile_playlists_empty">Aún no tienes playlists en tu biblioteca</string>
     <string name="editorial_section_updated_playlists">Playlists actualizadas</string>
     <string name="editorial_section_new_songs">Canciones nuevas destacadas</string>
     <string name="editorial_section_daily_top_100">Top 100 diario</string>

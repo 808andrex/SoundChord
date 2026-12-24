@@ -11,20 +11,27 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +39,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
@@ -46,9 +56,11 @@ import androidx.compose.material.icons.rounded.Share
 import com.music.bitchord.ui.components.CleanConfirmationAlert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +77,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -94,7 +107,11 @@ import com.music.bitchord.data.listentogether.PartyActivity
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlError
+import com.music.bitchord.ui.melodic.MelodicSettingsPalette
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
+import com.music.bitchord.ui.theme.AppVisualTheme
 import com.music.bitchord.ui.theme.FLOATING_SHEET_CORNER
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import com.soundchord.features.listentogether.RemoteAudioModeCard
 import com.soundchord.features.listentogether.RemoteAudioModeController
 import kotlinx.coroutines.delay
@@ -143,8 +160,11 @@ fun ListenTogetherScreen(
      * @see PartyServerEditor for why it cannot live on this screen.
      */
     onEditServer: () -> Unit,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val isMelodicDark = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK
+    val melodicPalette = rememberMelodicSettingsPalette()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -449,21 +469,80 @@ fun ListenTogetherScreen(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
+        modifier = if (isMelodicDark) {
+            modifier
+                .fillMaxSize()
+                .background(melodicPalette.background)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 12.dp,
+                    bottom = contentPadding.calculateBottomPadding() + 28.dp,
+                )
+        } else {
+            modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(contentPadding)
+        },
     ) {
-        SettingsPageTitle(stringResource(R.string.listen_together))
+        if (isMelodicDark) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(melodicPalette.cardBg)
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = stringResource(R.string.back),
+                    tint = melodicPalette.textPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.listen_together),
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                ),
+                color = melodicPalette.textPrimary,
+            )
+            Spacer(Modifier.height(22.dp))
+        } else {
+            SettingsPageTitle(stringResource(R.string.listen_together))
+        }
 
         if (!signedIn) {
-            SettingsGroup(footer = stringResource(R.string.listen_together_sign_in_footer), topSpacing = 0.dp) {
-                SettingsRow(
-                    icon = SfIcons.Login,
-                    title = stringResource(R.string.sign_in),
-                    subtitle = stringResource(R.string.not_signed_in),
-                    onClick = onSignIn,
-                )
+            PartyCardGroup(
+                isMelodicDark = isMelodicDark,
+                palette = melodicPalette,
+                footer = stringResource(R.string.listen_together_sign_in_footer),
+                topSpacing = 0.dp,
+            ) {
+                if (isMelodicDark) {
+                    PartyMelodicRow(
+                        palette = melodicPalette,
+                        icon = SfIcons.Login,
+                        title = stringResource(R.string.sign_in),
+                        subtitle = stringResource(R.string.not_signed_in),
+                        onClick = onSignIn,
+                    )
+                } else {
+                    SettingsRow(
+                        icon = SfIcons.Login,
+                        title = stringResource(R.string.sign_in),
+                        subtitle = stringResource(R.string.not_signed_in),
+                        onClick = onSignIn,
+                    )
+                }
             }
         }
 
@@ -483,6 +562,8 @@ fun ListenTogetherScreen(
             )
         } else {
             InAParty(
+                isMelodicDark = isMelodicDark,
+                palette = melodicPalette,
                 state = state,
                 onRemoteAudioModeChange = remoteAudioModeController::setEnabled,
                 onCopy = { clipboard.setText(AnnotatedString(state.code.orEmpty())) },
@@ -497,7 +578,11 @@ fun ListenTogetherScreen(
             // a thing to look back over while a party is running; on the page
             // that offers to start one it is a list of somebody else's evening,
             // under a button that has not been pressed yet.
-            PartyActivityList(activity)
+            PartyActivityList(
+                entries = activity,
+                isMelodicDark = isMelodicDark,
+                palette = melodicPalette,
+            )
         }
 
         // Only when nothing is covering it. A sheet is a drawer over the bottom
@@ -510,52 +595,63 @@ fun ListenTogetherScreen(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(start = GROUP_INSET + 4.dp, end = GROUP_INSET + 4.dp, top = 12.dp),
+                    modifier = Modifier.padding(
+                        start = if (isMelodicDark) 4.dp else GROUP_INSET + 4.dp,
+                        end = if (isMelodicDark) 4.dp else GROUP_INSET + 4.dp,
+                        top = 12.dp,
+                    ),
                 )
             }
         }
 
-        // Last, and empty by default. Nobody setting up a party needs to think
-        // about an address — there is one built in — so this is where somebody
-        // running their own server comes looking, rather than the first thing
-        // everybody else has to read past.
-        //
-        // A row and a dialog rather than a box sitting open on the page. An
-        // address is typed once and then never again, and a field left on
-        // screen has to explain itself continuously: what the Save beside it
-        // applies to, why it greys out, what becomes of a half-typed address
-        // when the page is scrolled away from. Behind a row there is nothing
-        // half-typed to explain — the same shape as the ListenBrainz token.
-        SettingsGroup(
+        PartyCardGroup(
+            isMelodicDark = isMelodicDark,
+            palette = melodicPalette,
             header = stringResource(R.string.listen_together_custom_server),
             footer = stringResource(R.string.listen_together_custom_server_footer),
         ) {
-            SettingsRow(
-                icon = SfIcons.Dns,
-                title = stringResource(R.string.listen_together_custom_server),
-                subtitleContent = {
-                    Text(
-                        text = customServer.ifBlank {
-                            stringResource(R.string.listen_together_using_default)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (customServer.isNotBlank()) {
+            if (isMelodicDark) {
+                PartyMelodicRow(
+                    palette = melodicPalette,
+                    icon = SfIcons.Dns,
+                    title = stringResource(R.string.listen_together_custom_server),
+                    subtitle = customServer.ifBlank { stringResource(R.string.listen_together_using_default) },
+                    enabled = !state.inParty && !busy,
+                    onClick = onEditServer,
+                    trailing = if (busy) ({ Spinner() }) else null,
+                    extraContent = if (customServer.isNotBlank()) ({
                         Spacer(Modifier.height(4.dp))
                         ServerConnectionLine(connectionState)
-                    }
-                },
-                // Locked while in a party: changing the address under a live
-                // membership would leave this device holding a token for a
-                // server it no longer talks to, and the party unable to say
-                // why it went quiet.
-                enabled = !state.inParty && !busy,
-                onClick = onEditServer,
-                trailing = if (busy) ({ Spinner() }) else null,
-            )
+                    }) else null,
+                )
+            } else {
+                SettingsRow(
+                    icon = SfIcons.Dns,
+                    title = stringResource(R.string.listen_together_custom_server),
+                    subtitleContent = {
+                        Text(
+                            text = customServer.ifBlank {
+                                stringResource(R.string.listen_together_using_default)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (customServer.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            ServerConnectionLine(connectionState)
+                        }
+                    },
+                    // Locked while in a party: changing the address under a live
+                    // membership would leave this device holding a token for a
+                    // server it no longer talks to, and the party unable to say
+                    // why it went quiet.
+                    enabled = !state.inParty && !busy,
+                    onClick = onEditServer,
+                    trailing = if (busy) ({ Spinner() }) else null,
+                )
+            }
         }
 
         Spacer(Modifier.height(32.dp))
@@ -811,6 +907,8 @@ private fun CodeCell(
 
 @Composable
 private fun InAParty(
+    isMelodicDark: Boolean,
+    palette: MelodicSettingsPalette,
     state: ListenTogether.State,
     onRemoteAudioModeChange: (Boolean) -> Unit,
     onCopy: () -> Unit,
@@ -821,45 +919,76 @@ private fun InAParty(
     onSetHostOnlyControl: (Boolean) -> Unit,
     onKick: (String) -> Unit,
 ) {
-    SettingsGroup(
+    PartyCardGroup(
+        isMelodicDark = isMelodicDark,
+        palette = palette,
         header = stringResource(R.string.listen_together_code),
         footer = stringResource(R.string.listen_together_code_footer),
     ) {
         Text(
             text = state.code.orEmpty(),
             style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = if (isMelodicDark) palette.textPrimary else MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
-            // Wide tracking because this is a string to be read out loud and
-            // typed by somebody else, not a word to be scanned.
             letterSpacing = 8.sp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 18.dp, bottom = 14.dp),
         )
-        RowDivider()
-        SettingsRow(
-            icon = SfIcons.ContentCopy,
-            title = stringResource(R.string.copy_code),
-            onClick = onCopy,
-        )
-        RowDivider()
-        SettingsRow(
-            icon = SfIcons.Share,
-            title = stringResource(R.string.share),
-            onClick = onShare,
+        PartyDivider(isMelodicDark = isMelodicDark, palette = palette)
+        if (isMelodicDark) {
+            PartyMelodicRow(
+                palette = palette,
+                icon = SfIcons.ContentCopy,
+                title = stringResource(R.string.copy_code),
+                onClick = onCopy,
+            )
+            PartyDivider(isMelodicDark = true, palette = palette)
+            PartyMelodicRow(
+                palette = palette,
+                icon = SfIcons.Share,
+                title = stringResource(R.string.share),
+                onClick = onShare,
+            )
+        } else {
+            SettingsRow(
+                icon = SfIcons.ContentCopy,
+                title = stringResource(R.string.copy_code),
+                onClick = onCopy,
+            )
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.Share,
+                title = stringResource(R.string.share),
+                onClick = onShare,
+            )
+        }
+    }
+
+    NowPlayingInTheParty(state = state, isMelodicDark = isMelodicDark, palette = palette)
+
+    if (isMelodicDark) {
+        PartyCardGroup(isMelodicDark = true, palette = palette) {
+            PartyMelodicSwitchRow(
+                palette = palette,
+                icon = SfIcons.MusicNote,
+                title = stringResource(com.soundchord.features.R.string.party_remote_audio_title),
+                subtitle = stringResource(com.soundchord.features.R.string.party_remote_audio_subtitle),
+                checked = state.remoteControl,
+                onCheckedChange = onRemoteAudioModeChange,
+            )
+        }
+    } else {
+        RemoteAudioModeCard(
+            enabled = state.remoteControl,
+            onEnabledChange = onRemoteAudioModeChange,
+            modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 12.dp),
         )
     }
 
-    NowPlayingInTheParty(state)
-
-    RemoteAudioModeCard(
-        enabled = state.remoteControl,
-        onEnabledChange = onRemoteAudioModeChange,
-        modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 12.dp),
-    )
-
-    SettingsGroup(
+    PartyCardGroup(
+        isMelodicDark = isMelodicDark,
+        palette = palette,
         header = stringResource(
             R.string.listen_together_listening,
             state.members.size,
@@ -869,63 +998,103 @@ private fun InAParty(
     ) {
         if (state.you?.isHost == true) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isMelodicDark) 0.dp else ROW_INSET, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         stringResource(R.string.listen_together_party_size),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (isMelodicDark) palette.textPrimary else MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(stringResource(R.string.listen_together_host_controls), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.listen_together_host_controls),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isMelodicDark) palette.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                TextButton(onClick = { onSetCapacity(state.maxMembers - 1) }, enabled = state.maxMembers > maxOf(2, state.members.size)) { Text("−", color = MaterialTheme.colorScheme.onSurface) }
-                Text("${state.maxMembers}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.width(28.dp), textAlign = TextAlign.Center)
-                TextButton(onClick = { onSetCapacity(state.maxMembers + 1) }, enabled = state.maxMembers < 10) { Text("+", color = MaterialTheme.colorScheme.onSurface) }
+                TextButton(
+                    onClick = { onSetCapacity(state.maxMembers - 1) },
+                    enabled = state.maxMembers > maxOf(2, state.members.size),
+                ) { Text("−", color = if (isMelodicDark) palette.textPrimary else MaterialTheme.colorScheme.onSurface) }
+                Text(
+                    "${state.maxMembers}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isMelodicDark) palette.textPrimary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.width(28.dp),
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(
+                    onClick = { onSetCapacity(state.maxMembers + 1) },
+                    enabled = state.maxMembers < 10,
+                ) { Text("+", color = if (isMelodicDark) palette.textPrimary else MaterialTheme.colorScheme.onSurface) }
             }
-            RowDivider()
-            SettingsRow(
-                icon = SfIcons.Lock,
-                title = stringResource(R.string.listen_together_host_only),
-                subtitle = stringResource(R.string.listen_together_host_only_subtitle),
-                trailing = {
-                    IosSwitch(
-                        checked = state.hostOnlyControl,
-                        onCheckedChange = onSetHostOnlyControl,
-                    )
-                },
-                onClick = { onSetHostOnlyControl(!state.hostOnlyControl) },
-            )
-            RowDivider()
+            PartyDivider(isMelodicDark = isMelodicDark, palette = palette)
+            if (isMelodicDark) {
+                PartyMelodicSwitchRow(
+                    palette = palette,
+                    icon = SfIcons.Lock,
+                    title = stringResource(R.string.listen_together_host_only),
+                    subtitle = stringResource(R.string.listen_together_host_only_subtitle),
+                    checked = state.hostOnlyControl,
+                    onCheckedChange = onSetHostOnlyControl,
+                )
+            } else {
+                SettingsRow(
+                    icon = SfIcons.Lock,
+                    title = stringResource(R.string.listen_together_host_only),
+                    subtitle = stringResource(R.string.listen_together_host_only_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = state.hostOnlyControl,
+                            onCheckedChange = onSetHostOnlyControl,
+                        )
+                    },
+                    onClick = { onSetHostOnlyControl(!state.hostOnlyControl) },
+                )
+            }
+            PartyDivider(isMelodicDark = isMelodicDark, palette = palette)
         }
         state.members.forEachIndexed { index, member ->
-            if (index > 0) RowDivider()
-            MemberRow(member = member, isYou = member.memberId == state.you?.memberId, canKick = state.you?.isHost == true && !member.isHost, onKick = { onKick(member.memberId) })
+            if (index > 0) PartyDivider(isMelodicDark = isMelodicDark, palette = palette)
+            MemberRow(
+                member = member,
+                isYou = member.memberId == state.you?.memberId,
+                canKick = state.you?.isHost == true && !member.isHost,
+                onKick = { onKick(member.memberId) },
+                isMelodicDark = isMelodicDark,
+            )
         }
     }
 
-    SettingsGroup {
-        SettingsRow(
-            icon = SfIcons.Logout,
-            title = stringResource(R.string.listen_together_leave),
-            subtitle = stringResource(R.string.listen_together_leave_subtitle),
-            onClick = onLeave,
-        )
+    PartyCardGroup(isMelodicDark = isMelodicDark, palette = palette) {
+        if (isMelodicDark) {
+            PartyMelodicRow(
+                palette = palette,
+                icon = SfIcons.Logout,
+                title = stringResource(R.string.listen_together_leave),
+                subtitle = stringResource(R.string.listen_together_leave_subtitle),
+                onClick = onLeave,
+            )
+        } else {
+            SettingsRow(
+                icon = SfIcons.Logout,
+                title = stringResource(R.string.listen_together_leave),
+                subtitle = stringResource(R.string.listen_together_leave_subtitle),
+                onClick = onLeave,
+            )
+        }
     }
 }
 
-/**
- * What the party is playing, and where its playhead is right now.
- *
- * The position is recomputed on a tick rather than read out of the last frame,
- * because that *is* the feature: between server updates each device advances the
- * same anchored position on its own clock, and two phones side by side should
- * show the same number. A value that only moved when a frame arrived would
- * prove nothing.
- */
 @Composable
-private fun NowPlayingInTheParty(state: ListenTogether.State) {
+private fun NowPlayingInTheParty(
+    state: ListenTogether.State,
+    isMelodicDark: Boolean,
+    palette: MelodicSettingsPalette,
+) {
     val track = state.playback.track
     var positionMs by remember { mutableLongStateOf(0L) }
 
@@ -936,34 +1105,46 @@ private fun NowPlayingInTheParty(state: ListenTogether.State) {
         }
     }
 
-    // Both read before the row is built: they are [stringResource] lookups, and
-    // a composable call belongs at a composable call site rather than buried
-    // inside the string building below it.
     val connection = connectionLine(state)
     val nothingPlaying = stringResource(R.string.listen_together_nothing_playing)
+    val subtitleText = if (track == null) {
+        connection
+    } else {
+        buildString {
+            if (track.artist.isNotBlank()) {
+                append(track.artist)
+                append(" · ")
+            }
+            append(elapsed(positionMs))
+            track.durationMs?.let {
+                append(" / ")
+                append(elapsed(it))
+            }
+            append("\n")
+            append(connection)
+        }
+    }
 
-    SettingsGroup(header = stringResource(R.string.listen_together_now_playing)) {
-        SettingsRow(
-            icon = SfIcons.MusicNote,
-            title = track?.title?.takeIf { it.isNotBlank() } ?: nothingPlaying,
-            subtitle = if (track == null) {
-                connection
-            } else {
-                buildString {
-                    if (track.artist.isNotBlank()) {
-                        append(track.artist)
-                        append(" · ")
-                    }
-                    append(elapsed(positionMs))
-                    track.durationMs?.let {
-                        append(" / ")
-                        append(elapsed(it))
-                    }
-                    append("\n")
-                    append(connection)
-                }
-            },
-        )
+    PartyCardGroup(
+        isMelodicDark = isMelodicDark,
+        palette = palette,
+        header = stringResource(R.string.listen_together_now_playing),
+    ) {
+        if (isMelodicDark) {
+            PartyMelodicRow(
+                palette = palette,
+                icon = SfIcons.MusicNote,
+                title = track?.title?.takeIf { it.isNotBlank() } ?: nothingPlaying,
+                subtitle = subtitleText,
+                onClick = null,
+            )
+        } else {
+            SettingsRow(
+                icon = SfIcons.MusicNote,
+                title = track?.title?.takeIf { it.isNotBlank() } ?: nothingPlaying,
+                subtitle = subtitleText,
+            )
+        }
     }
 }
 
@@ -1004,12 +1185,18 @@ private fun PartyAvatar(url: String?, size: Dp = ICON_SIZE) {
 }
 
 @Composable
-private fun MemberRow(member: PartyMember, isYou: Boolean, canKick: Boolean = false, onKick: () -> Unit = {}) {
+private fun MemberRow(
+    member: PartyMember,
+    isYou: Boolean,
+    canKick: Boolean = false,
+    onKick: () -> Unit = {},
+    isMelodicDark: Boolean = false,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .padding(horizontal = ROW_INSET, vertical = 10.dp),
+            .padding(horizontal = if (isMelodicDark) 0.dp else ROW_INSET, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1069,9 +1256,15 @@ private fun MemberRow(member: PartyMember, isYou: Boolean, canKick: Boolean = fa
 }
 
 @Composable
-private fun PartyActivityList(entries: List<PartyActivity>) {
+private fun PartyActivityList(
+    entries: List<PartyActivity>,
+    isMelodicDark: Boolean,
+    palette: MelodicSettingsPalette,
+) {
     if (entries.isEmpty()) return
-    SettingsGroup(
+    PartyCardGroup(
+        isMelodicDark = isMelodicDark,
+        palette = palette,
         header = stringResource(R.string.listen_together_activity),
         footer = stringResource(R.string.listen_together_activity_footer),
     ) {
@@ -1080,21 +1273,215 @@ private fun PartyActivityList(entries: List<PartyActivity>) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(156.dp)
-                .background(MaterialTheme.colorScheme.surface)
+                .then(
+                    if (isMelodicDark) Modifier else Modifier.background(MaterialTheme.colorScheme.surface),
+                )
                 .verticalScroll(logScroll)
-                .padding(horizontal = ROW_INSET, vertical = 8.dp),
+                .padding(horizontal = if (isMelodicDark) 0.dp else ROW_INSET, vertical = 8.dp),
         ) {
             entries.forEach { entry ->
                 val timestamp = DateFormat.format("HH:mm:ss", entry.atMs)
                 Text(
                     text = "[$timestamp] ${entry.by}: ${entry.detail.ifBlank { entry.action }}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isMelodicDark) palette.textSecondary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PartyCardGroup(
+    isMelodicDark: Boolean,
+    palette: MelodicSettingsPalette,
+    header: String? = null,
+    footer: String? = null,
+    topSpacing: Dp = 18.dp,
+    content: @Composable () -> Unit,
+) {
+    if (!isMelodicDark) {
+        SettingsGroup(header = header, footer = footer, topSpacing = topSpacing, content = content)
+        return
+    }
+    val shape = RoundedCornerShape(24.dp)
+    val cardColor = if (palette.isLight) palette.cardBg else Color(0xFF18181A)
+    val borderColor = if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (topSpacing > 0.dp) Spacer(Modifier.height(topSpacing))
+        if (header != null) {
+            Text(
+                text = header,
+                color = palette.textPrimary.copy(alpha = 0.72f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        Surface(
+            shape = shape,
+            color = cardColor,
+            border = BorderStroke(1.dp, borderColor),
+            modifier = Modifier.fillMaxWidth().clip(shape),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                content()
+            }
+        }
+        if (footer != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = footer,
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartyDivider(isMelodicDark: Boolean, palette: MelodicSettingsPalette) {
+    if (isMelodicDark) {
+        val borderColor = if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
+        HorizontalDivider(color = borderColor, thickness = 1.dp)
+    } else {
+        RowDivider()
+    }
+}
+
+@Composable
+private fun PartyMelodicRow(
+    palette: MelodicSettingsPalette,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)?,
+    trailing: (@Composable () -> Unit)? = null,
+    extraContent: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier,
+            )
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            if (extraContent != null) extraContent()
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        } else if (onClick != null) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartyMelodicSwitchRow(
+    palette: MelodicSettingsPalette,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.iconCircleBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        IosSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
     }
 }
 

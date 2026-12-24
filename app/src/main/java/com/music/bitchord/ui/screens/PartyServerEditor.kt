@@ -1,59 +1,105 @@
 package com.music.bitchord.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlValidationResult
 import com.music.bitchord.ui.components.AddonEditorAlert
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
 /**
- * The party server's address, on the card an addon is added with.
- *
- * **Mounted from [MainActivity][com.music.bitchord.MainActivity], not from
- * [ListenTogetherScreen], and it has to stay that way.** The card underneath is
- * a haze effect reading the app's own backdrop layer, and it covers the window
- * with a scrim — neither of which a composable inside the settings sheet can do.
- * Put here, it sampled a layer it was itself inside, so the frosting had nothing
- * to frost and the card came out fully transparent, and its `fillMaxSize` scrim
- * was bounded by a scrolling column instead of the screen, so the actions were
- * laid out somewhere no finger reached. The addon editor is mounted at the root
- * for exactly these reasons; this is the same card and wants the same place.
- *
- * Self-contained on purpose: everything it edits lives in [ListenTogether], so
- * hoisting it cost one callback rather than half the screen's state.
+ * The party server's address, on the card an addon is added with (Liquid Glass),
+ * or in a [ModalBottomSheet] when [AppVisualTheme.MELODIC_DARK] is active.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PartyServerEditor(hazeState: HazeState, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val customServer by ListenTogether.customServerUrl.collectAsStateWithLifecycle()
     val party by ListenTogether.state.collectAsStateWithLifecycle()
+    val isMelodicDark = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK
 
-    // Seeded once, at the moment the card opens: this is a draft of the stored
-    // address, and re-seeding it from the store while it is being typed into
-    // would overwrite the typing the first time anything else touched it.
     var input by remember { mutableStateOf(customServer) }
-    // What the last Test or Save said, and whether it was good news. Null until
-    // one of them has run — the card shows its description then.
     var status by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var busy by remember { mutableStateOf(false) }
 
+    val testServer: () -> Unit = {
+        when (val validation = ListenTogether.parseAndNormalizeServerUrl(input)) {
+            is ServerUrlValidationResult.Invalid ->
+                status = context.getString(validation.error.toMessageRes()) to false
+
+            is ServerUrlValidationResult.Valid -> {
+                busy = true
+                status = null
+                scope.launch {
+                    val probe = ListenTogether.probeHealthWithLatency(
+                        validation.normalizedUrl,
+                        SERVER_PROBE_TIMEOUT_MS,
+                    )
+                    status = if (probe.isOnline) {
+                        context.getString(R.string.listen_together_server_online, probe.latencyMs) to true
+                    } else {
+                        context.getString(R.string.listen_together_server_offline) to false
+                    }
+                    busy = false
+                }
+            }
+        }
+    }
+
     val save: () -> Unit = {
         when (val validation = ListenTogether.parseAndNormalizeServerUrl(input)) {
-            // In the card, where the address being complained about still is. A
-            // toast over a dialog is a sentence about a field it is covering.
             is ServerUrlValidationResult.Invalid ->
                 status = context.getString(validation.error.toMessageRes()) to false
 
@@ -102,64 +148,173 @@ fun PartyServerEditor(hazeState: HazeState, onDismiss: () -> Unit) {
         }
     }
 
-    AddonEditorAlert(
-        hazeState = hazeState,
-        title = stringResource(R.string.listen_together_custom_server),
-        description = stringResource(R.string.listen_together_custom_server_footer),
-        urlValue = input,
-        // A result describes the address it was run against, so the moment that
-        // address is edited it stops being true and is cleared. Left up, it
-        // would report "Connected" over a URL nobody has tried.
-        onUrlChange = {
-            input = it
-            status = null
-        },
-        // Never the default address, even as a placeholder: this box exists to
-        // take somebody else's server, and the one this build uses is not shown
-        // anywhere.
-        urlPlaceholder = "https://party.example.com",
-        status = status?.first,
-        statusIsGood = status?.second == true,
-        testing = busy,
-        canSubmit = input.isNotBlank(),
-        onTest = {
-            when (val validation = ListenTogether.parseAndNormalizeServerUrl(input)) {
-                is ServerUrlValidationResult.Invalid ->
-                    status = context.getString(validation.error.toMessageRes()) to false
+    val onRemoveAction = remove.takeIf { customServer.isNotBlank() && !party.inParty }
 
-                is ServerUrlValidationResult.Valid -> {
-                    busy = true
-                    status = null
-                    scope.launch {
-                        val probe = ListenTogether.probeHealthWithLatency(
-                            validation.normalizedUrl,
-                            SERVER_PROBE_TIMEOUT_MS,
+    if (isMelodicDark) {
+        val palette = rememberMelodicSettingsPalette()
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetBg = if (palette.isLight) palette.cardBg else Color(0xFF141416)
+        val fieldShape = RoundedCornerShape(16.dp)
+        val borderColor = if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
+
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = sheetBg,
+            contentColor = palette.textPrimary,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            tonalElevation = 0.dp,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = palette.textMuted) },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.listen_together_custom_server),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.listen_together_custom_server_footer),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = palette.textSecondary,
+                )
+                Spacer(Modifier.height(16.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(fieldShape)
+                        .background(palette.rowBg)
+                        .border(1.dp, borderColor, fieldShape)
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                ) {
+                    if (input.isEmpty()) {
+                        Text(
+                            text = "https://party.example.com",
+                            color = palette.textMuted,
+                            fontSize = 15.sp,
                         )
-                        status = if (probe.isOnline) {
-                            context.getString(R.string.listen_together_server_online, probe.latencyMs) to true
-                        } else {
-                            context.getString(R.string.listen_together_server_offline) to false
-                        }
-                        busy = false
+                    }
+                    BasicTextField(
+                        value = input,
+                        onValueChange = {
+                            input = it
+                            status = null
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { if (input.isNotBlank() && !busy) save() },
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                status?.let { (message, isGood) ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = message,
+                        fontSize = 13.sp,
+                        color = if (isGood) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedButton(
+                        onClick = testServer,
+                        enabled = input.isNotBlank() && !busy,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.test))
+                    }
+                    Button(
+                        onClick = save,
+                        enabled = input.isNotBlank() && !busy,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.save))
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (onRemoveAction != null) {
+                        TextButton(onClick = onRemoveAction, enabled = !busy) {
+                            Text(
+                                text = stringResource(R.string.listen_together_remove_server),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = stringResource(R.string.cancel),
+                            color = palette.textSecondary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
             }
-        },
-        onSave = save,
-        // Nothing to remove until there is one stored, and never while a party
-        // is live on it: changing the address under a live membership would
-        // leave this device holding a token for a server it no longer talks to.
-        onRemove = remove.takeIf { customServer.isNotBlank() && !party.inParty },
-        removeLabel = stringResource(R.string.listen_together_remove_server),
-        onDismiss = onDismiss,
-    )
+        }
+    } else {
+        AddonEditorAlert(
+            hazeState = hazeState,
+            title = stringResource(R.string.listen_together_custom_server),
+            description = stringResource(R.string.listen_together_custom_server_footer),
+            urlValue = input,
+            onUrlChange = {
+                input = it
+                status = null
+            },
+            urlPlaceholder = "https://party.example.com",
+            status = status?.first,
+            statusIsGood = status?.second == true,
+            testing = busy,
+            canSubmit = input.isNotBlank(),
+            onTest = testServer,
+            onSave = save,
+            onRemove = onRemoveAction,
+            removeLabel = stringResource(R.string.listen_together_remove_server),
+            onDismiss = onDismiss,
+        )
+    }
 }
 
-/**
- * How long the server editor waits on an address before calling it unreachable.
- *
- * Longer than the background health check, because this one was *asked* for: a
- * person who has just pressed Test is watching a spinner and will wait, where
- * the periodic check has to stay off the radio.
- */
 private const val SERVER_PROBE_TIMEOUT_MS = 8_000L

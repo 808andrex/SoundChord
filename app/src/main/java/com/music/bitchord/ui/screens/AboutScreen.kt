@@ -3,6 +3,7 @@ package com.music.bitchord.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -233,7 +234,7 @@ fun AboutScreen(
         AboutGroupCard(palette = palette) {
             AboutActionRow(
                 palette = palette,
-                icon = SfIcons.Cached,
+                iconRes = R.drawable.ic_lucide_rectangle_vertical_arrow_down,
                 title = stringResource(R.string.about_check_updates),
                 subtitle = stringResource(R.string.about_current_version, currentVersion),
                 trailing = {
@@ -356,7 +357,7 @@ fun AboutScreen(
             AboutGroupDivider(palette = palette)
             AboutActionRow(
                 palette = palette,
-                icon = SfIcons.Notes,
+                iconRes = R.drawable.ic_lucide_code_xml,
                 title = stringResource(R.string.about_source_code),
                 subtitle = stringResource(R.string.about_source_code_subtitle),
                 onClick = { openUrl(context, REPOSITORY_URL) },
@@ -423,10 +424,11 @@ private fun AboutGroupDivider(palette: MelodicSettingsPalette) {
 @Composable
 private fun AboutActionRow(
     palette: MelodicSettingsPalette,
-    icon: ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    icon: ImageVector? = null,
+    @DrawableRes iconRes: Int? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -443,12 +445,20 @@ private fun AboutActionRow(
                 .background(palette.iconCircleBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = palette.textPrimary,
-                modifier = Modifier.size(19.dp),
-            )
+            when {
+                iconRes != null -> Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(19.dp),
+                )
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {

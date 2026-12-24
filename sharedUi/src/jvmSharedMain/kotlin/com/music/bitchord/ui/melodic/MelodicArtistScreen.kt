@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import com.music.bitchord.ui.components.VideoThumbnails
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
@@ -727,8 +728,8 @@ fun MelodicArtistShelfScreen(
                             if (isVideoItem) {
                                 Box(
                                     modifier = Modifier
-                                        .width(128.dp)
-                                        .aspectRatio(16f / 9f)
+                                        .width(if (VideoThumbnails.square) 72.dp else 128.dp)
+                                        .aspectRatio(if (VideoThumbnails.square) 1f else 16f / 9f)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(Color(0xFF242428)),
                                 ) {

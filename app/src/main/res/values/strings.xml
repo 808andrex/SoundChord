@@ -753,6 +753,8 @@
     <string name="show_nerd_stats_subtitle">Codec, bitrate and sample rate on the player</string>
     <string name="show_listen_together_button">Show Listen Together button</string>
     <string name="show_listen_together_button_subtitle">Off, the player shows only the audio output button between lyrics and the queue</string>
+    <string name="show_listen_together_button_sign_in_subtitle">Sign in to YouTube to enable and show the Listen Together button</string>
+    <string name="settings_device_connection">Device connection</string>
     <string name="app_icon">App icon</string>
     <string name="app_icon_default">Default</string>
     <string name="app_icon_monochrome">Monochrome</string>
@@ -2004,6 +2006,11 @@
     <string name="queue_playlist_partial">%1$s (%2$d incompatible, %3$d already present, %4$d failed)</string>
     <string name="settings_home_editorial">Editorial sections</string>
     <string name="settings_home_editorial_subtitle">Show Apple Music editorial playlists and Top 100 on Home</string>
+    <string name="home_content_settings_title">Home &amp; content</string>
+    <string name="home_content_settings_subtitle">Covers, videos and Home sections</string>
+    <string name="home_content_group_media">Content &amp; covers</string>
+    <string name="melodic_settings_no_results">No matching settings found</string>
+    <string name="melodic_profile_playlists_empty">No playlists in your library yet</string>
     <string name="editorial_section_updated_playlists">Updated Playlists</string>
     <string name="editorial_section_new_songs">Top New Songs</string>
     <string name="editorial_section_daily_top_100">Daily Top 100</string>

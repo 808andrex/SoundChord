@@ -240,6 +240,12 @@ fun SettingsScreen(
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
     /** Opens the full About page. */
     onOpenAbout: () -> Unit = {},
+    /** Opens Home & content settings from Melodic Personalization. */
+    onOpenHomeContent: () -> Unit = {},
+    /** Opens Device connection (Listen Together / TV) from Settings. */
+    onOpenDeviceConnection: () -> Unit = {},
+    /** Opens the Melodic Dark listener profile when signed in. */
+    onOpenMelodicProfile: () -> Unit = {},
     /** Navigates back from a Melodic Dark settings subpage. */
     onBack: () -> Unit = {},
     /** Current YouTube Music channel/profile name for account switching. */
@@ -571,6 +577,7 @@ fun SettingsScreen(
     }
 
     if (section == null) {
+        val isMelodicDarkTheme = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.MELODIC_DARK
         com.music.bitchord.ui.melodic.MelodicSettingsScreen(
             signedIn = signedIn,
             account = account,
@@ -578,7 +585,11 @@ fun SettingsScreen(
             onSearchQueryChange = { searchQuery = it },
             onAvatarClick = {
                 AppSettings.markFeatureSeen(AppSettings.FEATURE_YOUTUBE_PREMIUM_AUDIO)
-                onAccountScrobbling()
+                if (signedIn && isMelodicDarkTheme) {
+                    onOpenMelodicProfile()
+                } else {
+                    onAccountScrobbling()
+                }
             },
             onOpenSoundEngine = { onOpenSection(SettingsCategory.AUDIO_REPRODUCTION) },
             onOpenAudioQuality = { onOpenSection(SettingsCategory.MELODIC_AUDIO_QUALITY) },
@@ -586,6 +597,7 @@ fun SettingsScreen(
             onOpenCanvasAndLyrics = { onOpenSection(SettingsCategory.PLAYER_LYRICS) },
             onOpenPersonalization = { onOpenSection(SettingsCategory.MELODIC_PERSONALIZATION) },
             onOpenStorage = { onOpenSection(SettingsCategory.MELODIC_STORAGE) },
+            onOpenDeviceConnection = onOpenDeviceConnection,
             onOpenIntegrations = { onOpenSection(SettingsCategory.MELODIC_INTEGRATIONS) },
             onOpenAppBehavior = { onOpenSection(SettingsCategory.LANGUAGE_PERFORMANCE) },
             onOpenAbout = onOpenAbout,
@@ -708,8 +720,10 @@ fun SettingsScreen(
 
     if (section == SettingsCategory.MELODIC_PERSONALIZATION) {
         com.music.bitchord.ui.melodic.MelodicPersonalizationScreen(
+            signedIn = signedIn,
             onBack = onBack,
             onOpenGestures = { onOpenSection(SettingsCategory.MELODIC_GESTURES) },
+            onOpenHomeContent = onOpenHomeContent,
             contentPadding = contentPadding,
             modifier = modifier,
         )

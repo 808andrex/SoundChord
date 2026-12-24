@@ -691,15 +691,17 @@ fun MelodicHomeScreen(
         }
     }
 
-    val resolvedFeaturedPlaylists = remember(featuredPlaylists) {
-        featuredPlaylists
+    val resolvedFeaturedPlaylists = remember(featuredPlaylists, editorialEnabled) {
+        if (!editorialEnabled) emptyList()
+        else featuredPlaylists
             .filter { isValidMelodicArtwork(it.artworkUrl) }
             .distinctBy { it.browseId }
             .take(5)
     }
 
-    val resolvedCommunityPlaylists = remember(communityPlaylists) {
-        communityPlaylists
+    val resolvedCommunityPlaylists = remember(communityPlaylists, editorialEnabled) {
+        if (!editorialEnabled) emptyList()
+        else communityPlaylists
             .filter { isValidMelodicArtwork(it.artworkUrl) }
             .distinctBy { it.browseId }
     }

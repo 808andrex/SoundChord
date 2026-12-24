@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.melodic
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +28,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -77,9 +82,9 @@ private val MelodicSettingsSearchBorder = Color.White.copy(alpha = 0.08f)
 private val MelodicSettingsAvatarBg = Color(0xFF1C1C1F)
 private val MelodicSettingsHintColor = Color.White.copy(alpha = 0.52f)
 
-private val ExpandedHeaderHeight = 166.dp
+private val ExpandedHeaderHeight = 122.dp
 private val CollapsedHeaderHeight = 62.dp
-private val CollapseDistance = 104.dp
+private val CollapseDistance = 56.dp
 
 /**
  * Root Settings screen for [AppVisualTheme.MELODIC_DARK].
@@ -101,6 +106,7 @@ fun MelodicSettingsScreen(
     onOpenCanvasAndLyrics: () -> Unit,
     onOpenPersonalization: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenDeviceConnection: () -> Unit,
     onOpenIntegrations: () -> Unit,
     onOpenAppBehavior: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -296,6 +302,17 @@ fun MelodicSettingsScreen(
             "carpeta",
             "folder",
         ).any { it.contains(needle, ignoreCase = true) }
+        val deviceConnectionTitle = stringResource(R.string.settings_device_connection)
+        val deviceConnectionMatches = needle.isEmpty() || listOf(
+            deviceConnectionTitle,
+            stringResource(R.string.listen_together),
+            "escuchar juntos",
+            "listen together",
+            "dispositivos",
+            "devices",
+            "tv",
+            "cast",
+        ).any { it.contains(needle, ignoreCase = true) }
         val integrationsTitle = stringResource(R.string.melodic_integrations_title)
         val integrationsMatches = needle.isEmpty() || listOf(
             integrationsTitle,
@@ -348,29 +365,83 @@ fun MelodicSettingsScreen(
             "http",
         ).any { it.contains(needle, ignoreCase = true) }
         val aboutTitle = stringResource(R.string.settings_category_about)
-        val aboutMatches = needle.isEmpty() || listOf(
-            aboutTitle,
-            stringResource(R.string.about_version_label),
-            stringResource(R.string.about_whats_new),
-            stringResource(R.string.about_check_updates),
-            stringResource(R.string.about_auto_updates),
-            stringResource(R.string.about_join_community),
-            stringResource(R.string.about_star_github),
-            stringResource(R.string.about_source_code),
-            stringResource(R.string.about_base_project),
-            stringResource(R.string.about_report_issue),
-            stringResource(R.string.dev_playground_title),
-            "soundchord",
-            "bitchord",
-            "808andrex",
-            "github",
-            "gpl",
-            "versión",
-            "version",
-            "novedades",
-            "actualizaciones",
-            "updates",
-        ).any { it.contains(needle, ignoreCase = true) }
+        val searchEntries = if (needle.isEmpty()) {
+            emptyList()
+        } else {
+            val entries = listOf(
+                // Sound Engine
+                MelodicSearchEntry(stringResource(R.string.equalizer), soundEngineTitle, listOf("eq", "bandas", "bands"), onOpenSoundEngine),
+                MelodicSearchEntry(stringResource(R.string.melodic_sound_engine_effects), soundEngineTitle, listOf("fx", "stage", "mixer", "dolby"), onOpenSoundEngine),
+                MelodicSearchEntry(stringResource(R.string.dolby_atmos), soundEngineTitle, listOf("spatial", "atmos"), onOpenSoundEngine),
+                MelodicSearchEntry(stringResource(R.string.melodic_sound_engine_transition), soundEngineTitle, listOf("crossfade", "automix", "gapless"), onOpenSoundEngine),
+                MelodicSearchEntry(stringResource(R.string.crossfade), soundEngineTitle, listOf("fundido", "fade"), onOpenSoundEngine),
+                MelodicSearchEntry(stringResource(R.string.automix), soundEngineTitle, listOf("mix", "bpm", "dj"), onOpenSoundEngine),
+                MelodicSearchEntry(stringResource(R.string.melodic_sound_engine_dac), soundEngineTitle, listOf("bit perfect", "usb", "dac"), onOpenSoundEngine),
+                MelodicSearchEntry(stringResource(R.string.bit_perfect_output), soundEngineTitle, listOf("dac", "usb", "lossless"), onOpenSoundEngine),
+                // Audio Quality
+                MelodicSearchEntry(stringResource(R.string.on_wifi), audioQualityTitle, listOf("wifi", "wi-fi", "calidad", "quality"), onOpenAudioQuality),
+                MelodicSearchEntry(stringResource(R.string.on_mobile_data), audioQualityTitle, listOf("datos móviles", "mobile data", "cellular"), onOpenAudioQuality),
+                MelodicSearchEntry(stringResource(R.string.direct_source_stream), audioQualityTitle, listOf("lossless", "flac"), onOpenAudioQuality),
+                MelodicSearchEntry(stringResource(R.string.source), audioQualityTitle, listOf("jiosaavn", "webdav", "smb", "addon"), onOpenAudioQuality),
+                // Playback
+                MelodicSearchEntry(stringResource(R.string.melodic_playback_keep_playing), playbackTitle, listOf("background", "segundo plano"), onOpenPlayback),
+                MelodicSearchEntry(stringResource(R.string.melodic_playback_resume_bluetooth), playbackTitle, listOf("bluetooth", "auriculares", "headphones"), onOpenPlayback),
+                MelodicSearchEntry(stringResource(R.string.melodic_playback_pause_mute), playbackTitle, listOf("mute", "silenciar"), onOpenPlayback),
+                MelodicSearchEntry(stringResource(R.string.melodic_playback_save_state), playbackTitle, listOf("cola", "queue"), onOpenPlayback),
+                MelodicSearchEntry(stringResource(R.string.skip_silence), playbackTitle, listOf("silencios"), onOpenPlayback),
+                MelodicSearchEntry(stringResource(R.string.play_next_on_swipe), playbackTitle, listOf("swipe", "deslizar"), onOpenPlayback),
+                MelodicSearchEntry(stringResource(R.string.dont_repeat_songs), playbackTitle, listOf("repeat", "repetir"), onOpenPlayback),
+                MelodicSearchEntry(stringResource(R.string.skip_unplayable_tracks), playbackTitle, listOf("unplayable", "saltar"), onOpenPlayback),
+                // Canvas & Lyrics
+                MelodicSearchEntry(stringResource(R.string.cover_animation), canvasAndLyricsTitle, listOf("transición", "portada", "canvas"), onOpenCanvasAndLyrics),
+                MelodicSearchEntry(stringResource(R.string.canvas_providers), canvasAndLyricsTitle, listOf("spotify", "apple", "tidal"), onOpenCanvasAndLyrics),
+                MelodicSearchEntry(stringResource(R.string.lyrics_sources), canvasAndLyricsTitle, listOf("letras", "lrclib", "musixmatch"), onOpenCanvasAndLyrics),
+                MelodicSearchEntry(stringResource(R.string.translation_language), canvasAndLyricsTitle, listOf("traducir", "translate"), onOpenCanvasAndLyrics),
+                MelodicSearchEntry(stringResource(R.string.lyrics_font), canvasAndLyricsTitle, listOf("fuente", "font"), onOpenCanvasAndLyrics),
+                MelodicSearchEntry(stringResource(R.string.floating_lyrics), canvasAndLyricsTitle, listOf("flotantes", "overlay"), onOpenCanvasAndLyrics),
+                // Personalization
+                MelodicSearchEntry(stringResource(R.string.app_icon), personalizationTitle, listOf("icono", "icon"), onOpenPersonalization),
+                MelodicSearchEntry(stringResource(R.string.theme), personalizationTitle, listOf("oscuro", "claro", "dark", "light"), onOpenPersonalization),
+                MelodicSearchEntry(stringResource(R.string.accent_color), personalizationTitle, listOf("color", "acento"), onOpenPersonalization),
+                MelodicSearchEntry(stringResource(R.string.player_theme), personalizationTitle, listOf("reproductor", "player"), onOpenPersonalization),
+                MelodicSearchEntry(stringResource(R.string.hide_volume_bar), personalizationTitle, listOf("volumen", "volume"), onOpenPersonalization),
+                MelodicSearchEntry(stringResource(R.string.show_listen_together_button), personalizationTitle, listOf("escuchar juntos", "listen together"), onOpenPersonalization),
+                MelodicSearchEntry(stringResource(R.string.melodic_gestures_title), personalizationTitle, listOf("gestos", "swipe"), onOpenPersonalization),
+                MelodicSearchEntry(stringResource(R.string.home_content_settings_title), personalizationTitle, listOf("inicio", "portadas", "videos", "editorial"), onOpenPersonalization),
+                // Storage
+                MelodicSearchEntry(stringResource(R.string.song_cache_limit), storageTitle, listOf("cache", "caché"), onOpenStorage),
+                MelodicSearchEntry(stringResource(R.string.clear_song_cache), storageTitle, listOf("cache", "caché", "limpiar"), onOpenStorage),
+                MelodicSearchEntry(stringResource(R.string.download_quality), storageTitle, listOf("descargas", "downloads", "offline"), onOpenStorage),
+                MelodicSearchEntry(stringResource(R.string.download_wifi_only), storageTitle, listOf("wifi", "descargas"), onOpenStorage),
+                MelodicSearchEntry(stringResource(R.string.local_music_folder), storageTitle, listOf("música local", "local music"), onOpenStorage),
+                // Device connection
+                MelodicSearchEntry(stringResource(R.string.listen_together), deviceConnectionTitle, listOf("party", "fiesta", "jam", "dispositivos"), onOpenDeviceConnection),
+                // Integrations
+                MelodicSearchEntry(stringResource(R.string.youtube_music_account), integrationsTitle, listOf("youtube", "cuenta", "account"), onOpenIntegrations),
+                MelodicSearchEntry(stringResource(R.string.spotify), integrationsTitle, listOf("spotify"), onOpenIntegrations),
+                MelodicSearchEntry("Discord", integrationsTitle, listOf("rpc", "rich presence"), onOpenIntegrations),
+                MelodicSearchEntry(stringResource(R.string.scrobbling), integrationsTitle, listOf("listenbrainz", "last.fm", "lastfm"), onOpenIntegrations),
+                MelodicSearchEntry(stringResource(R.string.melodic_server_title), integrationsTitle, listOf("subsonic", "navidrome", "servidor"), onOpenIntegrations),
+                MelodicSearchEntry(stringResource(R.string.melodic_integrations_backup_replay), integrationsTitle, listOf("drive", "backup", "copia", "replay"), onOpenIntegrations),
+                // App behavior
+                MelodicSearchEntry(stringResource(R.string.high_performance_mode), appBehaviorTitle, listOf("rendimiento", "performance"), onOpenAppBehavior),
+                MelodicSearchEntry(stringResource(R.string.refresh_rate), appBehaviorTitle, listOf("hz", "fps"), onOpenAppBehavior),
+                MelodicSearchEntry(stringResource(R.string.app_language), appBehaviorTitle, listOf("idioma", "language"), onOpenAppBehavior),
+                MelodicSearchEntry(stringResource(R.string.melodic_offline_mode), appBehaviorTitle, listOf("offline", "sin conexión"), onOpenAppBehavior),
+                MelodicSearchEntry(stringResource(R.string.melodic_data_saver), appBehaviorTitle, listOf("ahorro de datos", "data saver"), onOpenAppBehavior),
+                MelodicSearchEntry(stringResource(R.string.melodic_proxy), appBehaviorTitle, listOf("proxy", "socks", "http"), onOpenAppBehavior),
+                // About
+                MelodicSearchEntry(stringResource(R.string.about_whats_new), aboutTitle, listOf("novedades", "whats new"), onOpenAbout),
+                MelodicSearchEntry(stringResource(R.string.about_check_updates), aboutTitle, listOf("actualizaciones", "updates"), onOpenAbout),
+                MelodicSearchEntry(stringResource(R.string.about_licenses), aboutTitle, listOf("licencias", "gpl", "mit"), onOpenAbout),
+                MelodicSearchEntry(stringResource(R.string.dev_playground_title), aboutTitle, listOf("github", "issues", "desarrolladores"), onOpenAbout),
+            )
+            entries.filter { entry ->
+                entry.title.contains(needle, ignoreCase = true) ||
+                    entry.category.contains(needle, ignoreCase = true) ||
+                    entry.keywords.any { it.contains(needle, ignoreCase = true) }
+            }
+        }
 
         Column(
             modifier = Modifier
@@ -383,91 +454,125 @@ fun MelodicSettingsScreen(
                     bottom = contentPadding.calculateBottomPadding() + 24.dp,
                 ),
         ) {
-            var hasPreviousCard = false
-            if (soundEngineMatches) {
+            if (needle.isNotEmpty()) {
+                if (searchEntries.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.melodic_settings_no_results),
+                        color = palette.textSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp),
+                    )
+                } else {
+                    val resultShape = RoundedCornerShape(24.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(resultShape)
+                            .background(palette.cardBg)
+                            .border(0.75.dp, palette.border, resultShape)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    ) {
+                        searchEntries.forEachIndexed { index, entry ->
+                            if (index > 0) {
+                                HorizontalDivider(color = palette.border, thickness = 1.dp)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = entry.onClick)
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.title,
+                                        color = palette.textPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = entry.category,
+                                        color = palette.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
                 MelodicSettingsCategoryCard(
                     icon = Icons.Rounded.BarChart,
                     title = soundEngineTitle,
                     onClick = onOpenSoundEngine,
                 )
-                hasPreviousCard = true
-            }
-            if (audioQualityMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
                     icon = Icons.Rounded.GraphicEq,
                     title = audioQualityTitle,
                     onClick = onOpenAudioQuality,
                 )
-                hasPreviousCard = true
-            }
-            if (playbackMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
                     icon = Icons.Rounded.PlayArrow,
                     title = playbackTitle,
                     onClick = onOpenPlayback,
                 )
-                hasPreviousCard = true
-            }
-            if (canvasAndLyricsMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
-                    icon = Icons.Rounded.AutoAwesome,
+                    iconRes = R.drawable.ic_lucide_square_padding_bottom,
                     title = canvasAndLyricsTitle,
                     onClick = onOpenCanvasAndLyrics,
                 )
-                hasPreviousCard = true
-            }
-            if (personalizationMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
-                    icon = Icons.Rounded.Palette,
+                    iconRes = R.drawable.ic_lucide_palette,
                     title = personalizationTitle,
                     onClick = onOpenPersonalization,
                 )
-                hasPreviousCard = true
-            }
-            if (storageMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
                     icon = SfIcons.Storage,
                     title = storageTitle,
                     onClick = onOpenStorage,
                 )
-                hasPreviousCard = true
-            }
-            if (integrationsMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Outlined.Devices,
+                    title = deviceConnectionTitle,
+                    onClick = onOpenDeviceConnection,
+                )
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
                     icon = Icons.Rounded.Extension,
                     title = integrationsTitle,
                     onClick = onOpenIntegrations,
                 )
-                hasPreviousCard = true
-            }
-            if (appBehaviorMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
-                    icon = SfIcons.Performance,
+                    iconRes = R.drawable.ic_lucide_wrench,
                     title = appBehaviorTitle,
                     onClick = onOpenAppBehavior,
                 )
-                hasPreviousCard = true
-            }
-            if (aboutMatches) {
-                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
                 MelodicSettingsCategoryCard(
-                    icon = Icons.Rounded.Info,
+                    iconRes = R.drawable.ic_lucide_info,
                     title = aboutTitle,
                     onClick = onOpenAbout,
                 )
             }
-            Spacer(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(640.dp),
-            )
         }
 
         // Collapsible / pinned header.
@@ -498,9 +603,9 @@ private fun MelodicSettingsCollapsibleHeader(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val expandedSearchTopPx = remember(density) { with(density) { 108.dp.toPx() } }
+    val expandedSearchTopPx = remember(density) { with(density) { 64.dp.toPx() } }
     val collapsedSearchTopPx = remember(density) { with(density) { 8.dp.toPx() } }
-    val titleTravelPx = remember(density) { with(density) { 22.dp.toPx() } }
+    val titleTravelPx = remember(density) { with(density) { 18.dp.toPx() } }
 
     Box(
         modifier = modifier
@@ -537,62 +642,70 @@ private fun MelodicSettingsCollapsibleHeader(
             )
         }
 
-        // Circular user avatar on the top-left (remains pinned at the top-left).
+        // Circular user avatar + "Configuración" title aligned horizontally on the same row.
         val avatarUrl = account?.thumbnailUrl?.takeIf { signedIn && it.isNotBlank() }
-        Box(
+        Row(
             modifier = Modifier
-                .padding(start = 20.dp, top = 11.dp)
-                .size(40.dp)
-                .graphicsLayer {
-                    val f = collapseFractionProvider()
-                    val scale = 1f - 0.05f * f
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(CircleShape)
-                .background(palette.cardBg)
-                .border(1.dp, palette.border, CircleShape)
-                .clickable(onClick = onAvatarClick),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (avatarUrl != null) {
-                AsyncImage(
-                    model = avatarUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = SfIcons.Person,
-                    contentDescription = null,
-                    tint = palette.textPrimary.copy(alpha = 0.78f),
-                    modifier = Modifier.size(20.dp),
-                )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .graphicsLayer {
+                        val f = collapseFractionProvider()
+                        val scale = 1f - 0.05f * f
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(CircleShape)
+                    .background(palette.cardBg)
+                    .border(1.dp, palette.border, CircleShape)
+                    .clickable(onClick = onAvatarClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (avatarUrl != null) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = SfIcons.Person,
+                        contentDescription = null,
+                        tint = palette.textPrimary.copy(alpha = 0.78f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
-        }
 
-        // Large bold "Configuración" title — fades and slides up on scroll.
-        Text(
-            text = stringResource(R.string.melodic_settings_title),
-            color = palette.textPrimary,
-            fontSize = 32.sp,
-            lineHeight = 38.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.5).sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .padding(start = 20.dp, end = 20.dp, top = 60.dp)
-                .graphicsLayer {
-                    val f = collapseFractionProvider()
-                    alpha = (1f - f * 1.6f).coerceIn(0f, 1f)
-                    translationY = -titleTravelPx * f
-                    val scale = 1f - 0.04f * f
-                    scaleX = scale
-                    scaleY = scale
-                },
-        )
+            Spacer(Modifier.width(12.dp))
+
+            // Large bold "Configuración" title — fades and slides up on scroll.
+            Text(
+                text = stringResource(R.string.melodic_settings_title),
+                color = palette.textPrimary,
+                fontSize = 30.sp,
+                lineHeight = 36.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        val f = collapseFractionProvider()
+                        alpha = (1f - f * 1.6f).coerceIn(0f, 1f)
+                        translationY = -titleTravelPx * f
+                        val scale = 1f - 0.04f * f
+                        scaleX = scale
+                        scaleY = scale
+                    },
+            )
+        }
 
         // Pill search bar — rises and docks next to the avatar when scrolled.
         val currentFraction = collapseFractionProvider()
@@ -687,12 +800,20 @@ private fun MelodicSettingsSearchBar(
     }
 }
 
+private data class MelodicSearchEntry(
+    val title: String,
+    val category: String,
+    val keywords: List<String>,
+    val onClick: () -> Unit,
+)
+
 @Composable
 private fun MelodicSettingsCategoryCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    @DrawableRes iconRes: Int? = null,
 ) {
     val palette = rememberMelodicSettingsPalette()
     val shape = RoundedCornerShape(24.dp)
@@ -713,12 +834,20 @@ private fun MelodicSettingsCategoryCard(
                 .background(palette.iconCircleBg),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = palette.textPrimary,
-                modifier = Modifier.size(20.dp),
-            )
+            when {
+                iconRes != null -> Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Text(

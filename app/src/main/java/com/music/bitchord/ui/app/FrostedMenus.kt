@@ -960,6 +960,7 @@ internal fun BitChordChrome(
         state.route == AppRoute.About ||
         state.route == AppRoute.DevSpace ||
         state.route == AppRoute.Licenses ||
+        state.route == AppRoute.HomeContentSettings ||
         state.route == AppRoute.Equalizer ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.AUDIO_REPRODUCTION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_AUDIO_FX ||
@@ -987,7 +988,7 @@ internal fun BitChordChrome(
         state.route == AppRoute.Discord ||
         state.route == AppRoute.Spotify
     val isMelodicStandaloneSubpage = isUnifiedSettingsPage || (visualConfig.visualTheme == AppVisualTheme.MELODIC_DARK &&
-        (isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || isMelodicAlbumPage || isMelodicPlaylistPage))
+        (state.route == AppRoute.ListenTogether || state.route == AppRoute.MelodicProfile || isMelodicGenreDetail || state.route is AppRoute.LibraryShowAll || state.route == AppRoute.History || state.route == AppRoute.Replay || state.route == AppRoute.ReplayYearDetail || isMelodicAlbumPage || isMelodicPlaylistPage))
 
     Box(modifier) {
         if (!isMelodicHomeTab && !isMelodicSearchTab && !isMelodicLibraryTab && !isMelodicStandaloneSubpage) {
@@ -1046,6 +1047,8 @@ internal fun BitChordChrome(
                 AppRoute.About -> stringResource(R.string.settings_category_about)
                 AppRoute.DevSpace -> stringResource(R.string.dev_playground_title)
                 AppRoute.Licenses -> stringResource(R.string.about_licenses)
+                AppRoute.HomeContentSettings -> stringResource(R.string.home_content_settings_title)
+                AppRoute.MelodicProfile -> ""
                 is AppRoute.SettingsSection -> if (isLiquidGlassServerLibrary) "" else stringResource(r.category.title)
                 is AppRoute.SettingsChoice -> stringResource(r.choice.title)
                 AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
@@ -1064,7 +1067,7 @@ internal fun BitChordChrome(
                 }
             },
             transparentBackdrop = true,
-            opaqueBackdrop = (state.route == AppRoute.Settings || state.route == AppRoute.About || state.route == AppRoute.DevSpace || state.route == AppRoute.Licenses || state.route is AppRoute.SettingsSection) && !isLiquidGlassServerLibrary,
+            opaqueBackdrop = (state.route == AppRoute.Settings || state.route == AppRoute.About || state.route == AppRoute.DevSpace || state.route == AppRoute.Licenses || state.route == AppRoute.HomeContentSettings || state.route is AppRoute.SettingsSection) && !isLiquidGlassServerLibrary,
             artworkPageChrome = true,
             melodicBackButton = isMelodicSubpage,
             backButtonHazeState = state.hazeState,
@@ -1224,6 +1227,7 @@ internal fun BitChordChrome(
                     }
                 }
                 if (!state.recognitionOpen && state.route == null && state.detail == null && state.selectedTab == TAB_HOME) {
+                    val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
                     state.updateNotice?.let { update ->
                         IconButton(onClick = actions.onShowUpdateDialog) {
                             Icon(
@@ -1233,17 +1237,19 @@ internal fun BitChordChrome(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = {
-                            actions.onPushRoute(AppRoute.History)
-                            actions.onLoadHistory()
-                        },
-                    ) {
-                        Icon(
-                            Icons.Rounded.History,
-                            contentDescription = stringResource(R.string.history),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
+                    if (!hideRecents) {
+                        IconButton(
+                            onClick = {
+                                actions.onPushRoute(AppRoute.History)
+                                actions.onLoadHistory()
+                            },
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = stringResource(R.string.history),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
                 if (!(state.route != null && AppRoute.Settings in state.navigator)) {
