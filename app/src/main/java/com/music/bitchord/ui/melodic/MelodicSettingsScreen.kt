@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -102,6 +103,7 @@ fun MelodicSettingsScreen(
     onOpenStorage: () -> Unit,
     onOpenIntegrations: () -> Unit,
     onOpenAppBehavior: () -> Unit,
+    onOpenAbout: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -345,6 +347,30 @@ fun MelodicSettingsScreen(
             "socks",
             "http",
         ).any { it.contains(needle, ignoreCase = true) }
+        val aboutTitle = stringResource(R.string.settings_category_about)
+        val aboutMatches = needle.isEmpty() || listOf(
+            aboutTitle,
+            stringResource(R.string.about_version_label),
+            stringResource(R.string.about_whats_new),
+            stringResource(R.string.about_check_updates),
+            stringResource(R.string.about_auto_updates),
+            stringResource(R.string.about_join_community),
+            stringResource(R.string.about_star_github),
+            stringResource(R.string.about_source_code),
+            stringResource(R.string.about_base_project),
+            stringResource(R.string.about_report_issue),
+            stringResource(R.string.dev_playground_title),
+            "soundchord",
+            "bitchord",
+            "808andrex",
+            "github",
+            "gpl",
+            "versión",
+            "version",
+            "novedades",
+            "actualizaciones",
+            "updates",
+        ).any { it.contains(needle, ignoreCase = true) }
 
         Column(
             modifier = Modifier
@@ -426,6 +452,15 @@ fun MelodicSettingsScreen(
                     icon = SfIcons.Performance,
                     title = appBehaviorTitle,
                     onClick = onOpenAppBehavior,
+                )
+                hasPreviousCard = true
+            }
+            if (aboutMatches) {
+                if (hasPreviousCard) Spacer(Modifier.height(10.dp))
+                MelodicSettingsCategoryCard(
+                    icon = Icons.Rounded.Info,
+                    title = aboutTitle,
+                    onClick = onOpenAbout,
                 )
             }
             Spacer(

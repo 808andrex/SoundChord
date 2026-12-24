@@ -957,6 +957,9 @@ internal fun BitChordChrome(
         if (!isLiquidGlassServerLibrary) serverMenuOpen = false
     }
     val isUnifiedSettingsPage = state.route == AppRoute.Settings ||
+        state.route == AppRoute.About ||
+        state.route == AppRoute.DevSpace ||
+        state.route == AppRoute.Licenses ||
         state.route == AppRoute.Equalizer ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.AUDIO_REPRODUCTION ||
         melodicSection == com.music.bitchord.ui.screens.SettingsCategory.MELODIC_AUDIO_FX ||
@@ -1041,6 +1044,8 @@ internal fun BitChordChrome(
                 AppRoute.Equalizer -> stringResource(R.string.equalizer)
                 AppRoute.Settings -> stringResource(R.string.settings)
                 AppRoute.About -> stringResource(R.string.settings_category_about)
+                AppRoute.DevSpace -> stringResource(R.string.dev_playground_title)
+                AppRoute.Licenses -> stringResource(R.string.about_licenses)
                 is AppRoute.SettingsSection -> if (isLiquidGlassServerLibrary) "" else stringResource(r.category.title)
                 is AppRoute.SettingsChoice -> stringResource(r.choice.title)
                 AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
@@ -1059,7 +1064,7 @@ internal fun BitChordChrome(
                 }
             },
             transparentBackdrop = true,
-            opaqueBackdrop = (state.route == AppRoute.Settings || state.route == AppRoute.About || state.route is AppRoute.SettingsSection) && !isLiquidGlassServerLibrary,
+            opaqueBackdrop = (state.route == AppRoute.Settings || state.route == AppRoute.About || state.route == AppRoute.DevSpace || state.route == AppRoute.Licenses || state.route is AppRoute.SettingsSection) && !isLiquidGlassServerLibrary,
             artworkPageChrome = true,
             melodicBackButton = isMelodicSubpage,
             backButtonHazeState = state.hazeState,

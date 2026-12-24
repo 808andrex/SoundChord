@@ -40,23 +40,30 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,8 +79,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.melodic.rememberMelodicSettingsPalette
+import com.music.bitchord.ui.theme.AppVisualTheme
+import com.music.bitchord.ui.theme.LocalSoundChordVisualConfig
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Highlight note with an icon, bold title and optional description. */
 data class HighlightNote(
@@ -690,6 +701,7 @@ internal fun CategoryAccordion(
  * @param hazeState Optional HazeState for background glass blur.
  * @param onDismiss Invoked when the card is dismissed.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WhatsNewSheet(
     version: String,
@@ -724,86 +736,161 @@ fun WhatsNewSheet(
         if (fromSettings) R.string.close else R.string.whats_new_start_listening,
     )
 
-    FloatingCard(
-        onDismiss = handleDismiss,
-        title = titleText,
-        hazeState = hazeState,
-        modifier = modifier,
-        actions = {
-            val card = LocalFloatingCard.current
-            Button(
-                onClick = { card?.close() ?: handleDismiss() },
+    val isLiquidGlass = LocalSoundChordVisualConfig.current.visualTheme == AppVisualTheme.LIQUID_GLASS
+    if (isLiquidGlass) {
+        FloatingCard(
+            onDismiss = handleDismiss,
+            title = titleText,
+            hazeState = hazeState,
+            modifier = modifier,
+            actions = {
+                val card = LocalFloatingCard.current
+                Button(
+                    onClick = { card?.close() ?: handleDismiss() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        text = buttonText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+        ) {
+            WhatsNewContentBody(
+                version = version,
+                data = data,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                shape = CircleShape,
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+            )
+        }
+    } else {
+        val palette = rememberMelodicSettingsPalette()
+        val scope = rememberCoroutineScope()
+        val sheetBg = if (palette.isLight) palette.cardBg else Color(0xFF141416)
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+
+        ModalBottomSheet(
+            onDismissRequest = handleDismiss,
+            sheetState = sheetState,
+            containerColor = sheetBg,
+            contentColor = palette.textPrimary,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            tonalElevation = 0.dp,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = palette.textMuted) },
+            modifier = modifier,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp),
             ) {
                 Text(
-                    text = buttonText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    text = titleText,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    modifier = Modifier
+                        .padding(bottom = 14.dp)
+                        .semantics { heading() },
                 )
-            }
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // Hero top banner
-            ReleaseHero(
-                version = version,
-                status = stringResource(R.string.whats_new_hero_status),
-            )
 
-            // Section 1: Highlights header
-            Text(
-                text = stringResource(R.string.whats_new_highlights_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .padding(top = 4.dp, start = 4.dp)
-                    .semantics { heading() },
-            )
+                WhatsNewContentBody(
+                    version = version,
+                    data = data,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                )
 
-            // Highlights list
-            data.highlights.forEachIndexed { index, note ->
-                HighlightCard(note = note, index = index)
-            }
+                Spacer(Modifier.height(14.dp))
 
-            // Section 2: Visual improvements accordion
-            if (data.visualImprovements.isNotEmpty()) {
-                CategoryAccordion(
-                    title = stringResource(R.string.whats_new_visual_improvements_title),
-                    countLabel = stringResource(
-                        R.string.whats_new_visual_improvements_count,
-                        data.visualImprovements.size,
+                Button(
+                    onClick = {
+                        scope.launch {
+                            sheetState.hide()
+                            handleDismiss()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
-                    items = data.visualImprovements,
-                )
-            }
+                    shape = CircleShape,
+                ) {
+                    Text(
+                        text = buttonText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
 
-            // Section 3: Fixes accordion
-            if (data.fixes.isNotEmpty()) {
-                CategoryAccordion(
-                    title = stringResource(R.string.whats_new_fixes_title),
-                    countLabel = stringResource(
-                        R.string.whats_new_fixes_count,
-                        data.fixes.size,
-                    ),
-                    items = data.fixes,
-                )
+                Spacer(Modifier.height(16.dp))
             }
-
-            Spacer(Modifier.height(10.dp))
         }
+    }
+}
+
+@Composable
+private fun WhatsNewContentBody(
+    version: String,
+    data: WhatsNewData,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.whats_new_highlights_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .padding(top = 4.dp, start = 4.dp)
+                .semantics { heading() },
+        )
+
+        data.highlights.forEachIndexed { index, note ->
+            HighlightCard(note = note, index = index)
+        }
+
+        if (data.visualImprovements.isNotEmpty()) {
+            CategoryAccordion(
+                title = stringResource(R.string.whats_new_visual_improvements_title),
+                countLabel = stringResource(
+                    R.string.whats_new_visual_improvements_count,
+                    data.visualImprovements.size,
+                ),
+                items = data.visualImprovements,
+            )
+        }
+
+        if (data.fixes.isNotEmpty()) {
+            CategoryAccordion(
+                title = stringResource(R.string.whats_new_fixes_title),
+                countLabel = stringResource(
+                    R.string.whats_new_fixes_count,
+                    data.fixes.size,
+                ),
+                items = data.fixes,
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
     }
 }

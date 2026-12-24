@@ -19,6 +19,8 @@ import com.music.bitchord.ui.screens.SettingsChoiceKind
 sealed interface AppRoute {
     data object Settings : AppRoute
     data object About : AppRoute
+    data object DevSpace : AppRoute
+    data object Licenses : AppRoute
     data object AccountScrobbling : AppRoute
     data object Sources : AppRoute
     data object ListenTogether : AppRoute

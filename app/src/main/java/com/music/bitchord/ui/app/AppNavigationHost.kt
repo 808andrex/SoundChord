@@ -151,6 +151,8 @@ import com.music.bitchord.ui.screens.AboutScreen
 import com.music.bitchord.ui.screens.AccountAndScrobblingScreen
 import com.music.bitchord.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.music.bitchord.ui.screens.DetailScreen
+import com.music.bitchord.ui.screens.DevSpaceScreen
+import com.music.bitchord.ui.screens.LicensesScreen
 import com.music.bitchord.ui.screens.DiscordDialog
 import com.music.bitchord.ui.screens.DiscordScreen
 import com.music.bitchord.ui.screens.EqualizerPresetPage
@@ -2206,8 +2208,21 @@ internal fun AppNavigationHost(
             } else if (pageRoute == AppRoute.About) {
                 AboutScreen(
                     contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
                     onShowWhatsNew = actions.onShowAboutWhatsNew,
                     onShowUpdateDialog = actions.onShowUpdateDialog,
+                    onOpenDevSpace = { navigator.push(AppRoute.DevSpace) },
+                    onOpenLicenses = { navigator.push(AppRoute.Licenses) },
+                )
+            } else if (pageRoute == AppRoute.DevSpace) {
+                DevSpaceScreen(
+                    contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
+                )
+            } else if (pageRoute == AppRoute.Licenses) {
+                LicensesScreen(
+                    contentPadding = states.listPadding,
+                    onBack = { navigator.pop() },
                 )
             } else if (pageRoute is AppRoute.SettingsChoice) {
                 SettingsChoicePage(

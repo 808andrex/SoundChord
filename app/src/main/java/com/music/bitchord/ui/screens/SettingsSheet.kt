@@ -588,6 +588,7 @@ fun SettingsScreen(
             onOpenStorage = { onOpenSection(SettingsCategory.MELODIC_STORAGE) },
             onOpenIntegrations = { onOpenSection(SettingsCategory.MELODIC_INTEGRATIONS) },
             onOpenAppBehavior = { onOpenSection(SettingsCategory.LANGUAGE_PERFORMANCE) },
+            onOpenAbout = onOpenAbout,
             contentPadding = contentPadding,
             modifier = modifier,
         )
